@@ -1,18 +1,11 @@
 import type { Metadata, Viewport } from 'next';
-import { Poppins, Hind_Siliguri } from 'next/font/google';
+import { Poppins } from 'next/font/google';
 import './globals.css';
 
 const poppins = Poppins({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
   variable: '--font-poppins',
-  display: 'swap',
-});
-
-const hindSiliguri = Hind_Siliguri({
-  subsets: ['bengali', 'latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-hind-siliguri',
   display: 'swap',
 });
 
@@ -64,9 +57,15 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${poppins.variable} ${hindSiliguri.variable}`}
+      className={poppins.variable}
       suppressHydrationWarning
     >
+      <head>
+        <link
+          rel="stylesheet"
+          href="https://fonts.maateen.me/nikosh/font.css"
+        />
+      </head>
       <body
         className="min-h-dvh font-sans antialiased selection:bg-violet-500/20 selection:text-violet-950"
         suppressHydrationWarning

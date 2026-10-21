@@ -1,8 +1,23 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@font-face {
+  font-family: 'Nikosh';
+  src:
+    local('Nikosh'),
+    local('NikoshBAN'),
+    url('https://cdn.jsdelivr.net/gh/sonnetdp/nikosh@master/fonts/Nikosh.woff') format('woff'),
+    url('https://fonts.maateen.me/nikosh/Nikosh.ttf') format('truetype'),
+    url('https://fonts.gstatic.com/s/notoserifbengali/v31/hYkhPvggTvnzO14VSXltirUdnnkt1pwmWrprmO7RjE0a5BtdKyg8JCJZ.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 112%;
+  unicode-range: U+0980-09FF, U+200C-200D, U+20B9, U+25CC;
+}
+
 @theme {
-  --font-sans: var(--font-poppins), var(--font-hind-siliguri), -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-sans: var(--font-poppins), 'Nikosh', -apple-system, BlinkMacSystemFont, sans-serif;
   --color-medical-violet: #7c3aed;
   --color-medical-purple: #8b5cf6;
   --color-medical-lavender: #ddd6fe;
@@ -44,7 +59,7 @@
 
 @layer base {
   html {
-    font-family: var(--font-sans);
+    font-family: var(--font-poppins), 'Nikosh', -apple-system, BlinkMacSystemFont, sans-serif;
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
     background-color: #fcfbff;
@@ -52,11 +67,15 @@
   }
 
   body {
-    font-family: var(--font-sans);
+    font-family: var(--font-poppins), 'Nikosh', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: #fcfbff;
     color: #1e1b4b;
     overflow-x: hidden;
   }
+}
+
+.font-bangla {
+  font-family: 'Nikosh', var(--font-poppins), sans-serif;
 }
 
 /* ============================================================================
