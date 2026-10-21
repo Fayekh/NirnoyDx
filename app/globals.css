@@ -1,0 +1,243 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme {
+  --font-sans: var(--font-poppins), var(--font-hind-siliguri), -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --color-medical-violet: #7c3aed;
+  --color-medical-purple: #8b5cf6;
+  --color-medical-lavender: #ddd6fe;
+  --color-medical-orchid: #f3e8ff;
+  --color-medical-canvas: #fcfbff;
+  --color-medical-emerald: #10b981;
+  --color-medical-amber: #f59e0b;
+  --color-medical-rose: #f43f5e;
+}
+
+/* ============================================================================
+ * GEMINI-STYLE ULTRA-SLIM PURPLE SCROLLBARS
+ * ============================================================================ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(139, 92, 246, 0.28) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.24);
+  border-radius: 9999px;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background: rgba(124, 58, 237, 0.55);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+    background-color: #fcfbff;
+    color: #1e1b4b;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #fcfbff;
+    color: #1e1b4b;
+    overflow-x: hidden;
+  }
+}
+
+/* ============================================================================
+ * KURENIX — MEDICAL LIQUID GLASS DESIGN SYSTEM (WHITE & PURPLE EDITION)
+ * ============================================================================ */
+
+@keyframes floatAmbientMesh {
+  0% {
+    background-position: 0% 0%, 100% 0%, 50% 100%, 0% 100%;
+  }
+  50% {
+    background-position: 12% 15%, 85% 20%, 40% 85%, 15% 88%;
+  }
+  100% {
+    background-position: 0% 0%, 100% 0%, 50% 100%, 0% 100%;
+  }
+}
+
+.bg-medical-mesh {
+  background-color: #fcfbff;
+  background-image:
+    radial-gradient(at 8% 10%, rgba(221, 214, 254, 0.65) 0px, transparent 52%),
+    radial-gradient(at 92% 14%, rgba(167, 139, 250, 0.28) 0px, transparent 48%),
+    radial-gradient(at 52% 88%, rgba(243, 232, 255, 0.78) 0px, transparent 55%),
+    radial-gradient(at 15% 85%, rgba(139, 92, 246, 0.14) 0px, transparent 50%),
+    linear-gradient(180deg, #fcfbff 0%, #f5f3ff 55%, #faf8ff 100%);
+  background-size: 135% 135%;
+  animation: floatAmbientMesh 24s ease-in-out infinite;
+}
+
+/* Core Frosted Liquid Glass Surface */
+.liquid-glass-panel {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(255, 255, 255, 0.72) 55%,
+    rgba(245, 243, 255, 0.76) 100%
+  );
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.95),
+    0 1px 2px rgba(124, 58, 237, 0.06),
+    0 18px 40px -12px rgba(109, 40, 217, 0.10);
+}
+
+.liquid-glass-card {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(255, 255, 255, 0.76) 60%,
+    rgba(245, 243, 255, 0.78) 100%
+  );
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.96),
+    0 0 0 1px rgba(139, 92, 246, 0.08),
+    0 20px 42px -15px rgba(124, 58, 237, 0.13);
+}
+
+.liquid-glass-pill {
+  background: rgba(255, 255, 255, 0.80);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow:
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.95),
+    0 0 0 1px rgba(139, 92, 246, 0.10),
+    0 8px 20px -6px rgba(124, 58, 237, 0.10);
+}
+
+/* Interactive Specular Edge & Hover Illumination */
+.liquid-glass-interactive {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    background-color 220ms ease;
+}
+
+.liquid-glass-interactive:hover {
+  border-color: rgba(167, 139, 250, 0.55);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.98),
+    0 0 0 1px rgba(139, 92, 246, 0.18),
+    0 22px 44px -14px rgba(124, 58, 237, 0.20);
+}
+
+.liquid-glass-interactive:active {
+  transform: scale(0.988);
+}
+
+.liquid-glass-interactive:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 3px rgba(124, 58, 237, 0.32),
+    inset 0 1px 2px rgba(255, 255, 255, 0.95);
+}
+
+/* ============================================================================
+ * SEMANTIC CLINICAL VERIFICATION GLASS STATES (CRISP LIGHT & VIOLET)
+ * ============================================================================ */
+
+/* Primary Brand Accent: Violet Liquid Glass */
+.glass-violet {
+  background: linear-gradient(
+    135deg,
+    rgba(245, 243, 255, 0.90) 0%,
+    rgba(237, 233, 254, 0.78) 100%
+  );
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.92),
+    0 18px 38px -12px rgba(124, 58, 237, 0.16);
+}
+
+/* Safe / Verified Match: Emerald Glass */
+.glass-emerald {
+  background: linear-gradient(
+    135deg,
+    rgba(236, 253, 245, 0.90) 0%,
+    rgba(209, 250, 229, 0.74) 100%
+  );
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(16, 185, 129, 0.40);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.92),
+    0 18px 38px -12px rgba(16, 185, 129, 0.15);
+}
+
+/* Caution / Brand Substitution: Amber Glass */
+.glass-amber {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 251, 235, 0.92) 0%,
+    rgba(254, 243, 199, 0.76) 100%
+  );
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.92),
+    0 18px 38px -12px rgba(245, 158, 11, 0.15);
+}
+
+/* Danger / Dosage Mismatch or Contraindication: Rose Glass */
+.glass-rose {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 241, 242, 0.92) 0%,
+    rgba(255, 228, 230, 0.78) 100%
+  );
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(244, 63, 94, 0.45);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.92),
+    0 18px 38px -12px rgba(244, 63, 94, 0.18);
+}
+
+/* Tabular Numbers for Dosage Strengths, Biomarkers & BDT Prices */
+.dosage-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe-Area Mobile Padding Utilities for Capacitor Android / iOS Notches */
+.pt-safe {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+
+.pb-safe {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+
+.px-safe {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}

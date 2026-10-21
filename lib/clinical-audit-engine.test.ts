@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  normalizeStrength,
+  resolveBangladeshiMedicine,
+} from './supabase-medicine-resolver.ts';
+import {
+  parseBangladeshiDosingSchedule,
+  runDeterministicClinicalAudit,
+} from './clinical-audit-engine.ts';
+import type { PatientProfile, MultimodalExtractionResult } from '../types/kurenix.ts';
+
+const SAMPLE_AMMA_PROFILE: PatientProfile = {
+  id: 'profile_amma',
+  name: 'Amma',
+  age: 52,
+  gender: 'Female',
+  weightKg: 62,
+  chronicConditions: ['Diabetes', 'High BP', 'Kidney Issue'],
+  allergies: [],
+  isPregnantOrLactating: false,
+};
+
+test('normalizeStrength strips spaces and preserves combination strengths', () => {
+  assert.equal(normalizeStrength('500 MG'), '500mg');
+  assert.equal(normalizeStrength('5 mg + 20 mg'), '5mg+20mg');
+  assert.equal(normalizeStrength('100 mg / 5 ml'), '100mg/5ml');
+});
+
+test('resolveBangladeshiMedicine resolves canonical brands and self-heals unknown brands from foil generic', async () => {
+  const sergel = await resolveBangladeshiMedicine('Sergel', '20 mg');
+  assert.ok(sergel);
+  assert.equal(sergel.genericName, 'Esomeprazole');
+  assert.equal(sergel.strengthNormalized, '20mg');
+  assert.equal(sergel.isSelfHealedFromFoil, false);
+
+  // Unknown commercial brand "EsomepNewBrand", but foil strip prints "Esomeprazole"
+  const selfHealed = await resolveBangladeshiMedicine(
+    'EsomepNewBrand',
+    '20 mg',
+    'Esomeprazole',
+    'NewBD Pharma'
+  );
+  assert.ok(selfHealed);
+  assert.equal(selfHealed.genericName, 'Esomeprazole');
+  assert.equal(selfHealed.isSelfHealedFromFoil, true);
+});
+
+test('parseBangladeshiDosingSchedule converts 1+0+1 and meal timing accurately', () => {
+  const sched = parseBangladeshiDosingSchedule('1+0+1', 'before_meal', '1 month');
+  assert.equal(sched.morning, '1');
+  assert.equal(sched.noon, '0');
+  assert.equal(sched.night, '1');
+  assert.ok(sched.mealInstructionBn.includes('৩০ মিনিট আগে'));
+});
+
+test('runDeterministicClinicalAudit detects SAFE_BRAND_SWAP (Sergel 20mg -> Maxpro 20mg) and DOSAGE_MISMATCH', async () => {
+  const extraction: MultimodalExtractionResult = {
+    prescribedDrugs: [
+      {
+        brandNameRaw: 'Sergel',
+        genericHint: 'Esomeprazole',
+        strengthRaw: '20 mg',
+        scheduleRaw: '1+0+1',
+        mealTiming: 'before_meal',
+        visualConfidence: 0.95,
+      },
+      {
+        brandNameRaw: 'Bizoran',
+        genericHint: 'Amlodipine + Olmesartan Medoxomil',
+        strengthRaw: '5 mg + 20 mg',
+        scheduleRaw: '0+0+1',
+        mealTiming: 'after_meal',
+        visualConfidence: 0.94,
+      },
+    ],
+    dispensedStrips: [
+      {
+        brandNameOnStrip: 'Maxpro',
+        genericNamePrintedOnStrip: 'Esomeprazole',
+        strengthOnStrip: '20 mg',
+        visualConfidence: 0.98,
+      },
+      {
+        brandNameOnStrip: 'Bizoran',
+        genericNamePrintedOnStrip: 'Amlodipine + Olmesartan Medoxomil',
+        strengthOnStrip: '5 mg + 40 mg', // Double ARB strength!
+        visualConfidence: 0.97,
+      },
+    ],
+    labBiomarkers: [],
+    structuredSymptoms: { normalizedSymptoms: ['GERD', 'Hypertension'] },
+    modelUsed: 'test-model',
+    imagesAnalyzed: 2,
+  };
+
+  const healthyProfile: PatientProfile = {
+    id: 'me',
+    name: 'Me',
+    age: 28,
+    gender: 'Male',
+    chronicConditions: [],
+    allergies: [],
+  };
+
+  const result = await runDeterministicClinicalAudit(extraction, healthyProfile);
+  assert.equal(result.scenarioMode, 'DISPENSING_CHECK');
+  assert.equal(result.verdictLevel, 'DANGER_ROSE');
+  assert.equal(result.auditedMedicines[0].status, 'SAFE_BRAND_SWAP');
+  assert.equal(result.auditedMedicines[1].status, 'DOSAGE_MISMATCH');
+});
+
+test('runDeterministicClinicalAudit flags Ketorolac (Rolac) in patient with Kidney Issue and attaches off-label note for Tryptin', async () => {
+  const extraction: MultimodalExtractionResult = {
+    prescribedDrugs: [
+      {
+        brandNameRaw: 'Rolac',
+        genericHint: 'Ketorolac Tromethamine',
+        strengthRaw: '10 mg',
+        scheduleRaw: '1+0+1',
+        mealTiming: 'after_meal',
+        visualConfidence: 0.95,
+      },
+      {
+        brandNameRaw: 'Tryptin',
+        genericHint: 'Amitriptyline Hydrochloride',
+        strengthRaw: '10 mg',
+        scheduleRaw: '0+0+1',
+        mealTiming: 'after_meal',
+        visualConfidence: 0.93,
+      },
+    ],
+    dispensedStrips: [],
+    labBiomarkers: [
+      {
+        testName: 'Serum Creatinine',
+        value: '1.8',
+        unit: 'mg/dL',
+        flag: 'HIGH',
+        clinicalNoteBn: 'ক্রিয়েটিনিন বেশি',
+        clinicalNoteEn: 'Elevated creatinine',
+      },
+    ],
+    structuredSymptoms: { normalizedSymptoms: ['Migraine', 'Body Pain'] },
+    modelUsed: 'test-model',
+    imagesAnalyzed: 1,
+  };
+
+  const result = await runDeterministicClinicalAudit(extraction, SAMPLE_AMMA_PROFILE);
+  assert.equal(result.scenarioMode, 'PRESCRIPTION_AUDIT');
+  assert.equal(result.verdictLevel, 'DANGER_ROSE');
+  assert.equal(result.auditedMedicines[0].status, 'CLINICAL_CONTRAINDICATION');
+  assert.ok(result.clinicalAlerts.some((a) => a.severity === 'DANGER_ROSE'));
+  assert.ok(result.auditedMedicines[1].offLabelNoteBn?.includes('মাইগ্রেন'));
+});

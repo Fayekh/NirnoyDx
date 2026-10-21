@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  normalizeStrength,
+  deriveSafetyRules,
+  transformGenericRow,
+  transformMedicineRow,
+  computeTrigramSimilarity,
+} from './medex-normalizer.ts';
+
+test('normalizeStrength standardizes spacing, casing, and compound dosages', () => {
+  assert.deepEqual(normalizeStrength('500mg'), {
+    display: '500 mg',
+    normalized: '500mg',
+  });
+  assert.deepEqual(normalizeStrength('  500   MG '), {
+    display: '500 mg',
+    normalized: '500mg',
+  });
+  assert.deepEqual(normalizeStrength('500 mg + 65 mg'), {
+    display: '500 mg + 65 mg',
+    normalized: '500mg+65mg',
+  });
+  assert.deepEqual(normalizeStrength('20mg+160mg'), {
+    display: '20 mg + 160 mg',
+    normalized: '20mg+160mg',
+  });
+  assert.deepEqual(normalizeStrength('100 MG / 5 ML'), {
+    display: '100 mg/5 ml',
+    normalized: '100mg/5ml',
+  });
+  assert.deepEqual(normalizeStrength(''), {
+    display: null,
+    normalized: null,
+  });
+});
+
+test('deriveSafetyRules detects renal, hepatic, asthma, and max daily dose flags', () => {
+  const paracetamolRules = deriveSafetyRules({
+    'generic name': 'Paracetamol',
+    'contraindications description': 'Severe hepatic impairment or active liver disease.',
+    'dosage & administration description': 'Adults: 500-1000 mg every 4-6 hours. Maximum daily dose: 4000 mg.',
+  });
+
+  assert.equal(paracetamolRules.hepaticCaution, true);
+  assert.equal(paracetamolRules.maxDailyDoseMg, 4000);
+
+  const nsaidRules = deriveSafetyRules({
+    'generic name': 'Naproxen',
+    'drug class': 'Non-steroidal Anti-inflammatory Drugs (NSAIDs)',
+    'contraindications description': 'Patients with asthma, bronchospasm, or severe renal impairment (creatinine clearance < 30 mL/min).',
+  });
+
+  assert.equal(nsaidRules.renalCaution, true);
+  assert.equal(nsaidRules.asthmaCaution, true);
+});
+
+test('transformGenericRow and transformMedicineRow map Kaggle CSV columns accurately', () => {
+  const genericRecord = transformGenericRow({
+    'generic id': '101',
+    'generic name': 'Esomeprazole',
+    slug: 'esomeprazole',
+    'drug class': 'Proton Pump Inhibitor',
+    indication: 'GERD, Peptic Ulcer',
+    'contraindications description': 'Hypersensitivity to proton pump inhibitors; caution in severe liver impairment.',
+  });
+
+  assert.ok(genericRecord);
+  assert.equal(genericRecord.id, 101);
+  assert.equal(genericRecord.generic_name, 'Esomeprazole');
+  assert.equal(genericRecord.safety_rules.hepaticCaution, true);
+
+  const genericMap = new Map<string, number>([['esomeprazole', 101]]);
+  const brandRecord = transformMedicineRow(
+    {
+      'brand id': '5001',
+      'brand name': 'Sergel',
+      type: 'Allopathic',
+      'dosage form': 'Capsule',
+      generic: 'Esomeprazole',
+      strength: '20MG',
+      manufacturer: 'Healthcare Pharmaceuticals Ltd.',
+      'package container': 'Unit Price: ৳ 7.00',
+      'Package Size': '10x10: ৳ 700.00',
+    },
+    genericMap
+  );
+
+  assert.ok(brandRecord);
+  assert.equal(brandRecord.brand_id_external, 5001);
+  assert.equal(brandRecord.brand_name, 'Sergel');
+  assert.equal(brandRecord.generic_id, 101);
+  assert.equal(brandRecord.strength, '20 mg');
+  assert.equal(brandRecord.strength_normalized, '20mg');
+  assert.equal(brandRecord.package_container, 'Unit Price: ৳ 7.00 (10x10: ৳ 700.00)');
+});
+
+test('computeTrigramSimilarity scores messy doctor OCR close to target Bangladeshi brand', () => {
+  const exactScore = computeTrigramSimilarity('Sergel', 'Sergel');
+  const typoScore = computeTrigramSimilarity('Sergl', 'Sergel');
+  const unrelatedScore = computeTrigramSimilarity('Napa', 'Sergel');
+
+  assert.equal(exactScore, 1);
+  assert.ok(typoScore >= 0.44, `Expected typo similarity >= 0.44, got ${typoScore}`);
+  assert.ok(unrelatedScore < 0.15, `Expected unrelated similarity < 0.15, got ${unrelatedScore}`);
+});
