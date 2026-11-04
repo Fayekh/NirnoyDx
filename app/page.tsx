@@ -383,22 +383,27 @@ export default function VerifyMedicinePage() {
                   )}
                 >
                   {isVerifying ? (
-                    <>
-                      <motion.span
-                        animate={{ rotate: [-15, 15, -15], y: [-1, 1, -1] }}
-                        transition={{
-                          duration: 0.9,
+                    <motion.span
+                      animate={{
+                        rotate: [0, 180, 360],
+                        scale: [0.94, 1.1, 0.94],
+                      }}
+                      transition={{
+                        rotate: {
+                          duration: 1.5,
+                          repeat: Infinity,
+                          ease: [0.65, 0, 0.35, 1],
+                        },
+                        scale: {
+                          duration: 0.75,
                           repeat: Infinity,
                           ease: 'easeInOut',
-                        }}
-                        className="inline-flex"
-                      >
-                        <Pill className="w-4 h-4" />
-                      </motion.span>
-                      <span>
-                        {language === 'bn' ? 'যাচাই হচ্ছে...' : 'Verifying...'}
-                      </span>
-                    </>
+                        },
+                      }}
+                      className="inline-flex py-0.5"
+                    >
+                      <Pill className="w-5 h-5" />
+                    </motion.span>
                   ) : (
                     <>
                       <span>{language === 'bn' ? 'যাচাই করুন' : 'Verify'}</span>

@@ -1,6 +1,6 @@
 {
   "name": "KureNix — AI Medical & Prescription Verifier",
-  "description": "Zero-cost AI medical prescription and pharmacy dispensing verification platform for patients in Bangladesh.",
+  "description": "Verify dispensed pharmacy medicine strips against prescriptions, check 21,480+ Bangladesh DGDA drug prices, and run clinical symptom check-ups.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

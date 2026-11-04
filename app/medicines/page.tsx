@@ -5,7 +5,6 @@ import {
   Search,
   ChevronRight,
   Pill,
-  HeartPulse,
   X,
   Building2,
   ShieldCheck,
@@ -205,107 +204,50 @@ export default function MedicinesDatabasePage() {
           </div>
         </div>
 
-        {/* Medicine List / Multi-Column Desktop Grid with Animated Medical Loader & Staggered Card Reveal */}
+        {/* Medicine List / Multi-Column Desktop Grid with Simple Slick Medical Icon Loader & Staggered Card Reveal */}
         <AnimatePresence mode="wait">
           {isLoading ? (
             <motion.div
               key="medicine-loading-state"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8, transition: { duration: 0.18 } }}
-              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className="space-y-5"
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.16 } }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="py-20 flex items-center justify-center"
+              aria-label="Loading"
             >
-              {/* Medical Capsule & Vital Pulse Animated Badge */}
-              <div className="bg-white rounded-2xl p-6 border border-[#E4EAE6] shadow-2xs flex flex-col items-center justify-center gap-3 text-center">
-                <div className="relative flex items-center justify-center w-14 h-14">
-                  <motion.span
-                    aria-hidden="true"
-                    animate={{ scale: [1, 1.38], opacity: [0.35, 0] }}
-                    transition={{
-                      duration: 1.5,
+              <div className="relative flex items-center justify-center w-12 h-12">
+                <motion.span
+                  aria-hidden="true"
+                  animate={{ scale: [0.85, 1.45], opacity: [0.35, 0] }}
+                  transition={{
+                    duration: 1.2,
+                    repeat: Infinity,
+                    ease: 'easeOut',
+                  }}
+                  className="absolute inset-0 rounded-full border border-[#133829]/35"
+                />
+                <motion.div
+                  animate={{
+                    rotate: [0, 180, 360],
+                    scale: [0.94, 1.08, 0.94],
+                  }}
+                  transition={{
+                    rotate: {
+                      duration: 1.6,
                       repeat: Infinity,
-                      ease: 'easeOut',
-                    }}
-                    className="absolute inset-0 rounded-2xl border border-[#133829]/40 bg-[#EAF0EC]/50"
-                  />
-                  <div className="relative z-10 w-12 h-12 rounded-2xl bg-[#EAF0EC] border border-[#133829]/20 flex items-center justify-center text-[#133829] shadow-2xs">
-                    <motion.div
-                      animate={{
-                        rotate: [-14, 14, -14],
-                        y: [-1.5, 1.5, -1.5],
-                      }}
-                      transition={{
-                        duration: 1.25,
-                        repeat: Infinity,
-                        ease: 'easeInOut',
-                      }}
-                    >
-                      <Pill className="w-5 h-5 stroke-[2.1]" />
-                    </motion.div>
-                  </div>
-                  <motion.span
-                    animate={{ scale: [0.9, 1.15, 0.9] }}
-                    transition={{
-                      duration: 1.25,
+                      ease: [0.65, 0, 0.35, 1],
+                    },
+                    scale: {
+                      duration: 0.8,
                       repeat: Infinity,
                       ease: 'easeInOut',
-                    }}
-                    className="absolute -top-1 -right-1 z-20 w-5 h-5 rounded-full bg-[#133829] text-white flex items-center justify-center ring-2 ring-white"
-                  >
-                    <HeartPulse className="w-3 h-3" />
-                  </motion.span>
-                </div>
-
-                <div className="space-y-0.5">
-                  <p className="text-[14px] font-bold text-[#111815]">
-                    {language === 'bn'
-                      ? 'ঔষধের তালিকা প্রস্তুত হচ্ছে...'
-                      : 'Preparing medicine directory...'}
-                  </p>
-                  <p className="text-[12px] text-[#64706A]">
-                    {language === 'bn'
-                      ? 'জেনেরিক নাম, অনুমোদিত ব্র্যান্ড ও একক মূল্য যাচাই করা হচ্ছে'
-                      : 'Syncing verified generic names, brands & DGDA unit prices'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Staggered Shimmer Skeleton Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {Array.from({ length: 6 }).map((_, idx) => (
-                  <motion.div
-                    key={idx}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: [0.55, 0.95, 0.55], y: 0 }}
-                    transition={{
-                      y: { duration: 0.25, delay: idx * 0.04 },
-                      opacity: {
-                        duration: 1.4,
-                        repeat: Infinity,
-                        ease: 'easeInOut',
-                        delay: idx * 0.08,
-                      },
-                    }}
-                    className="bg-white rounded-2xl p-5 border border-[#E4EAE6] flex items-center justify-between gap-4"
-                  >
-                    <div className="space-y-2.5 flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <div className="w-5 h-5 rounded-full bg-[#EAF0EC] flex items-center justify-center text-[#133829]/50 shrink-0">
-                          <Pill className="w-3 h-3" />
-                        </div>
-                        <div className="h-4 w-32 rounded-full bg-[#EAF0EC]" />
-                        <div className="h-4 w-12 rounded-full bg-[#F2F5F3]" />
-                      </div>
-                      <div className="h-3 w-44 rounded-full bg-[#F2F5F3]" />
-                      <div className="h-2.5 w-28 rounded-full bg-[#F4F6F4]" />
-                    </div>
-                    <div className="space-y-1.5 text-right shrink-0">
-                      <div className="h-4 w-14 rounded-full bg-[#EAF0EC] ml-auto" />
-                      <div className="h-2.5 w-10 rounded-full bg-[#F2F5F3] ml-auto" />
-                    </div>
-                  </motion.div>
-                ))}
+                    },
+                  }}
+                  className="relative z-10 text-[#133829]"
+                >
+                  <Pill className="w-6 h-6 stroke-[2.1]" />
+                </motion.div>
               </div>
             </motion.div>
           ) : medicines.length === 0 ? (
@@ -408,20 +350,27 @@ export default function MedicinesDatabasePage() {
               className="w-full md:w-auto md:min-w-[260px] px-8 py-3.5 rounded-xl bg-white border border-[#E4EAE6] text-[14px] font-semibold text-[#133829] hover:bg-[#EAF0EC] transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
             >
               {isLoadingMore ? (
-                <>
-                  <motion.span
-                    animate={{ rotate: [-15, 15, -15], y: [-1, 1, -1] }}
-                    transition={{
-                      duration: 0.9,
+                <motion.span
+                  animate={{
+                    rotate: [0, 180, 360],
+                    scale: [0.94, 1.08, 0.94],
+                  }}
+                  transition={{
+                    rotate: {
+                      duration: 1.5,
+                      repeat: Infinity,
+                      ease: [0.65, 0, 0.35, 1],
+                    },
+                    scale: {
+                      duration: 0.75,
                       repeat: Infinity,
                       ease: 'easeInOut',
-                    }}
-                    className="inline-flex"
-                  >
-                    <Pill className="w-4 h-4 text-[#133829]" />
-                  </motion.span>
-                  <span>{language === 'bn' ? 'লোড হচ্ছে...' : 'Loading...'}</span>
-                </>
+                    },
+                  }}
+                  className="inline-flex py-0.5"
+                >
+                  <Pill className="w-4 h-4 text-[#133829]" />
+                </motion.span>
               ) : (
                 <>
                   <Pill className="w-4 h-4 text-[#133829]/80" />

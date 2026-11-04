@@ -141,8 +141,8 @@ export function SmartUploadTray({
         }
       }}
       className={cn(
-        'glass-card flex flex-col items-center justify-center py-7 px-5 sm:px-7 w-full transition-all duration-200',
-        isDragOver && 'ring-2 ring-[#133829]/40 bg-[#EAF0EC]/60'
+        'relative flex flex-col items-center justify-center py-4 px-2 sm:px-5 w-full transition-all duration-200 rounded-2xl',
+        isDragOver && 'ring-2 ring-[#133829]/40 bg-[#EAF0EC]/40'
       )}
     >
       {/* Ambient Breathing Radial Aura Behind the Rings */}

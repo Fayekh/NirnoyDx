@@ -988,22 +988,20 @@ export default function TriagePage() {
                 )}
               >
                 {isChecking ? (
-                  <>
-                    <motion.span
-                      animate={{ scale: [0.92, 1.12, 0.92], rotate: [-8, 8, -8] }}
-                      transition={{
-                        duration: 1.0,
-                        repeat: Infinity,
-                        ease: 'easeInOut',
-                      }}
-                      className="inline-flex"
-                    >
-                      <Stethoscope className="w-4 h-4" />
-                    </motion.span>
-                    <span>
-                      {language === 'bn' ? 'বিশ্লেষণ হচ্ছে...' : 'Checking...'}
-                    </span>
-                  </>
+                  <motion.span
+                    animate={{
+                      scale: [0.9, 1.14, 0.9],
+                      rotate: [-10, 10, -10],
+                    }}
+                    transition={{
+                      duration: 1.0,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }}
+                    className="inline-flex py-0.5"
+                  >
+                    <Stethoscope className="w-5 h-5" />
+                  </motion.span>
                 ) : (
                   <>
                     <span>{language === 'bn' ? 'যাচাই করুন' : 'Check'}</span>
