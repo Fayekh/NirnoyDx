@@ -6,6 +6,8 @@ import {
   transformGenericRow,
   transformMedicineRow,
   computeTrigramSimilarity,
+  sanitizeClinicalText,
+  formatBanglaClinicalText,
 } from './medex-normalizer.ts';
 
 test('normalizeStrength standardizes spacing, casing, and compound dosages', () => {
@@ -104,3 +106,26 @@ test('computeTrigramSimilarity scores messy doctor OCR close to target Banglades
   assert.ok(typoScore >= 0.44, `Expected typo similarity >= 0.44, got ${typoScore}`);
   assert.ok(unrelatedScore < 0.15, `Expected unrelated similarity < 0.15, got ${unrelatedScore}`);
 });
+
+test('sanitizeClinicalText strips raw HTML, double-encoded entities, and broken attributes', () => {
+  const rawMedexHtml =
+    '<div class="ac-body"><p>Indicated for <strong>GERD &amp; Peptic Ulcer</strong>.<br/>Take before meals.</p><ul><li>20 mg daily</li></ul></div>';
+  const cleaned = sanitizeClinicalText(rawMedexHtml);
+  assert.equal(cleaned.includes('<div'), false);
+  assert.equal(cleaned.includes('<strong>'), false);
+  assert.equal(cleaned.includes('&amp;'), false);
+  assert.ok(cleaned.includes('Indicated for GERD & Peptic Ulcer.'));
+
+  const doubleEncoded =
+    '&amp;lt;div class=&amp;quot;ac-body&amp;quot;&amp;gt;গ্যাস্ট্রিক ও আলসার&amp;lt;/div&amp;gt;';
+  assert.equal(sanitizeClinicalText(doubleEncoded), 'গ্যাস্ট্রিক ও আলসার.');
+
+  const formattedBn = formatBanglaClinicalText(
+    '<div class="ac-body">Acute bacterial sinusitis</div>',
+    'ডাক্তারের পরামর্শ অনুযায়ী সেব্য',
+    'ব্যাকটেরিয়াল সংক্রমণে ব্যবহৃত'
+  );
+  assert.equal(formattedBn.includes('<div'), false);
+  assert.ok(formattedBn.includes('ব্যাকটেরিয়াল সংক্রমণে ব্যবহৃত'));
+});
+

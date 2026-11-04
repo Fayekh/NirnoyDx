@@ -279,3 +279,136 @@ export function computeTrigramSimilarity(a: string, b: string): number {
   const union = trigramsA.size + trigramsB.size - intersection;
   return union === 0 ? 0 : Number((intersection / union).toFixed(4));
 }
+
+/**
+ * Decodes named and numeric HTML entities (including double-encoded sequences like `&amp;lt;div&amp;gt;`).
+ */
+function decodeHtmlEntitiesOnce(input: string): string {
+  return input
+    .replace(/&nbsp;|&#160;|&#xA0;/gi, ' ')
+    .replace(/&amp;|&#38;|&#x26;/gi, '&')
+    .replace(/&lt;|&#60;|&#x3C;/gi, '<')
+    .replace(/&gt;|&#62;|&#x3E;/gi, '>')
+    .replace(/&quot;|&#34;|&#x22;/gi, '"')
+    .replace(/&apos;|&#39;|&#x27;|&rsquo;|&lsquo;/gi, "'")
+    .replace(/&rdquo;|&ldquo;/gi, '"')
+    .replace(/&ndash;|&#8211;/gi, '–')
+    .replace(/&mdash;|&#8212;/gi, '—')
+    .replace(/&bull;|&#8226;/gi, '·')
+    .replace(/&deg;|&#176;/gi, '°')
+    .replace(/&micro;|&#181;/gi, 'µ')
+    .replace(/&plusmn;|&#177;/gi, '±')
+    .replace(/&ge;|&#8805;/gi, '≥')
+    .replace(/&le;|&#8804;/gi, '≤')
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ' ';
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ' ';
+    });
+}
+
+/**
+ * Strips all HTML tags, double-encoded HTML entities, MedEx `.ac-body` markup,
+ * and dangling HTML attribute fragments from any clinical or monograph string.
+ */
+export function sanitizeClinicalText(raw?: unknown, maxLength = 0): string {
+  if (raw === null || raw === undefined) return '';
+  let text = String(raw).trim();
+  if (!text) return '';
+
+  // Decode up to 3 passes for double/triple-escaped HTML from CSV imports
+  for (let pass = 0; pass < 3; pass++) {
+    const decoded = decodeHtmlEntitiesOnce(text);
+    if (decoded === text) break;
+    text = decoded;
+  }
+
+  // Convert block/break tags to sentence boundaries before stripping tags
+  text = text
+    .replace(/<br\s*\/?>/gi, '. ')
+    .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|td|th|section|article|blockquote)>/gi, '. ')
+    .replace(/<(li|p|div|h[1-6]|tr)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    // Strip truncated/dangling opening or closing HTML tags
+    .replace(/<\/?[a-z][a-z0-9-]*(\s+[^>]*)?$/gi, ' ')
+    .replace(/^[^<]*>/g, ' ')
+    // Strip stray HTML attributes if a tag bracket was malformed
+    .replace(/\b(?:class|id|style|href|target|rel|data-[a-z-]+)\s*=\s*["'][^"']*["']/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*\.\s*\./g, '.')
+    .replace(/\.\s*,/g, ',')
+    .replace(/^\s*[.·,;:-]+\s*/, '')
+    .trim();
+
+  if (maxLength > 0 && text.length > maxLength) {
+    const sliced = text.slice(0, maxLength);
+    const lastPeriod = Math.max(sliced.lastIndexOf('. '), sliced.lastIndexOf('। '));
+    if (lastPeriod > maxLength * 0.5) {
+      return sliced.slice(0, lastPeriod + 1).trim();
+    }
+    const lastSpace = sliced.lastIndexOf(' ');
+    return `${(lastSpace > 0 ? sliced.slice(0, lastSpace) : sliced).trim()}…`;
+  }
+
+  return text;
+}
+
+/**
+ * Checks whether a string contains Bengali Unicode characters.
+ */
+export function containsBangla(text?: string | null): boolean {
+  if (!text) return false;
+  return /[\u0980-\u09FF]/.test(text);
+}
+
+/**
+ * Ensures Bangla clinical fields never display raw HTML tags or uncontextualized English dumps.
+ */
+export function formatBanglaClinicalText(
+  rawText: unknown,
+  fallbackBn: string,
+  prefixBn?: string
+): string {
+  const cleaned = sanitizeClinicalText(rawText, 280);
+  if (!cleaned) return fallbackBn;
+  if (containsBangla(cleaned)) {
+    return cleaned;
+  }
+  if (prefixBn) {
+    return `${prefixBn} (${cleaned})`;
+  }
+  return `${fallbackBn} (${cleaned})`;
+}
+
+const CLINICAL_TAG_BN_MAP: Record<string, string> = {
+  gastric: 'গ্যাস্ট্রিক',
+  'gastric/ulcer': 'গ্যাস্ট্রিক ও আলসার',
+  hypertension: 'উচ্চ রক্তচাপ',
+  'high bp': 'উচ্চ রক্তচাপ',
+  'type-2 diabetes': 'ডায়াবেটিস',
+  diabetes: 'ডায়াবেটিস',
+  asthma: 'অ্যাজমা',
+  'ckd stage 2': 'কিডনি সমস্যা',
+  'kidney issue': 'কিডনি সমস্যা',
+  penicillin: 'পেনিসিলিন',
+  'penicillin / amoxicillin': 'পেনিসিলিন',
+  'sulfa drugs': 'সালফা ড্রাগ',
+  sulfa: 'সালফা ড্রাগ',
+  aspirin: 'ব্যথার ঔষধ (NSAIDs)',
+  'nsaids (naproxen / ibuprofen)': 'ব্যথার ঔষধ (NSAIDs)',
+};
+
+export function translateClinicalTag(
+  tag: string,
+  language: 'bn' | 'en'
+): string {
+  const cleaned = sanitizeClinicalText(tag, 60);
+  if (language !== 'bn') return cleaned;
+  const mapped = CLINICAL_TAG_BN_MAP[cleaned.toLowerCase()];
+  return mapped || cleaned;
+}
+
+

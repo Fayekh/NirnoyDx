@@ -1,5 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { computeTrigramSimilarity } from './medex-normalizer.ts';
+import {
+  computeTrigramSimilarity,
+  sanitizeClinicalText,
+  containsBangla,
+} from './medex-normalizer.ts';
 import type { MatchedDatabaseMedicine } from '../types/kurenix.ts';
 
 /**
@@ -114,7 +118,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: false,
       pediatricCaution: false,
       maxDailyDoseMg: 4000,
-      plainPurposeBn: 'জ্বর ও ব্যথার ওষুধ',
+      plainPurposeBn: 'জ্বর ও ব্যথার ঔষধ',
       plainPurposeEn: 'Fever & Pain Reliever',
     },
   },
@@ -128,7 +132,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
     contraindicationsDescription:
       'প্রোটন পাম্প ইনহিবিটরে অ্যালার্জি বা গুরুতর লিভারের সমস্যায় সতর্কতা প্রয়োজন।',
     sideEffectsDescription: 'মাথাব্যথা, বমি ভাব বা হালকা পেট ফাঁপা হতে পারে।',
-    offLabelUses: ['NSAID-induced gastric ulcer prophylaxis (ব্যথার ওষুধের পাশাপাশি গ্যাস্ট্রিক প্রতিরোধে)'],
+    offLabelUses: ['NSAID-induced gastric ulcer prophylaxis (ব্যথার ঔষধের পাশাপাশি গ্যাস্ট্রিক প্রতিরোধে)'],
     safetyRules: {
       renalCaution: false,
       hepaticCaution: true,
@@ -136,7 +140,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: false,
       pediatricCaution: false,
       maxDailyDoseMg: 80,
-      plainPurposeBn: 'গ্যাস্ট্রিক ও অ্যাসিডিটির ওষুধ',
+      plainPurposeBn: 'গ্যাস্ট্রিক ও অ্যাসিডিটির ঔষধ',
       plainPurposeEn: 'Gastric & Acid Reflux Medicine',
     },
   },
@@ -158,7 +162,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: true,
       pediatricCaution: true,
       maxDailyDoseMg: 4000,
-      plainPurposeBn: 'তীব্র মাথাব্যথা ও মাইগ্রেনের ওষুধ',
+      plainPurposeBn: 'তীব্র মাথাব্যথা ও মাইগ্রেনের ঔষধ',
       plainPurposeEn: 'Migraine & Severe Headache Reliever',
     },
   },
@@ -168,7 +172,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
     drugClass: 'Calcium Channel Blocker + ARB',
     indication: 'Essential Hypertension (High Blood Pressure)',
     indicationDescription:
-      'উচ্চ রক্তচাপ (High BP) নিয়ন্ত্রণে রাখার সমন্বিত ওষুধ।',
+      'উচ্চ রক্তচাপ (High BP) নিয়ন্ত্রণে রাখার সমন্বিত ঔষধ।',
     contraindicationsDescription:
       'গর্ভাবস্থায় সম্পূর্ণ নিষিদ্ধ (Category D) এবং গুরুতর কিডনি সমস্যা বা উচ্চ ক্রিয়েটিনিনে সতর্কতা আবশ্যক।',
     sideEffectsDescription: 'মাথা ঘোরা, পায়ের গোড়ালি ফোলা বা রক্তচাপ কমে যাওয়া।',
@@ -180,7 +184,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: true,
       pediatricCaution: true,
       maxDailyDoseMg: 40,
-      plainPurposeBn: 'উচ্চ রক্তচাপ নিয়ন্ত্রণের ওষুধ',
+      plainPurposeBn: 'উচ্চ রক্তচাপ নিয়ন্ত্রণের ঔষধ',
       plainPurposeEn: 'Blood Pressure Control Medicine',
     },
   },
@@ -202,7 +206,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: false,
       pediatricCaution: false,
       maxDailyDoseMg: 10,
-      plainPurposeBn: 'হাঁপানি ও অ্যালার্জিজনিত কাশির ওষুধ',
+      plainPurposeBn: 'হাঁপানি ও অ্যালার্জিজনিত কাশির ঔষধ',
       plainPurposeEn: 'Asthma & Allergy Controller',
     },
   },
@@ -212,7 +216,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
     drugClass: 'NSAID + Proton Pump Inhibitor',
     indication: 'Osteoarthritis, Rheumatoid Arthritis, Acute Musculoskeletal Pain',
     indicationDescription:
-      'বাতের ব্যথা, কোমর-হাঁটুর ব্যথা ও প্রদাহ কমানোর ওষুধ (গ্যাস্ট্রিক সুরক্ষাসহ)।',
+      'বাতের ব্যথা, কোমর-হাঁটুর ব্যথা ও প্রদাহ কমানোর ঔষধ (গ্যাস্ট্রিক সুরক্ষাসহ)।',
     contraindicationsDescription:
       'কিডনির সমস্যা (উচ্চ Creatinine), হাঁপানি (Asthma), পেপটিক আলসার এবং গর্ভাবস্থার শেষ ৩ মাসে নিষিদ্ধ।',
     sideEffectsDescription: 'ক্রিয়েটিনিন বৃদ্ধি, শ্বাসকষ্ট বৃদ্ধি বা পেটে অস্বস্তি।',
@@ -224,7 +228,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: true,
       pediatricCaution: true,
       maxDailyDoseMg: 1000,
-      plainPurposeBn: 'বাত ও তীব্র ব্যথার ওষুধ (NSAID)',
+      plainPurposeBn: 'বাত ও তীব্র ব্যথার ঔষধ (NSAID)',
       plainPurposeEn: 'Arthritis & Strong Pain Reliever (NSAID)',
     },
   },
@@ -234,7 +238,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
     drugClass: 'Non-steroidal Anti-inflammatory Drug (NSAID)',
     indication: 'Short-term management of moderate to severe acute pain',
     indicationDescription:
-      'অপারেশন পরবর্তী বা তীব্র দাঁত ও শরীরের ব্যথা স্বল্পমেয়াদে কমানোর শক্তিশালী ব্যথার ওষুধ।',
+      'অপারেশন পরবর্তী বা তীব্র দাঁত ও শরীরের ব্যথা স্বল্পমেয়াদে কমানোর শক্তিশালী ব্যথার ঔষধ।',
     contraindicationsDescription:
       'কিডনির সমস্যা (Elevated Creatinine), পেপটিক আলসার, হাঁপানি এবং গর্ভাবস্থায় সম্পূর্ণ নিষিদ্ধ। ৫ দিনের বেশি খাওয়া যাবে না।',
     sideEffectsDescription: 'কিডনির কার্যক্ষমতা হ্রাস, পাকস্থলীতে রক্তক্ষরণ, বুক জ্বালাপোড়া।',
@@ -246,7 +250,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: true,
       pediatricCaution: true,
       maxDailyDoseMg: 40,
-      plainPurposeBn: 'তীব্র ব্যথার শক্তিশালী ওষুধ (NSAID)',
+      plainPurposeBn: 'তীব্র ব্যথার শক্তিশালী ঔষধ (NSAID)',
       plainPurposeEn: 'Strong Acute Pain Reliever (NSAID)',
     },
   },
@@ -271,7 +275,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: true,
       pediatricCaution: true,
       maxDailyDoseMg: 150,
-      plainPurposeBn: 'মাইগ্রেন, মাথাব্যথা ও স্নায়ুর ব্যথা প্রতিরোধক ওষুধ',
+      plainPurposeBn: 'মাইগ্রেন, মাথাব্যথা ও স্নায়ুর ব্যথা প্রতিরোধক ঔষধ',
       plainPurposeEn: 'Migraine, Nerve Pain & Sleep Regulator',
     },
   },
@@ -280,8 +284,8 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
     genericName: 'Omeprazole',
     drugClass: 'Proton Pump Inhibitor (PPI)',
     indication: 'Gastric Ulcer, Duodenal Ulcer, GERD, Heartburn',
-    indicationDescription: 'গ্যাস্ট্রিক, অ্যাসিডিটি ও পেপটিক আলসারের ওষুধ।',
-    contraindicationsDescription: 'পিপিআই ওষুধে সংবেদনশীলতা থাকলে এড়িয়ে চলুন।',
+    indicationDescription: 'গ্যাস্ট্রিক, অ্যাসিডিটি ও পেপটিক আলসারের ঔষধ।',
+    contraindicationsDescription: 'পিপিআই ঔষধে সংবেদনশীলতা থাকলে এড়িয়ে চলুন।',
     sideEffectsDescription: 'হালকা মাথাব্যথা বা পেট ফাঁপা।',
     offLabelUses: [],
     safetyRules: {
@@ -291,7 +295,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: false,
       pediatricCaution: false,
       maxDailyDoseMg: 80,
-      plainPurposeBn: 'গ্যাস্ট্রিক ও অ্যাসিডিটির ওষুধ',
+      plainPurposeBn: 'গ্যাস্ট্রিক ও অ্যাসিডিটির ঔষধ',
       plainPurposeEn: 'Gastric & Acid Reflux Medicine',
     },
   },
@@ -300,7 +304,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
     genericName: 'Glimepiride',
     drugClass: 'Sulfonylurea Antidiabetic',
     indication: 'Type 2 Diabetes Mellitus',
-    indicationDescription: 'টাইপ-২ ডায়াবেটিস রোগীদের রক্তের শর্করা (Blood Sugar) নিয়ন্ত্রণের ওষুধ।',
+    indicationDescription: 'টাইপ-২ ডায়াবেটিস রোগীদের রক্তের শর্করা (Blood Sugar) নিয়ন্ত্রণের ঔষধ।',
     contraindicationsDescription:
       'গুরুতর কিডনি ও লিভারের সমস্যায় হাইপোগ্লাইসেমিয়ার (সুগার কমে যাওয়া) ঝুঁকি থাকে; গর্ভাবস্থায় নিষিদ্ধ।',
     sideEffectsDescription: 'রক্তের সুগার অতিরিক্ত কমে যাওয়া (মাথা ঘোরা, ঘাম হওয়া)।',
@@ -312,7 +316,7 @@ const CANONICAL_BD_GENERICS: CanonicalGenericEntry[] = [
       pregnancyCaution: true,
       pediatricCaution: true,
       maxDailyDoseMg: 8,
-      plainPurposeBn: 'ডায়াবেটিস (রক্তের সুগার) নিয়ন্ত্রণের ওষুধ',
+      plainPurposeBn: 'ডায়াবেটিস (রক্তের সুগার) নিয়ন্ত্রণের ঔষধ',
       plainPurposeEn: 'Type-2 Diabetes Blood Sugar Controller',
     },
   },
@@ -668,31 +672,68 @@ export async function resolveBangladeshiMedicine(
         const simScore = Number(top.brand_similarity ?? 0);
 
         if (simScore >= 0.55) {
+          const rawGenericName = String(
+            top.generic_name || genericPrintedOnFoil || 'Unknown Generic'
+          );
+          const canonicalGenericEnrichment =
+            findLocalCanonicalGeneric(rawGenericName);
+          const dbSafetyRules =
+            top.safety_rules && typeof top.safety_rules === 'object'
+              ? top.safety_rules
+              : {};
+          const mergedSafetyRules = canonicalGenericEnrichment
+            ? { ...canonicalGenericEnrichment.safetyRules, ...dbSafetyRules }
+            : dbSafetyRules;
+
+          const dbOffLabel = Array.isArray(top.off_label_uses)
+            ? top.off_label_uses.map(String)
+            : [];
+          const mergedOffLabel =
+            dbOffLabel.length > 0
+              ? dbOffLabel
+              : canonicalGenericEnrichment?.offLabelUses || [];
+
+          const cleanTopInd = sanitizeClinicalText(top.indication, 240);
+          const cleanTopIndDesc = sanitizeClinicalText(top.indication_description, 260);
+          const cleanTopContra = sanitizeClinicalText(
+            top.contraindications_description,
+            260
+          );
+          const cleanTopSide = sanitizeClinicalText(top.side_effects_description, 260);
+
           return {
             brandId: Number(top.brand_id),
             brandName: String(top.brand_name),
             genericId: Number(top.generic_id ?? 0),
-            genericName: String(top.generic_name || genericPrintedOnFoil || 'Unknown Generic'),
+            genericName: rawGenericName,
             strength: String(top.strength || displayStrength || ''),
             strengthNormalized: String(
               top.strength_normalized || normStrength || ''
             ),
             dosageForm: String(top.dosage_form || 'Tablet'),
-            manufacturer: String(top.manufacturer || manufacturerHint || 'Bangladesh Pharma'),
-            unitPrice: String(top.package_container || '৳ N/A'),
-            indication: String(top.indication || ''),
-            indicationDescription: String(top.indication_description || ''),
-            contraindicationsDescription: String(
-              top.contraindications_description || ''
+            manufacturer: String(
+              top.manufacturer || manufacturerHint || 'Bangladesh Pharma'
             ),
-            sideEffectsDescription: String(top.side_effects_description || ''),
-            offLabelUses: Array.isArray(top.off_label_uses)
-              ? top.off_label_uses.map(String)
-              : [],
-            safetyRules:
-              top.safety_rules && typeof top.safety_rules === 'object'
-                ? top.safety_rules
-                : {},
+            unitPrice: String(top.package_container || '৳ N/A'),
+            indication:
+              cleanTopInd || canonicalGenericEnrichment?.indication || '',
+            indicationDescription:
+              (containsBangla(cleanTopIndDesc) ? cleanTopIndDesc : '') ||
+              canonicalGenericEnrichment?.indicationDescription ||
+              cleanTopIndDesc ||
+              '',
+            contraindicationsDescription:
+              (containsBangla(cleanTopContra) ? cleanTopContra : '') ||
+              canonicalGenericEnrichment?.contraindicationsDescription ||
+              cleanTopContra ||
+              '',
+            sideEffectsDescription:
+              (containsBangla(cleanTopSide) ? cleanTopSide : '') ||
+              canonicalGenericEnrichment?.sideEffectsDescription ||
+              cleanTopSide ||
+              '',
+            offLabelUses: mergedOffLabel,
+            safetyRules: mergedSafetyRules,
             similarityScore: simScore,
             isSelfHealedFromFoil: false,
           };
@@ -719,7 +760,8 @@ export async function resolveBangladeshiMedicine(
         unitPrice: localHit.brand.unitPrice,
         indication: localHit.generic.indication,
         indicationDescription: localHit.generic.indicationDescription,
-        contraindicationsDescription: localHit.generic.contraindicationsDescription,
+        contraindicationsDescription:
+          localHit.generic.contraindicationsDescription,
         sideEffectsDescription: localHit.generic.sideEffectsDescription,
         offLabelUses: localHit.generic.offLabelUses,
         safetyRules: localHit.generic.safetyRules,
@@ -739,10 +781,35 @@ export async function resolveBangladeshiMedicine(
           .from('generics')
           .select('*')
           .ilike('generic_name', `%${genericCandidateQuery}%`)
-          .limit(1);
+          .limit(10);
 
         if (genRows && genRows.length > 0) {
-          const gRow = genRows[0];
+          const sortedGenRows = [...genRows].sort((a, b) => {
+            const aExact =
+              String(a.generic_name || '').toLowerCase() ===
+              genericCandidateQuery.toLowerCase()
+                ? 0
+                : 1;
+            const bExact =
+              String(b.generic_name || '').toLowerCase() ===
+              genericCandidateQuery.toLowerCase()
+                ? 0
+                : 1;
+            if (aExact !== bExact) return aExact - bExact;
+            return (
+              String(a.generic_name || '').length -
+              String(b.generic_name || '').length
+            );
+          });
+          const gRow = sortedGenRows[0];
+          const canonicalEnrichment = findLocalCanonicalGeneric(
+            String(gRow.generic_name || genericCandidateQuery)
+          );
+          const dbRules =
+            gRow.safety_rules && typeof gRow.safety_rules === 'object'
+              ? gRow.safety_rules
+              : {};
+
           // Fire-and-forget self-healing insert into `discovered_brands`
           void supabase
             .from('discovered_brands')
@@ -760,6 +827,20 @@ export async function resolveBangladeshiMedicine(
               { onConflict: 'brand_name_scanned,strength_normalized' }
             );
 
+          const cleanGenInd = sanitizeClinicalText(gRow.indication, 240);
+          const cleanGenIndDesc = sanitizeClinicalText(
+            gRow.indication_description,
+            260
+          );
+          const cleanGenContra = sanitizeClinicalText(
+            gRow.contraindications_description,
+            260
+          );
+          const cleanGenSide = sanitizeClinicalText(
+            gRow.side_effects_description,
+            260
+          );
+
           return {
             brandId: 900000 + Number(gRow.id),
             brandName: cleanBrand || String(gRow.generic_name),
@@ -770,19 +851,31 @@ export async function resolveBangladeshiMedicine(
             dosageForm: 'Tablet/Capsule',
             manufacturer: manufacturerHint || 'Auto-Discovered BD Brand',
             unitPrice: '৳ Verified via Foil Generic',
-            indication: String(gRow.indication || ''),
-            indicationDescription: String(gRow.indication_description || ''),
-            contraindicationsDescription: String(
-              gRow.contraindications_description || ''
-            ),
-            sideEffectsDescription: String(gRow.side_effects_description || ''),
-            offLabelUses: Array.isArray(gRow.off_label_uses)
-              ? gRow.off_label_uses.map(String)
-              : [],
-            safetyRules:
-              gRow.safety_rules && typeof gRow.safety_rules === 'object'
-                ? gRow.safety_rules
-                : {},
+            indication:
+              cleanGenInd || canonicalEnrichment?.indication || '',
+            indicationDescription:
+              (containsBangla(cleanGenIndDesc) ? cleanGenIndDesc : '') ||
+              canonicalEnrichment?.indicationDescription ||
+              cleanGenIndDesc ||
+              '',
+            contraindicationsDescription:
+              (containsBangla(cleanGenContra) ? cleanGenContra : '') ||
+              canonicalEnrichment?.contraindicationsDescription ||
+              cleanGenContra ||
+              '',
+            sideEffectsDescription:
+              (containsBangla(cleanGenSide) ? cleanGenSide : '') ||
+              canonicalEnrichment?.sideEffectsDescription ||
+              cleanGenSide ||
+              '',
+            offLabelUses:
+              Array.isArray(gRow.off_label_uses) &&
+              gRow.off_label_uses.length > 0
+                ? gRow.off_label_uses.map((u: unknown) => sanitizeClinicalText(u))
+                : canonicalEnrichment?.offLabelUses || [],
+            safetyRules: canonicalEnrichment
+              ? { ...canonicalEnrichment.safetyRules, ...dbRules }
+              : dbRules,
             similarityScore: 0.78,
             isSelfHealedFromFoil: true,
           };

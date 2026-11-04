@@ -1,52 +1,47 @@
 import type { Metadata, Viewport } from 'next';
-import { Poppins } from 'next/font/google';
+import { Questrial, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
+import { PatientStoreProvider } from '@/hooks/use-patient-store';
+import { AppShell } from '@/components/layout/app-shell';
 
-const poppins = Poppins({
+const questrial = Questrial({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-poppins',
+  weight: ['400'],
+  variable: '--font-questrial',
   display: 'swap',
 });
+
+const ibmPlexMono = IBM_Plex_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  variable: '--font-ibm-mono',
+  display: 'swap',
+});
+
+export const metadata: Metadata = {
+  title: 'KureNix — Prescription & Medicine Verifier',
+  description:
+    'Zero-cost prescription & pharmacy dispensing verification platform for Bangladesh.',
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'KureNix',
+  },
+  openGraph: {
+    title: 'KureNix — Prescription & Medicine Verifier',
+    description:
+      'Verify dispensed pharmacy strips against prescriptions using Bangladesh DGDA/MedEx data.',
+    type: 'website',
+    locale: 'bn_BD',
+  },
+};
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
-  viewportFit: 'cover',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#fcfbff' },
-    { media: '(prefers-color-scheme: dark)', color: '#1e1b4b' },
-  ],
-};
-
-export const metadata: Metadata = {
-  title: 'KureNix — AI Medical & Prescription Verifier',
-  description:
-    'Zero-cost AI medical prescription and pharmacy dispensing verification platform for patients in Bangladesh.',
-  applicationName: 'KureNix',
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: 'black-translucent',
-    title: 'KureNix',
-  },
-  formatDetection: {
-    telephone: false,
-  },
-  openGraph: {
-    title: 'KureNix — AI Medical & Prescription Verifier',
-    description:
-      'Zero-cost AI medical prescription and pharmacy dispensing verification platform for patients in Bangladesh.',
-    type: 'website',
-    locale: 'bn_BD',
-    alternateLocale: ['en_US'],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'KureNix — AI Medical & Prescription Verifier',
-    description:
-      'Zero-cost AI medical prescription and pharmacy dispensing verification platform for patients in Bangladesh.',
-  },
+  themeColor: '#F4F6F4',
 };
 
 export default function RootLayout({
@@ -56,9 +51,9 @@ export default function RootLayout({
 }) {
   return (
     <html
-      lang="en"
-      className={poppins.variable}
+      lang="bn"
       suppressHydrationWarning
+      className={`${questrial.variable} ${ibmPlexMono.variable} antialiased`}
     >
       <head>
         <link
@@ -67,10 +62,12 @@ export default function RootLayout({
         />
       </head>
       <body
-        className="min-h-dvh font-sans antialiased selection:bg-violet-500/20 selection:text-violet-950"
         suppressHydrationWarning
+        className="min-h-screen bg-[#F4F6F4] text-[#111815] selection:bg-[#133829]/15 selection:text-[#133829] overflow-x-clip"
       >
-        {children}
+        <PatientStoreProvider>
+          <AppShell>{children}</AppShell>
+        </PatientStoreProvider>
       </body>
     </html>
   );

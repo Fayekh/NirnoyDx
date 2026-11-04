@@ -1,802 +1,789 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState } from 'react';
+import Link from 'next/link';
 import {
-  Users,
-  UserPlus,
-  Pencil,
-  Trash2,
   Check,
-  HeartPulse,
-  ShieldAlert,
-  History,
-  Clock,
-  Eye,
-  CheckCircle2,
-  AlertTriangle,
-  ScanLine,
-  Stethoscope,
+  ChevronRight,
+  FileText,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  X,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { GlassContainer } from '@/components/ui/liquid-glass';
+import { usePatientStore } from '@/hooks/use-patient-store';
 import {
-  AppShell,
-  SCAN_HISTORY_STORAGE_KEY,
-  ACTIVE_PROFILE_ID_STORAGE_KEY,
-  type SavedScanHistoryEntry,
-} from '@/components/layout/app-shell';
-import {
-  GlassCard,
-  GlassButton,
-  GlassPill,
-  GlassBadge,
-  GlassInput,
-  LIQUID_SPRING,
-} from '@/components/ui/liquid-glass';
-import {
-  DEFAULT_FAMILY_PROFILES,
-  FAMILY_PROFILES_STORAGE_KEY,
-  COMMON_BD_CONDITIONS,
-  COMMON_DRUG_ALLERGIES,
-} from '@/components/intake/family-profile-bar';
-import { VerdictDashboard } from '@/components/results/verdict-dashboard';
-import type {
-  PatientProfile,
-  PatientGender,
-  VerificationResponse,
-} from '@/types/kurenix';
+  sanitizeClinicalText,
+  translateClinicalTag,
+} from '@/lib/medex-normalizer';
+import { PatientProfile } from '@/types/medical';
+import { cn } from '@/lib/utils';
 
-function buildFallbackHistoryResponse(
-  entry: SavedScanHistoryEntry
-): VerificationResponse {
-  if (entry.fullResponse) {
-    return entry.fullResponse;
-  }
-  return {
-    scenarioMode: entry.scenarioMode,
-    verdictLevel: entry.verdictLevel,
-    verdictTitleBn: entry.verdictTitleBn,
-    verdictTitleEn: entry.verdictTitleEn,
-    verdictSummaryBn: `${entry.profileName}-এর সংরক্ষিত প্রেসক্রিপশন ও ওষুধ যাচাইয়ের রিপোর্ট।`,
-    verdictSummaryEn: `Saved clinical verification report for ${entry.profileName}.`,
-    auditedMedicines: [],
-    clinicalAlerts: [],
-    microPrompts: [],
-    labFindings: [],
-    structuredSymptoms: {
-      normalizedSymptoms: [],
-    },
-    meta: {
-      modelUsed: 'saved-vault-record',
-      processingTimeMs: 420,
-      imagesAnalyzed: 0,
-    },
-  };
-}
+const CONDITION_PRESETS = [
+  { labelEn: 'Gastric', labelBn: 'গ্যাস্ট্রিক', value: 'Gastric' },
+  { labelEn: 'Hypertension', labelBn: 'উচ্চ রক্তচাপ', value: 'Hypertension' },
+  { labelEn: 'Type-2 Diabetes', labelBn: 'ডায়াবেটিস', value: 'Type-2 Diabetes' },
+  { labelEn: 'Asthma', labelBn: 'অ্যাজমা', value: 'Asthma' },
+  { labelEn: 'Kidney Care', labelBn: 'কিডনি সমস্যা', value: 'CKD Stage 2' },
+];
 
-export default function FamilyProfilesAndHistoryPage() {
-  const [profiles, setProfiles] = useState<PatientProfile[]>(
-    DEFAULT_FAMILY_PROFILES
+const ALLERGY_PRESETS = [
+  { labelEn: 'Penicillin', labelBn: 'পেনিসিলিন', value: 'Penicillin' },
+  { labelEn: 'Sulfa', labelBn: 'সালফা ড্রাগ', value: 'Sulfa Drugs' },
+  { labelEn: 'Aspirin / NSAIDs', labelBn: 'ব্যথার ঔষধ (NSAIDs)', value: 'Aspirin' },
+];
+
+export default function FamilyProfilesPage() {
+  const {
+    profiles,
+    activeProfileId,
+    setActiveProfileId,
+    upsertProfile,
+    deleteProfile,
+    scanHistory,
+    clearScanHistory,
+    language,
+    setPageWash,
+  } = usePatientStore();
+
+  React.useEffect(() => {
+    setPageWash('none');
+  }, [setPageWash]);
+
+  const [editingProfile, setEditingProfile] = useState<PatientProfile | null>(
+    null
   );
-  const [selectedProfile, setSelectedProfile] = useState<PatientProfile>(
-    DEFAULT_FAMILY_PROFILES[1]
-  );
-  const [language, setLanguage] = useState<'bn' | 'en'>('bn');
+  const [customConditionInput, setCustomConditionInput] = useState('');
+  const [customAllergyInput, setCustomAllergyInput] = useState('');
 
-  const [scanHistory, setScanHistory] = useState<SavedScanHistoryEntry[]>([]);
-  const [viewingHistoryEntry, setViewingHistoryEntry] =
-    useState<SavedScanHistoryEntry | null>(null);
+  const handleCreateNew = () => {
+    setCustomConditionInput('');
+    setCustomAllergyInput('');
+    setEditingProfile({
+      id: `member-${Date.now()}`,
+      name: '',
+      relation: 'Other',
+      age: 30,
+      gender: 'Female',
+      weightKg: 60,
+      pregnancyOrLactation: false,
+      chronicConditions: [],
+      allergies: [],
+      healthNotes: '',
+    });
+  };
 
-  // Profile Editor Form State
-  const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
-  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
-  const [formName, setFormName] = useState<string>('');
-  const [formAge, setFormAge] = useState<string>('35');
-  const [formGender, setFormGender] = useState<PatientGender>('Female');
-  const [formWeightKg, setFormWeightKg] = useState<string>('');
-  const [formConditions, setFormConditions] = useState<string[]>([]);
-  const [formAllergies, setFormAllergies] = useState<string[]>([]);
-  const [formPregnant, setFormPregnant] = useState<boolean>(false);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  useEffect(() => {
-    try {
-      const rawProfiles = window.localStorage.getItem(
-        FAMILY_PROFILES_STORAGE_KEY
-      );
-      if (rawProfiles) {
-        const parsed = JSON.parse(rawProfiles) as PatientProfile[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setProfiles(parsed);
-          const activeId = window.localStorage.getItem(
-            ACTIVE_PROFILE_ID_STORAGE_KEY
-          );
-          const matched =
-            parsed.find((p) => p.id === activeId) ||
-            parsed.find((p) => p.id === selectedProfile.id) ||
-            parsed[0];
-          setSelectedProfile(matched);
-        }
-      }
-
-      const rawHistory = window.localStorage.getItem(SCAN_HISTORY_STORAGE_KEY);
-      if (rawHistory) {
-        const parsedHist = JSON.parse(rawHistory) as SavedScanHistoryEntry[];
-        if (Array.isArray(parsedHist)) {
-          setScanHistory(parsedHist);
-        }
-      }
-    } catch {
-      // Ignore storage read errors
+  const handleAddCustomCondition = () => {
+    if (!editingProfile || !customConditionInput.trim()) return;
+    const val = customConditionInput.trim();
+    if (!editingProfile.chronicConditions.includes(val)) {
+      setEditingProfile({
+        ...editingProfile,
+        chronicConditions: [...editingProfile.chronicConditions, val],
+      });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    setCustomConditionInput('');
+  };
 
-  const persistProfiles = (nextList: PatientProfile[]) => {
-    setProfiles(nextList);
-    try {
-      window.localStorage.setItem(
-        FAMILY_PROFILES_STORAGE_KEY,
-        JSON.stringify(nextList)
-      );
-    } catch {
-      // Ignore storage errors
+  const handleAddCustomAllergy = () => {
+    if (!editingProfile || !customAllergyInput.trim()) return;
+    const val = customAllergyInput.trim();
+    if (!editingProfile.allergies.includes(val)) {
+      setEditingProfile({
+        ...editingProfile,
+        allergies: [...editingProfile.allergies, val],
+      });
     }
-  };
-
-  const openCreateForm = () => {
-    setEditingProfileId(null);
-    setFormName('');
-    setFormAge('40');
-    setFormGender('Female');
-    setFormWeightKg('60');
-    setFormConditions([]);
-    setFormAllergies([]);
-    setFormPregnant(false);
-    setFormError(null);
-    setIsEditorOpen(true);
-  };
-
-  const openEditForm = (profile: PatientProfile) => {
-    setEditingProfileId(profile.id);
-    setFormName(profile.name);
-    setFormAge(String(profile.age));
-    setFormGender(profile.gender);
-    setFormWeightKg(profile.weightKg ? String(profile.weightKg) : '');
-    setFormConditions([...profile.chronicConditions]);
-    setFormAllergies([...profile.allergies]);
-    setFormPregnant(Boolean(profile.isPregnantOrLactating));
-    setFormError(null);
-    setIsEditorOpen(true);
-  };
-
-  const toggleCondition = (val: string) => {
-    setFormConditions((prev) =>
-      prev.includes(val) ? prev.filter((c) => c !== val) : [...prev, val]
-    );
-  };
-
-  const toggleAllergy = (val: string) => {
-    setFormAllergies((prev) =>
-      prev.includes(val) ? prev.filter((a) => a !== val) : [...prev, val]
-    );
+    setCustomAllergyInput('');
   };
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = formName.trim();
-    if (!trimmed) {
-      setFormError(
-        language === 'bn'
-          ? 'অনুগ্রহ করে পরিবারের সদস্যের নাম লিখুন।'
-          : 'Please enter a family member name.'
-      );
-      return;
+    if (!editingProfile || !editingProfile.name.trim()) return;
+
+    const nextConditions = [...editingProfile.chronicConditions];
+    if (
+      customConditionInput.trim() &&
+      !nextConditions.includes(customConditionInput.trim())
+    ) {
+      nextConditions.push(customConditionInput.trim());
     }
 
-    const parsedAge = Number.parseInt(formAge, 10);
-    if (!Number.isFinite(parsedAge) || parsedAge < 0 || parsedAge > 120) {
-      setFormError(
-        language === 'bn'
-          ? 'সঠিক বয়স (০–১২০) লিখুন।'
-          : 'Please enter a valid age between 0 and 120.'
-      );
-      return;
+    const nextAllergies = [...editingProfile.allergies];
+    if (
+      customAllergyInput.trim() &&
+      !nextAllergies.includes(customAllergyInput.trim())
+    ) {
+      nextAllergies.push(customAllergyInput.trim());
     }
 
-    const parsedWeight = formWeightKg.trim()
-      ? Number.parseFloat(formWeightKg)
-      : undefined;
-
-    const savedProfile: PatientProfile = {
-      id: editingProfileId || `profile_${Date.now()}`,
-      name: trimmed,
-      age: parsedAge,
-      gender: formGender,
-      weightKg:
-        parsedWeight && Number.isFinite(parsedWeight) && parsedWeight > 0
-          ? parsedWeight
-          : undefined,
-      chronicConditions: formConditions,
-      allergies: formAllergies,
-      isPregnantOrLactating: formGender === 'Female' ? formPregnant : false,
-    };
-
-    const nextProfiles = editingProfileId
-      ? profiles.map((p) => (p.id === editingProfileId ? savedProfile : p))
-      : [...profiles, savedProfile];
-
-    persistProfiles(nextProfiles);
-    setSelectedProfile(savedProfile);
-    setIsEditorOpen(false);
+    upsertProfile({
+      ...editingProfile,
+      chronicConditions: nextConditions,
+      allergies: nextAllergies,
+      healthNotes: editingProfile.healthNotes?.trim() || '',
+    });
+    setActiveProfileId(editingProfile.id);
+    setEditingProfile(null);
+    setCustomConditionInput('');
+    setCustomAllergyInput('');
   };
 
-  const handleDeleteProfile = (id: string) => {
-    if (profiles.length <= 1) return;
-    const nextProfiles = profiles.filter((p) => p.id !== id);
-    persistProfiles(nextProfiles);
-    if (selectedProfile.id === id) {
-      setSelectedProfile(nextProfiles[0]);
-    }
-    if (editingProfileId === id) {
-      setIsEditorOpen(false);
-    }
+  const toggleCondition = (val: string) => {
+    if (!editingProfile) return;
+    const exists = editingProfile.chronicConditions.includes(val);
+    setEditingProfile({
+      ...editingProfile,
+      chronicConditions: exists
+        ? editingProfile.chronicConditions.filter((c) => c !== val)
+        : [...editingProfile.chronicConditions, val],
+    });
   };
 
-  const handleClearHistory = () => {
-    setScanHistory([]);
+  const toggleAllergy = (val: string) => {
+    if (!editingProfile) return;
+    const exists = editingProfile.allergies.includes(val);
+    setEditingProfile({
+      ...editingProfile,
+      allergies: exists
+        ? editingProfile.allergies.filter((a) => a !== val)
+        : [...editingProfile.allergies, val],
+    });
+  };
+
+  const formatRelativeTimestamp = (iso: string) => {
     try {
-      window.localStorage.removeItem(SCAN_HISTORY_STORAGE_KEY);
+      const date = new Date(iso);
+      const diffMs = Date.now() - date.getTime();
+      if (Number.isNaN(diffMs) || diffMs < 60_000) {
+        return language === 'bn' ? 'এইমাত্র' : 'Just now';
+      }
+      const mins = Math.floor(diffMs / 60_000);
+      if (mins < 60) {
+        return language === 'bn' ? `${mins} মিনিট আগে` : `${mins}m ago`;
+      }
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) {
+        return language === 'bn' ? `${hours} ঘণ্টা আগে` : `${hours}h ago`;
+      }
+      const days = Math.floor(hours / 24);
+      return language === 'bn' ? `${days} দিন আগে` : `${days}d ago`;
     } catch {
-      // Ignore storage errors
+      return language === 'bn' ? 'সম্প্রতি' : 'Recent';
     }
   };
 
   return (
-    <AppShell
-      language={language}
-      onLanguageChange={setLanguage}
-      selectedProfile={selectedProfile}
-      onSelectProfile={setSelectedProfile}
-    >
-      <div className="max-w-5xl mx-auto space-y-8">
-        <AnimatePresence mode="wait">
-          {viewingHistoryEntry ? (
-            <motion.div
-              key="history-verdict-view"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={LIQUID_SPRING}
-            >
-              <VerdictDashboard
-                result={buildFallbackHistoryResponse(viewingHistoryEntry)}
-                profile={
-                  profiles.find(
-                    (p) => p.id === viewingHistoryEntry.profileId
-                  ) || selectedProfile
-                }
-                language={language}
-                onStartNewCheck={() => setViewingHistoryEntry(null)}
-              />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="vault-main-view"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={LIQUID_SPRING}
-              className="space-y-8"
-            >
-              {/* SECTION 1: Family Health Profiles */}
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-violet-700">
-                      <Users className="h-4 w-4" />
-                      <span>
-                        {language === 'bn'
-                          ? 'পরিবারের হেলথ প্রোফাইল (Family Health Vault)'
-                          : 'Family Health Vault & Medical Profiles'}
-                      </span>
-                    </div>
-                    <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
-                      {language === 'bn'
-                        ? 'পরিবারের সদস্যদের স্বাস্থ্য প্রোফাইল ও পূর্ববর্তী ইতিহাস'
-                        : 'Manage Family Profiles & Past Verification History'}
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-600">
-                      {language === 'bn'
-                        ? 'মা, বাবা ও পরিবারের সবার বয়স, দীর্ঘমেয়াদী রোগ (ডায়াবেটিস, প্রেশার, কিডনি) ও অ্যালার্জি একবার সেভ করে রাখুন—প্রতিটি স্ক্যানে স্বয়ংক্রিয়ভাবে চেক হবে।'
-                        : 'Save chronic conditions and drug allergies once for Me, Amma, and Abba so every scan checks contraindications automatically.'}
-                    </p>
-                  </div>
+    <GlassContainer>
+      <div className="space-y-6 pb-8">
+        {/* Editorial Heading */}
+        <div className="pt-2">
+          <h1 className="text-[34px] lg:text-[40px] leading-[1.12] font-bold tracking-tight text-[#111815]">
+            {language === 'bn' ? 'পরিবারের প্রোফাইল' : 'Family profiles'}
+          </h1>
+        </div>
 
-                  <GlassButton
-                    variant="primary"
-                    leftIcon={<UserPlus className="h-4 w-4" />}
-                    onClick={openCreateForm}
-                  >
-                    {language === 'bn'
-                      ? '+ নতুন সদস্য যোগ করুন'
-                      : '+ Add Family Member'}
-                  </GlassButton>
-                </div>
-
-                {/* Inline Editor Drawer when Adding or Editing a Family Member */}
-                <AnimatePresence>
-                  {isEditorOpen && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={LIQUID_SPRING}
-                      className="overflow-hidden"
-                    >
-                      <GlassCard className="p-5 sm:p-6 border-violet-300 space-y-5">
-                        <div className="flex items-center justify-between border-b border-purple-500/10 pb-3">
-                          <h2 className="text-lg font-bold text-slate-900">
-                            {editingProfileId
-                              ? language === 'bn'
-                                ? `প্রোফাইল আপডেট করুন: ${formName}`
-                                : `Edit Profile: ${formName}`
-                              : language === 'bn'
-                              ? 'নতুন পরিবারের সদস্য যোগ করুন'
-                              : 'Create Family Member Profile'}
-                          </h2>
-                          <GlassButton
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setIsEditorOpen(false)}
-                          >
-                            {language === 'bn' ? 'বন্ধ করুন' : 'Close'}
-                          </GlassButton>
-                        </div>
-
-                        <form
-                          onSubmit={handleSaveProfile}
-                          className="space-y-4"
-                        >
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                            <GlassInput
-                              label={
-                                language === 'bn'
-                                  ? 'সদস্যের নাম (Name)'
-                                  : 'Profile Name'
-                              }
-                              placeholder="e.g. Amma, Abba, Me"
-                              value={formName}
-                              onChange={(e) => setFormName(e.target.value)}
-                              required
-                            />
-                            <GlassInput
-                              label={
-                                language === 'bn' ? 'বয়স (Age)' : 'Age (Years)'
-                              }
-                              type="number"
-                              min={0}
-                              max={120}
-                              value={formAge}
-                              onChange={(e) => setFormAge(e.target.value)}
-                              className="dosage-num"
-                              required
-                            />
-                            <GlassInput
-                              label={
-                                language === 'bn'
-                                  ? 'ওজন কেজি (Weight kg)'
-                                  : 'Weight (kg)'
-                              }
-                              type="number"
-                              min={2}
-                              max={250}
-                              value={formWeightKg}
-                              onChange={(e) => setFormWeightKg(e.target.value)}
-                              className="dosage-num"
-                            />
-                          </div>
-
-                          {/* Gender Pills */}
-                          <div className="space-y-1.5">
-                            <span className="block text-xs sm:text-sm font-semibold text-slate-800">
-                              {language === 'bn' ? 'লিঙ্গ (Gender)' : 'Gender'}
-                            </span>
-                            <div className="flex flex-wrap gap-2">
-                              {(['Male', 'Female', 'Other'] as PatientGender[]).map(
-                                (g) => (
-                                  <GlassPill
-                                    key={g}
-                                    active={formGender === g}
-                                    tone="violet"
-                                    onClick={() => setFormGender(g)}
-                                  >
-                                    {g === 'Male'
-                                      ? 'পুরুষ / Male'
-                                      : g === 'Female'
-                                      ? 'নারী / Female'
-                                      : 'অন্যান্য / Other'}
-                                  </GlassPill>
-                                )
-                              )}
-                            </div>
-                          </div>
-
-                          {/* 1-Tap Chronic Conditions */}
-                          <div className="space-y-2">
-                            <span className="block text-xs sm:text-sm font-semibold text-slate-800">
-                              {language === 'bn'
-                                ? 'দীর্ঘমেয়াদী রোগ (১-ট্যাপে সিলেক্ট করুন)'
-                                : 'Chronic Conditions (1-Tap Toggle)'}
-                            </span>
-                            <div className="flex flex-wrap gap-2">
-                              {COMMON_BD_CONDITIONS.map((cond) => {
-                                const isSel = formConditions.includes(
-                                  cond.value
-                                );
-                                return (
-                                  <GlassPill
-                                    key={cond.id}
-                                    active={isSel}
-                                    tone="violet"
-                                    icon={
-                                      isSel ? (
-                                        <Check className="h-3.5 w-3.5" />
-                                      ) : undefined
-                                    }
-                                    onClick={() => toggleCondition(cond.value)}
-                                  >
-                                    {cond.labelBn} / {cond.labelEn}
-                                  </GlassPill>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          {/* Pregnancy Safety Pill */}
-                          {formGender === 'Female' && (
-                            <div className="space-y-1.5">
-                              <span className="block text-xs sm:text-sm font-semibold text-slate-800">
-                                {language === 'bn'
-                                  ? 'মাতৃত্বকালীন নিরাপত্তা (Pregnancy / Lactation)'
-                                  : 'Maternal Safety'}
-                              </span>
-                              <GlassPill
-                                active={formPregnant}
-                                tone="amber"
-                                icon={
-                                  formPregnant ? (
-                                    <Check className="h-3.5 w-3.5" />
-                                  ) : undefined
-                                }
-                                onClick={() => setFormPregnant((prev) => !prev)}
-                              >
-                                গর্ভাবস্থা বা স্তন্যদানকারী মা / Pregnant or
-                                Lactating
-                              </GlassPill>
-                            </div>
-                          )}
-
-                          {/* Drug Allergies */}
-                          <div className="space-y-2">
-                            <span className="block text-xs sm:text-sm font-semibold text-slate-800">
-                              {language === 'bn'
-                                ? 'ওষুধের অ্যালার্জি (Known Drug Allergies)'
-                                : 'Known Drug Allergies'}
-                            </span>
-                            <div className="flex flex-wrap gap-2">
-                              {COMMON_DRUG_ALLERGIES.map((allergy) => {
-                                const isSel = formAllergies.includes(allergy);
-                                return (
-                                  <GlassPill
-                                    key={allergy}
-                                    active={isSel}
-                                    tone="rose"
-                                    icon={
-                                      isSel ? (
-                                        <Check className="h-3.5 w-3.5" />
-                                      ) : undefined
-                                    }
-                                    onClick={() => toggleAllergy(allergy)}
-                                  >
-                                    {allergy}
-                                  </GlassPill>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          {formError && (
-                            <p
-                              role="alert"
-                              className="text-xs font-semibold text-rose-600"
-                            >
-                              {formError}
-                            </p>
-                          )}
-
-                          <div className="flex items-center justify-end gap-3 pt-2">
-                            <GlassButton
-                              type="button"
-                              variant="secondary"
-                              onClick={() => setIsEditorOpen(false)}
-                            >
-                              {language === 'bn' ? 'বাতিল' : 'Cancel'}
-                            </GlassButton>
-                            <GlassButton type="submit" variant="primary">
-                              {language === 'bn'
-                                ? 'প্রোফাইল সেভ করুন'
-                                : 'Save Profile'}
-                            </GlassButton>
-                          </div>
-                        </form>
-                      </GlassCard>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                {/* Family Member Cards Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {profiles.map((prof) => {
-                    const isActive = prof.id === selectedProfile.id;
-                    return (
-                      <GlassCard
-                        key={prof.id}
-                        interactive
-                        onClick={() => setSelectedProfile(prof)}
-                        className={`p-5 flex flex-col justify-between gap-4 transition-all ${
-                          isActive
-                            ? 'ring-2 ring-violet-600 border-violet-500 bg-gradient-to-br from-violet-600/10 via-purple-500/5 to-white/95'
-                            : ''
-                        }`}
-                      >
-                        <div className="space-y-3">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <h3 className="text-lg font-bold text-slate-900">
-                                  {prof.name}
-                                </h3>
-                                {isActive && (
-                                  <GlassBadge tone="violet">
-                                    {language === 'bn' ? 'সক্রিয়' : 'Active'}
-                                  </GlassBadge>
-                                )}
-                              </div>
-                              <p className="text-xs font-semibold text-slate-600 dosage-num mt-0.5">
-                                {prof.age} Years · {prof.gender}
-                                {prof.weightKg ? ` · ${prof.weightKg} kg` : ''}
-                              </p>
-                            </div>
-
-                            <div
-                              className="flex items-center gap-1"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                aria-label={`Edit ${prof.name}`}
-                                onClick={() => openEditForm(prof)}
-                                className="h-8 w-8 rounded-xl bg-violet-100/80 text-violet-800 flex items-center justify-center hover:bg-violet-200 cursor-pointer"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              {profiles.length > 1 && (
-                                <button
-                                  type="button"
-                                  aria-label={`Delete ${prof.name}`}
-                                  onClick={() => handleDeleteProfile(prof.id)}
-                                  className="h-8 w-8 rounded-xl bg-rose-100/80 text-rose-700 flex items-center justify-center hover:bg-rose-200 cursor-pointer"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                              <HeartPulse className="h-3.5 w-3.5 text-violet-600" />
-                              <span>Chronic Conditions</span>
-                            </span>
-                            <div className="flex flex-wrap gap-1.5">
-                              {prof.chronicConditions.length > 0 ? (
-                                prof.chronicConditions.map((c) => (
-                                  <span
-                                    key={c}
-                                    className="rounded-full bg-violet-100/90 px-2.5 py-0.5 text-xs font-semibold text-violet-950"
-                                  >
-                                    {c}
-                                  </span>
-                                ))
-                              ) : (
-                                <span className="text-xs text-slate-500">
-                                  None reported
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {prof.allergies.length > 0 && (
-                            <div className="space-y-1">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700 flex items-center gap-1">
-                                <ShieldAlert className="h-3.5 w-3.5" />
-                                <span>Drug Allergies</span>
-                              </span>
-                              <p className="text-xs font-semibold text-rose-800">
-                                {prof.allergies.join(', ')}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="pt-2 border-t border-purple-500/10 flex items-center justify-between text-xs font-bold text-violet-700">
-                          <span>
-                            {isActive
-                              ? language === 'bn'
-                                ? '✓ বর্তমান স্ক্যানিং প্রোফাইল'
-                                : '✓ Currently Active Profile'
-                              : language === 'bn'
-                              ? 'সিলেক্ট করতে ট্যাপ করুন'
-                              : 'Tap to set active'}
-                          </span>
-                        </div>
-                      </GlassCard>
-                    );
-                  })}
-                </div>
+        {/* Horizontal Tablet & Desktop Split Layout: 7 cols Profiles & Editor / 5 cols Recent Checks */}
+        <div className="space-y-6 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-8 md:items-start">
+          {/* Left Column (7 cols): Profile Cards Grid + Add Member Button + Editor */}
+          <div className="md:col-span-7 space-y-4 relative">
+            {/* Subtle ambient sage aura behind glass profile cards for blur refraction */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-6 left-6 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(19,56,41,0.08)_0%,rgba(234,240,236,0)_72%)] blur-xl"
+            />
+            {profiles.length === 0 && !editingProfile && (
+              <div className="relative z-10 glass-card p-6 text-center space-y-2">
+                <p className="text-[15px] font-bold text-[#111815]">
+                  {language === 'bn'
+                    ? 'এখনও কোনো পরিবারের সদস্য যোগ করা হয়নি'
+                    : 'No family members added yet'}
+                </p>
+                <p className="text-[13px] text-[#53645C] max-w-md mx-auto">
+                  {language === 'bn'
+                    ? 'বয়স, দীর্ঘমেয়াদী রোগ, অ্যালার্জি ও স্বাস্থ্য নোট অনুযায়ী ঔষধ যাচাই করতে নিচের বাটনে ক্লিক করে সদস্য যোগ করুন।'
+                    : 'Add yourself or a family member below to personalize medicine and lab safety checks for age, chronic conditions, and allergies.'}
+                </p>
               </div>
+            )}
+            {profiles.length > 0 && (
+              <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {profiles.map((profile) => {
+                  const isSelected = profile.id === activeProfileId;
+                  const initial =
+                    profile.name.trim().charAt(0).toUpperCase() || 'P';
+                const genderLabel =
+                  profile.gender === 'Female'
+                    ? language === 'bn'
+                      ? 'নারী'
+                      : 'Female'
+                    : profile.gender === 'Male'
+                      ? language === 'bn'
+                        ? 'পুরুষ'
+                        : 'Male'
+                      : language === 'bn'
+                        ? 'অন্যান্য'
+                        : 'Other';
 
-              {/* SECTION 2: Past Verification & Triage History */}
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-                      <History className="h-5 w-5 text-violet-600" />
-                      <span>
-                        {language === 'bn'
-                          ? 'পূর্ববর্তী যাচাইয়ের ইতিহাস (Past Verification & Triage History)'
-                          : 'Past Prescription Audits & Symptom Triage History'}
-                      </span>
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-600">
-                      {language === 'bn'
-                        ? 'যেকোনো পুরনো রেকর্ডে ক্লিক করে পুনরায় ১+০+১ ওষুধ খাওয়ার রুটিন ও রিপোর্ট দেখুন।'
-                        : 'Click any saved scan to re-open its full 1+0+1 dosing schedule and clinical verdict.'}
-                    </p>
-                  </div>
+                const tags = [
+                  ...profile.chronicConditions.map((c) => ({
+                    label: translateClinicalTag(c, language),
+                    type: 'condition' as const,
+                  })),
+                  ...profile.allergies.map((a) => ({
+                    label:
+                      language === 'bn'
+                        ? `${translateClinicalTag(a, language)} অ্যালার্জি`
+                        : `${translateClinicalTag(a, language)} allergy`,
+                    type: 'allergy' as const,
+                  })),
+                ];
 
-                  {scanHistory.length > 0 && (
-                    <GlassButton
-                      size="sm"
-                      variant="secondary"
-                      onClick={handleClearHistory}
-                    >
-                      {language === 'bn'
-                        ? 'ইতিহাস মুছে ফেলুন'
-                        : 'Clear History'}
-                    </GlassButton>
-                  )}
-                </div>
-
-                {scanHistory.length === 0 ? (
-                  <GlassCard className="p-8 text-center space-y-3">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-100 text-violet-700">
-                      <Clock className="h-6 w-6" />
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900">
-                      {language === 'bn'
-                        ? 'এখনো কোনো স্ক্যান ইতিহাস জমা হয়নি'
-                        : 'No Saved Verification Scans Yet'}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-                      {language === 'bn'
-                        ? 'প্রেসক্রিপশন বা ওষুধের পাতা যাচাই করলে তার রিপোর্ট এবং ১+০+১ রুটিন এখানে স্বয়ংক্রিয়ভাবে সংরক্ষিত থাকবে।'
-                        : 'Whenever you verify a prescription or run a symptom checkup, your report and 1+0+1 schedule will be saved here automatically.'}
-                    </p>
-                  </GlassCard>
-                ) : (
-                  <div className="space-y-3">
-                    {scanHistory.map((item) => {
-                      const formattedDate = new Date(
-                        item.createdAt
-                      ).toLocaleString(language === 'bn' ? 'bn-BD' : 'en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      });
-
-                      const badgeTone =
-                        item.verdictLevel === 'DANGER_ROSE'
-                          ? 'rose'
-                          : item.verdictLevel === 'CAUTION_AMBER'
-                          ? 'amber'
-                          : 'emerald';
-
-                      return (
-                        <GlassCard
-                          key={item.id}
-                          interactive
-                          onClick={() => setViewingHistoryEntry(item)}
-                          className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 hover:border-violet-400"
-                        >
-                          <div className="flex items-start gap-3.5 min-w-0">
-                            <span
-                              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm ${
-                                item.verdictLevel === 'DANGER_ROSE'
-                                  ? 'bg-rose-600'
-                                  : item.verdictLevel === 'CAUTION_AMBER'
-                                  ? 'bg-amber-500'
-                                  : 'bg-emerald-600'
-                              }`}
-                            >
-                              {item.scenarioMode === 'SYMPTOM_TRIAGE' ? (
-                                <Stethoscope className="h-5 w-5" />
-                              ) : item.verdictLevel === 'SAFE_GREEN' ? (
-                                <CheckCircle2 className="h-5 w-5" />
-                              ) : (
-                                <AlertTriangle className="h-5 w-5" />
-                              )}
-                            </span>
-
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <GlassBadge tone="violet">
-                                  {item.profileName}
-                                </GlassBadge>
-                                <GlassBadge tone={badgeTone}>
-                                  {item.verdictLevel === 'DANGER_ROSE'
-                                    ? 'DANGER'
-                                    : item.verdictLevel === 'CAUTION_AMBER'
-                                    ? 'CAUTION'
-                                    : 'SAFE'}
-                                </GlassBadge>
-                                <span className="text-xs text-slate-500 dosage-num">
-                                  {formattedDate}
-                                </span>
-                              </div>
-
-                              <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
-                                {language === 'bn'
-                                  ? item.verdictTitleBn
-                                  : item.verdictTitleEn}
-                              </h3>
-
-                              <p className="text-xs text-slate-600 dosage-num flex items-center gap-1.5">
-                                <ScanLine className="h-3.5 w-3.5 text-violet-600" />
-                                <span>
-                                  {item.medicineSummary &&
-                                  item.medicineSummary.length > 0
-                                    ? item.medicineSummary.join(', ')
-                                    : `${item.medicineCount} medicines audited`}
-                                </span>
-                              </p>
-                            </div>
+                return (
+                  <div
+                    key={profile.id}
+                    onClick={() => setActiveProfileId(profile.id)}
+                    className={cn(
+                      'glass-card card-hover-slick p-5 cursor-pointer space-y-3.5 flex flex-col justify-between',
+                      isSelected && 'glass-card-selected'
+                    )}
+                  >
+                    <div className="relative z-10 space-y-3.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3.5">
+                          <div
+                            className={cn(
+                              'w-12 h-12 rounded-full flex items-center justify-center text-[16px] font-bold shrink-0 transition-colors duration-150',
+                              isSelected
+                                ? 'bg-[#133829] text-white'
+                                : 'bg-[#EAF0EC] text-[#133829]'
+                            )}
+                          >
+                            {initial}
                           </div>
+                          <div>
+                            <h2 className="text-[17px] font-bold text-[#111815] leading-snug">
+                              {sanitizeClinicalText(profile.name, 50)}
+                            </h2>
+                            <p className="text-[13px] text-[#64706A] tabular-nums">
+                              {profile.age} {language === 'bn' ? 'বছর' : 'y'} ·{' '}
+                              {genderLabel}
+                            </p>
+                          </div>
+                        </div>
 
-                          <GlassButton
-                            size="sm"
-                            variant="secondary"
-                            leftIcon={<Eye className="h-4 w-4" />}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setViewingHistoryEntry(item);
+                              setCustomConditionInput('');
+                              setCustomAllergyInput('');
+                              setEditingProfile(profile);
                             }}
+                            className="text-[12px] font-semibold text-[#53645C] hover:text-[#111815] hover:bg-[#EAF0EC] px-2.5 py-1 rounded-full bg-white/75 border border-white/60 transition-colors duration-150 cursor-pointer"
                           >
-                            {language === 'bn'
-                              ? '১+০+১ রুটিন ও রিপোর্ট দেখুন'
-                              : 'View Full Schedule'}
-                          </GlassButton>
-                        </GlassCard>
-                      );
-                    })}
+                            {language === 'bn' ? 'সম্পাদনা' : 'Edit'}
+                          </button>
+
+                          {isSelected && (
+                            <div className="w-7 h-7 rounded-full bg-[#133829] text-white flex items-center justify-center">
+                              <Check className="w-4 h-4" strokeWidth={2.5} />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {(tags.length > 0 || profile.pregnancyOrLactation) && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {tags.map((tag, idx2) => (
+                            <span
+                              key={idx2}
+                              className="px-3 py-1 rounded-full bg-[#EAF0EC]/90 text-[#133829] text-[12px] font-medium"
+                            >
+                              {sanitizeClinicalText(tag.label, 50)}
+                            </span>
+                          ))}
+                          {profile.pregnancyOrLactation && (
+                            <span className="px-3 py-1 rounded-full bg-[#FBF0D1] text-[#B46914] text-[12px] font-medium">
+                              {language === 'bn'
+                                ? 'গর্ভাবস্থা / স্তন্যদান'
+                                : 'Pregnant / Nursing'}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {profile.healthNotes && profile.healthNotes.trim() && (
+                        <div className="flex items-start gap-2 rounded-xl bg-white/65 border border-white/60 px-3 py-2 text-[12px] text-[#53645C] leading-snug">
+                          <FileText className="w-3.5 h-3.5 text-[#133829] shrink-0 mt-0.5" />
+                          <span className="line-clamp-2">
+                            {sanitizeClinicalText(profile.healthNotes, 140)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                )}
+                );
+              })}
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            )}
+
+            {/* Dashed Add Family Member Button */}
+            <button
+              type="button"
+              onClick={handleCreateNew}
+              className="card-hover-slick w-full py-4 px-4 rounded-xl border border-dashed border-[#C8D4CE] bg-white hover:bg-[#EAF0EC]/40 flex items-center justify-center gap-2 text-[14px] font-medium text-[#53645C] cursor-pointer"
+            >
+              <Plus className="w-4 h-4 text-[#133829]" />
+              <span>
+                {language === 'bn'
+                  ? 'পরিবারের সদস্য যোগ করুন'
+                  : 'Add family member'}
+              </span>
+            </button>
+
+            {/* Profile Editor Form (Inline Sheet) */}
+            <AnimatePresence>
+              {editingProfile && (
+                <motion.form
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.18 }}
+                  onSubmit={handleSaveProfile}
+                  className="bg-white rounded-2xl p-5 lg:p-6 border border-[#133829] space-y-4 shadow-sm"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[16px] font-bold text-[#111815]">
+                      {language === 'bn' ? 'সদস্যের তথ্য' : 'Member details'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile(null)}
+                      className="w-8 h-8 rounded-full bg-[#F4F6F4] hover:bg-[#EAF0EC] transition-colors duration-150 flex items-center justify-center text-[#53645C] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1">
+                        {language === 'bn' ? 'নাম' : 'Name'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editingProfile.name}
+                        onChange={(e) =>
+                          setEditingProfile({
+                            ...editingProfile,
+                            name: e.target.value,
+                          })
+                        }
+                        placeholder={
+                          language === 'bn' ? 'যেমন: আয়েশা' : 'e.g. Ayesha'
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[14px] text-[#111815] focus:outline-none focus:border-[#133829]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1">
+                        {language === 'bn' ? 'বয়স' : 'Age'}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={120}
+                        required
+                        value={editingProfile.age}
+                        onChange={(e) =>
+                          setEditingProfile({
+                            ...editingProfile,
+                            age: Number(e.target.value) || 0,
+                          })
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[14px] text-[#111815] tabular-nums focus:outline-none focus:border-[#133829]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Gender selector */}
+                  <div className="flex items-center gap-2">
+                    {(['Female', 'Male', 'Other'] as const).map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() =>
+                          setEditingProfile({
+                            ...editingProfile,
+                            gender: g,
+                            pregnancyOrLactation:
+                              g === 'Female'
+                                ? editingProfile.pregnancyOrLactation
+                                : false,
+                          })
+                        }
+                        className={cn(
+                          'flex-1 py-2 rounded-xl text-[13px] font-semibold border transition-colors duration-150 cursor-pointer',
+                          editingProfile.gender === g
+                            ? 'bg-[#133829] text-white border-[#133829]'
+                            : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6]'
+                        )}
+                      >
+                        {g === 'Female'
+                          ? language === 'bn'
+                            ? 'নারী'
+                            : 'Female'
+                          : g === 'Male'
+                            ? language === 'bn'
+                              ? 'পুরুষ'
+                              : 'Male'
+                            : language === 'bn'
+                              ? 'অন্যান্য'
+                              : 'Other'}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Pregnancy / Lactation toggle for female members aged 15-50 */}
+                  {editingProfile.gender === 'Female' &&
+                    editingProfile.age >= 15 &&
+                    editingProfile.age <= 50 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingProfile({
+                            ...editingProfile,
+                            pregnancyOrLactation:
+                              !editingProfile.pregnancyOrLactation,
+                          })
+                        }
+                        className={cn(
+                          'w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-[13px] font-medium transition-colors duration-150 cursor-pointer',
+                          editingProfile.pregnancyOrLactation
+                            ? 'bg-[#FBF0D1] border-[#B46914] text-[#111815]'
+                            : 'bg-[#F4F6F4] border-[#E4EAE6] text-[#53645C]'
+                        )}
+                      >
+                        <span>
+                          {language === 'bn'
+                            ? 'গর্ভাবস্থা বা স্তন্যদানকারী মা'
+                            : 'Pregnant or breastfeeding'}
+                        </span>
+                        <span
+                          className={cn(
+                            'px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
+                            editingProfile.pregnancyOrLactation
+                              ? 'bg-[#B46914] text-white'
+                              : 'bg-white text-[#64706A]'
+                          )}
+                        >
+                          {editingProfile.pregnancyOrLactation
+                            ? language === 'bn'
+                              ? 'হ্যাঁ'
+                              : 'Yes'
+                            : language === 'bn'
+                              ? 'না'
+                              : 'No'}
+                        </span>
+                      </button>
+                    )}
+
+                  {/* Chronic conditions */}
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block">
+                      {language === 'bn' ? 'দীর্ঘমেয়াদী রোগ' : 'Conditions'}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CONDITION_PRESETS.map((c) => {
+                        const active = editingProfile.chronicConditions.includes(
+                          c.value
+                        );
+                        return (
+                          <button
+                            key={c.value}
+                            type="button"
+                            onClick={() => toggleCondition(c.value)}
+                            className={cn(
+                              'px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors duration-150 cursor-pointer',
+                              active
+                                ? 'bg-[#133829] text-white border-[#133829]'
+                                : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6]'
+                            )}
+                          >
+                            {language === 'bn' ? c.labelBn : c.labelEn}
+                          </button>
+                        );
+                      })}
+                      {editingProfile.chronicConditions
+                        .filter(
+                          (val) =>
+                            !CONDITION_PRESETS.some((p) => p.value === val)
+                        )
+                        .map((customVal) => (
+                          <button
+                            key={customVal}
+                            type="button"
+                            onClick={() => toggleCondition(customVal)}
+                            className="px-3 py-1.5 rounded-full text-[12px] font-medium border bg-[#133829] text-white border-[#133829] cursor-pointer"
+                          >
+                            {customVal} ×
+                          </button>
+                        ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={customConditionInput}
+                        onChange={(e) =>
+                          setCustomConditionInput(e.target.value)
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCustomCondition();
+                          }
+                        }}
+                        placeholder={
+                          language === 'bn'
+                            ? 'অন্যান্য রোগ যোগ করুন (যেমন: থাইরয়েড)...'
+                            : 'Add other condition (e.g. Thyroid)...'
+                        }
+                        className="flex-1 px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] focus:outline-none focus:border-[#133829]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomCondition}
+                        className="px-3 py-2 rounded-xl bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold hover:bg-[#dce6e0] cursor-pointer"
+                      >
+                        + {language === 'bn' ? 'যোগ' : 'Add'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Allergies */}
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block">
+                      {language === 'bn' ? 'ঔষধে অ্যালার্জি' : 'Allergies'}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ALLERGY_PRESETS.map((a) => {
+                        const active = editingProfile.allergies.includes(
+                          a.value
+                        );
+                        return (
+                          <button
+                            key={a.value}
+                            type="button"
+                            onClick={() => toggleAllergy(a.value)}
+                            className={cn(
+                              'px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors duration-150 cursor-pointer',
+                              active
+                                ? 'bg-[#C53030] text-white border-[#C53030]'
+                                : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6]'
+                            )}
+                          >
+                            {language === 'bn' ? a.labelBn : a.labelEn}
+                          </button>
+                        );
+                      })}
+                      {editingProfile.allergies
+                        .filter(
+                          (val) => !ALLERGY_PRESETS.some((p) => p.value === val)
+                        )
+                        .map((customVal) => (
+                          <button
+                            key={customVal}
+                            type="button"
+                            onClick={() => toggleAllergy(customVal)}
+                            className="px-3 py-1.5 rounded-full text-[12px] font-medium border bg-[#C53030] text-white border-[#C53030] cursor-pointer"
+                          >
+                            {customVal} ×
+                          </button>
+                        ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={customAllergyInput}
+                        onChange={(e) => setCustomAllergyInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCustomAllergy();
+                          }
+                        }}
+                        placeholder={
+                          language === 'bn'
+                            ? 'অন্যান্য অ্যালার্জি যোগ করুন...'
+                            : 'Add other allergy (e.g. Ibuprofen)...'
+                        }
+                        className="flex-1 px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] focus:outline-none focus:border-[#133829]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomAllergy}
+                        className="px-3 py-2 rounded-xl bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold hover:bg-[#dce6e0] cursor-pointer"
+                      >
+                        + {language === 'bn' ? 'যোগ' : 'Add'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Extra Health Details for Medicine & Report Analysis */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block">
+                      {language === 'bn'
+                        ? 'স্বাস্থ্য বিষয়ক অতিরিক্ত তথ্য (ঐচ্ছিক)'
+                        : 'Additional health details (optional)'}
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={editingProfile.healthNotes || ''}
+                      onChange={(e) =>
+                        setEditingProfile({
+                          ...editingProfile,
+                          healthNotes: e.target.value,
+                        })
+                      }
+                      placeholder={
+                        language === 'bn'
+                          ? 'যেমন: ক্রিয়েটিনিন ১.৪, ফ্যাটি লিভার...'
+                          : 'e.g. Creatinine 1.4, fatty liver...'
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815] placeholder:text-[#7B8982] focus:outline-none focus:border-[#133829] resize-none leading-relaxed"
+                    />
+                    <p className="text-[11px] text-[#64706A]">
+                      {language === 'bn'
+                        ? 'ঔষধ ও ল্যাব রিপোর্ট বিশ্লেষণের সময় এই তথ্য বিবেচনা করা হবে।'
+                        : 'Used during medicine & lab report safety verification.'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    {profiles.some((p) => p.id === editingProfile.id) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          deleteProfile(editingProfile.id);
+                          setEditingProfile(null);
+                        }}
+                        className="px-3.5 py-2.5 rounded-xl bg-[#FDE2E2] text-[#C53030] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>
+                          {language === 'bn' ? 'মুছে ফেলুন' : 'Remove'}
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      className="ml-auto px-5 py-2.5 rounded-xl bg-[#133829] text-white text-[13px] font-semibold cursor-pointer"
+                    >
+                      {language === 'bn' ? 'সংরক্ষণ করুন' : 'Save profile'}
+                    </button>
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Right Column (5 cols): Real Recent Checks Section */}
+          <div className="md:col-span-5 space-y-2.5 md:sticky md:top-6">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                {language === 'bn' ? 'পূর্ববর্তী যাচাই' : 'Recent checks'}
+              </h2>
+              {scanHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearScanHistory}
+                  className="text-[11px] font-semibold text-[#64706A] hover:text-[#C53030] transition-colors cursor-pointer"
+                >
+                  {language === 'bn' ? 'ইতিহাস মুছুন' : 'Clear'}
+                </button>
+              )}
+            </div>
+
+            {scanHistory.length === 0 ? (
+              <div className="bg-white rounded-2xl p-6 border border-[#E4EAE6] text-center space-y-3">
+                <div className="w-10 h-10 rounded-full bg-[#EAF0EC] text-[#133829] flex items-center justify-center mx-auto">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-[14px] font-bold text-[#111815]">
+                    {language === 'bn'
+                      ? 'এখনও কোনো যাচাই করা হয়নি'
+                      : 'No checks yet'}
+                  </p>
+                  <p className="text-[12px] text-[#64706A]">
+                    {language === 'bn'
+                      ? 'আপনার যাচাই করা প্রেসক্রিপশন ও চেকআপ এখানে সংরক্ষিত থাকবে।'
+                      : 'Your verified prescriptions and check-ups will appear here.'}
+                  </p>
+                </div>
+                <Link
+                  href="/"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#133829] text-white text-[12px] font-semibold"
+                >
+                  <span>
+                    {language === 'bn' ? 'ঔষধ যাচাই করুন' : 'Start a check'}
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {scanHistory.slice(0, 8).map((check) => {
+                  const isSafe = check.verdict === 'ALL_CLEAR';
+                  const isDanger = check.verdict === 'HIGH_RISK_ALERT';
+                  const dotColor = isDanger
+                    ? '#C53030'
+                    : isSafe
+                      ? '#157F4B'
+                      : '#B46914';
+
+                  const rawTitle =
+                    language === 'bn' ? check.summaryBn : check.summaryEn;
+                  const title = sanitizeClinicalText(rawTitle, 90);
+                  const targetHref =
+                    check.mode === 'CLINICAL_TRIAGE' ? '/triage' : '/';
+
+                  return (
+                    <Link
+                      href={targetHref}
+                      key={check.id}
+                      onClick={() => setActiveProfileId(check.profileId)}
+                      className="card-hover-slick bg-white rounded-xl px-4 py-3.5 border border-[#E4EAE6] flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: dotColor }}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-bold text-[#111815] truncate">
+                            {title}
+                          </p>
+                          <p className="text-[12px] text-[#64706A]">
+                            {sanitizeClinicalText(check.profileName, 40)} ·{' '}
+                            {formatRelativeTimestamp(check.timestamp)}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#75827B] shrink-0" />
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
-    </AppShell>
+    </GlassContainer>
   );
 }

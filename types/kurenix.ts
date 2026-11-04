@@ -8,12 +8,14 @@ export interface PatientProfile {
   weightKg?: number;
   chronicConditions: string[];
   allergies: string[];
+  healthNotes?: string;
   isPregnantOrLactating?: boolean;
+  pregnancyOrLactation?: boolean;
 }
 
 export type MediaSlotHint =
   | 'Prescription (প্রেসক্রিপশন)'
-  | 'Medicine Strip (ওষুধের পাতা)'
+  | 'Medicine Strip (ঔষধের পাতা)'
   | 'Lab Report (টেস্ট রিপোর্ট)';
 
 export interface CompressedMediaItem {

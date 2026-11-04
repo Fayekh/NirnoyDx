@@ -8,6 +8,7 @@ import {
   parseBangladeshiDosingSchedule,
   runDeterministicClinicalAudit,
 } from './clinical-audit-engine.ts';
+import { extractDrugsFromSymptomText } from './gemini-extractor.ts';
 import type { PatientProfile, MultimodalExtractionResult } from '../types/kurenix.ts';
 
 const SAMPLE_AMMA_PROFILE: PatientProfile = {
@@ -153,3 +154,63 @@ test('runDeterministicClinicalAudit flags Ketorolac (Rolac) in patient with Kidn
   assert.ok(result.clinicalAlerts.some((a) => a.severity === 'DANGER_ROSE'));
   assert.ok(result.auditedMedicines[1].offLabelNoteBn?.includes('মাইগ্রেন'));
 });
+
+test('runDeterministicClinicalAudit uses profile.healthNotes to detect kidney risk with NSAIDs', async () => {
+  const extraction: MultimodalExtractionResult = {
+    prescribedDrugs: [
+      {
+        brandNameRaw: 'Rolac',
+        genericHint: 'Ketorolac Tromethamine',
+        strengthRaw: '10 mg',
+        scheduleRaw: '1+0+1',
+        mealTiming: 'after_meal',
+        visualConfidence: 0.96,
+      },
+    ],
+    dispensedStrips: [],
+    labBiomarkers: [],
+    structuredSymptoms: { normalizedSymptoms: ['Body Pain'] },
+    modelUsed: 'test-model',
+    imagesAnalyzed: 1,
+  };
+
+  const profileWithHealthNotes: PatientProfile = {
+    id: 'profile_notes',
+    name: 'Karim',
+    age: 58,
+    gender: 'Male',
+    chronicConditions: [],
+    allergies: [],
+    healthNotes: 'Creatinine 1.6 on last blood report, mild kidney weakness',
+  };
+
+  const result = await runDeterministicClinicalAudit(extraction, profileWithHealthNotes);
+  assert.equal(result.verdictLevel, 'DANGER_ROSE');
+  assert.equal(result.auditedMedicines[0].status, 'CLINICAL_CONTRAINDICATION');
+});
+
+test('runDeterministicClinicalAudit returns CAUTION_AMBER when no medicines, labs, or triage are extracted', async () => {
+  const emptyExtraction: MultimodalExtractionResult = {
+    prescribedDrugs: [],
+    dispensedStrips: [],
+    labBiomarkers: [],
+    structuredSymptoms: { normalizedSymptoms: [] },
+    modelUsed: 'test-model',
+    imagesAnalyzed: 1,
+  };
+
+  const result = await runDeterministicClinicalAudit(emptyExtraction, SAMPLE_AMMA_PROFILE);
+  assert.equal(result.verdictLevel, 'CAUTION_AMBER');
+  assert.ok(result.verdictTitleEn.includes('No Clear Medicine'));
+});
+
+test('extractDrugsFromSymptomText extracts typed Bangladeshi brands and dosages cleanly', () => {
+  const drugs = extractDrugsFromSymptomText('Sergel 40mg, Napa Extend, and Losectil 20mg');
+  assert.equal(drugs.length, 3);
+  assert.equal(drugs[0].brandNameRaw, 'Sergel');
+  assert.equal(drugs[0].strengthRaw, '40mg');
+  assert.equal(drugs[1].brandNameRaw, 'Napa Extend');
+  assert.equal(drugs[2].brandNameRaw, 'Losectil');
+});
+
+

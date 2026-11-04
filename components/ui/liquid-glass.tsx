@@ -1,516 +1,482 @@
 'use client';
 
-import React, { forwardRef } from 'react';
-import { motion, type HTMLMotionProps, type Transition } from 'framer-motion';
-import { Loader2, ShieldCheck } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence, type HTMLMotionProps } from 'framer-motion';
+import { ChevronDown, Check, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import type { PatientProfile } from '@/types/medical';
 
-export const LIQUID_SPRING: Transition = {
-  type: 'spring',
+export const LIQUID_SPRING = {
+  type: 'spring' as const,
   stiffness: 380,
-  damping: 28,
-  mass: 0.8,
+  damping: 30,
+  mass: 0.7,
 };
 
-/* ============================================================================
- * 1. GlassContainer — Responsive Viewport Wrapper with Ambient Mesh & Orbs
- * ============================================================================ */
+export const FADE_UP_VARIANTS = {
+  hidden: { opacity: 0, y: 12 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: {
+      type: 'spring' as const,
+      stiffness: 340,
+      damping: 28,
+    },
+  },
+};
 
-export interface GlassNavLink {
-  label: string;
-  href: string;
+export const STAGGER_CONTAINER_VARIANTS = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.055,
+      delayChildren: 0.02,
+    },
+  },
+};
+
+export type GlassVariant =
+  | 'default'
+  | 'elevated'
+  | 'indigo'
+  | 'forest'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'violet';
+
+interface GlassContainerProps {
+  children: React.ReactNode;
+  className?: string;
+  wash?: 'none' | 'green' | 'amber' | 'rose';
 }
 
-export interface GlassContainerProps extends React.HTMLAttributes<HTMLDivElement> {
-  headerRight?: React.ReactNode;
-  navLinks?: GlassNavLink[];
-  hideTopBar?: boolean;
-}
-
+/**
+ * Clean Minimal Sage (`#F4F6F4`) clinical workspace container with optional
+ * contextual result top wash (`wash-safe-green`, `wash-caution-amber`, `wash-danger-rose`).
+ */
 export function GlassContainer({
   children,
   className,
-  headerRight,
-  navLinks,
-  hideTopBar = false,
-  ...props
+  wash = 'none',
 }: GlassContainerProps) {
+  const washClass =
+    wash === 'green'
+      ? 'wash-safe-green'
+      : wash === 'amber'
+      ? 'wash-caution-amber'
+      : wash === 'rose'
+      ? 'wash-danger-rose'
+      : '';
+
   return (
     <div
       className={cn(
-        'relative min-h-dvh w-full bg-medical-mesh text-slate-900 selection:bg-violet-500/20 selection:text-violet-950',
-        className
+        'w-full text-[#111815] transition-colors duration-300',
+        washClass
       )}
-      {...props}
     >
-      {/* Ambient Decorative Blur Orbs Behind Frosted Glass */}
       <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
-      >
-        <div className="absolute -top-24 -left-24 h-96 w-96 rounded-full bg-violet-400/20 blur-3xl" />
-        <div className="absolute top-1/3 -right-28 h-[28rem] w-[28rem] rounded-full bg-purple-300/25 blur-3xl" />
-        <div className="absolute -bottom-32 left-1/4 h-96 w-96 rounded-full bg-fuchsia-200/30 blur-3xl" />
-      </div>
-
-      {/* Optional Top Bar for standalone views */}
-      {!hideTopBar && (
-        <header className="sticky top-0 z-40 w-full pt-safe px-safe border-b border-violet-200/50 bg-white/75 backdrop-blur-2xl">
-          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-            <a
-              href="#top"
-              className="flex items-center gap-2.5 text-slate-900 font-semibold tracking-tight focus:outline-none"
-            >
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-[0_8px_20px_-4px_rgba(124,58,237,0.45)]">
-                <ShieldCheck className="h-5 w-5" />
-              </span>
-              <span className="text-lg font-bold tracking-tight bg-gradient-to-r from-violet-950 via-violet-800 to-purple-700 bg-clip-text text-transparent">
-                KureNix
-              </span>
-            </a>
-
-            {navLinks && navLinks.length > 0 && (
-              <nav
-                aria-label="Primary Navigation"
-                className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
-              >
-                {navLinks.map((item) => (
-                  <a
-                    key={item.href}
-                    href={item.href}
-                    className="hover:text-violet-700 transition-colors py-1"
-                  >
-                    {item.label}
-                  </a>
-                ))}
-              </nav>
-            )}
-
-            <div className="flex items-center gap-2.5">{headerRight}</div>
-          </div>
-        </header>
-      )}
-
-      {/* Main Content Container */}
-      <main
-        id="top"
-        className="relative z-10 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-safe"
+        className={cn(
+          'mx-auto w-full max-w-[540px] md:max-w-4xl lg:max-w-6xl xl:max-w-7xl px-4 pt-2 pb-28 sm:px-6 lg:px-10 lg:pt-3 lg:pb-24',
+          className
+        )}
       >
         {children}
-      </main>
+      </div>
     </div>
   );
 }
 
-/* ============================================================================
- * 2. GlassCard — Elevated Frosted Surface with Specular Rim & Semantic Tones
- * ============================================================================ */
-
-export type GlassCardVariant =
-  | 'default'
-  | 'violet'
-  | 'emerald'
-  | 'amber'
-  | 'rose';
-
-export interface GlassCardProps
-  extends Omit<HTMLMotionProps<'div'>, 'children'> {
-  variant?: GlassCardVariant;
+interface GlassCardProps extends HTMLMotionProps<'div'> {
+  variant?: GlassVariant;
   interactive?: boolean;
   noPadding?: boolean;
-  children?: React.ReactNode;
-}
-
-const CARD_VARIANT_CLASSES: Record<GlassCardVariant, string> = {
-  default: 'liquid-glass-card text-slate-900',
-  violet: 'glass-violet text-violet-950',
-  emerald: 'glass-emerald text-emerald-950',
-  amber: 'glass-amber text-amber-950',
-  rose: 'glass-rose text-rose-950',
-};
-
-export const GlassCard = forwardRef<HTMLDivElement, GlassCardProps>(
-  (
-    {
-      children,
-      className,
-      variant = 'default',
-      interactive = false,
-      noPadding = false,
-      ...props
-    },
-    ref
-  ) => {
-    return (
-      <motion.div
-        ref={ref}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={LIQUID_SPRING}
-        whileHover={interactive ? { y: -2, scale: 1.004 } : undefined}
-        whileTap={interactive ? { scale: 0.992 } : undefined}
-        className={cn(
-          'relative rounded-3xl overflow-hidden',
-          CARD_VARIANT_CLASSES[variant],
-          interactive && 'liquid-glass-interactive cursor-pointer',
-          !noPadding && 'p-5 sm:p-6',
-          className
-        )}
-        {...props}
-      >
-        {/* Top Specular Edge Highlight */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/95 to-transparent"
-        />
-        {children}
-      </motion.div>
-    );
-  }
-);
-GlassCard.displayName = 'GlassCard';
-
-/* ============================================================================
- * 3. GlassButton — Tactile Action Button with Royal Violet Liquid Finish
- * ============================================================================ */
-
-export type GlassButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
-export type GlassButtonSize = 'sm' | 'md' | 'lg';
-
-export interface GlassButtonProps
-  extends Omit<HTMLMotionProps<'button'>, 'children'> {
   children: React.ReactNode;
-  variant?: GlassButtonVariant;
-  size?: GlassButtonSize;
-  isLoading?: boolean;
-  loadingText?: string;
-  leftIcon?: React.ReactNode;
-  rightIcon?: React.ReactNode;
 }
 
-const BUTTON_VARIANT_STYLES: Record<GlassButtonVariant, string> = {
-  primary:
-    'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-[0_10px_25px_-5px_rgba(124,58,237,0.45)] border border-white/30 hover:from-violet-500 hover:to-purple-500',
-  secondary:
-    'bg-white/80 text-violet-950 border border-violet-200/70 shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.95),0_8px_20px_-6px_rgba(124,58,237,0.12)] hover:bg-violet-50/80 hover:border-violet-300/80',
-  danger:
-    'bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-[0_10px_25px_-5px_rgba(244,63,94,0.40)] border border-white/30 hover:from-rose-500 hover:to-pink-500',
-  ghost:
-    'bg-transparent text-violet-900 hover:bg-violet-100/60 border border-transparent hover:border-violet-200/60',
+const CARD_VARIANT_STYLES: Record<GlassVariant, string> = {
+  default: 'bg-white border border-[#E4EAE6] text-[#111815] rounded-2xl',
+  elevated:
+    'bg-white border border-[#D8E2DC] text-[#111815] rounded-2xl shadow-xs',
+  indigo: 'bg-[#133829] border border-[#133829] text-white rounded-2xl',
+  forest: 'bg-[#133829] border border-[#133829] text-white rounded-2xl',
+  emerald: 'bg-[#EEF9F2] border border-[#C6E9D4] text-[#0F3823] rounded-2xl',
+  amber: 'bg-[#FDF7E7] border border-[#EFE0B4] text-[#4A2E0B] rounded-2xl',
+  rose: 'bg-[#FDF0F0] border border-[#F3CACA] text-[#4C1414] rounded-2xl',
+  violet: 'bg-white border border-[#E4EAE6] text-[#111815] rounded-2xl',
 };
 
-const BUTTON_SIZE_STYLES: Record<GlassButtonSize, string> = {
-  sm: 'min-h-[40px] px-3.5 py-2 text-xs sm:text-sm rounded-2xl gap-1.5',
-  md: 'min-h-[48px] px-5 py-2.5 text-sm sm:text-base rounded-2xl gap-2',
-  lg: 'min-h-[54px] px-6 py-3.5 text-base sm:text-lg rounded-2xl gap-2.5',
-};
-
-export const GlassButton = forwardRef<HTMLButtonElement, GlassButtonProps>(
-  (
-    {
-      children,
-      className,
-      variant = 'primary',
-      size = 'md',
-      isLoading = false,
-      loadingText,
-      leftIcon,
-      rightIcon,
-      disabled,
-      type = 'button',
-      ...props
-    },
-    ref
-  ) => {
-    const isDisabled = disabled || isLoading;
-
-    return (
-      <motion.button
-        ref={ref}
-        type={type}
-        disabled={isDisabled}
-        transition={LIQUID_SPRING}
-        whileHover={isDisabled ? undefined : { scale: 1.012, y: -1 }}
-        whileTap={isDisabled ? undefined : { scale: 0.978 }}
-        className={cn(
-          'relative inline-flex items-center justify-center font-semibold tracking-tight backdrop-blur-xl select-none cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-violet-500/35 disabled:opacity-55 disabled:pointer-events-none',
-          BUTTON_VARIANT_STYLES[variant],
-          BUTTON_SIZE_STYLES[size],
-          className
-        )}
-        {...props}
-      >
-        {isLoading ? (
-          <>
-            <Loader2
-              className="h-4 w-4 animate-spin shrink-0"
-              aria-hidden="true"
-            />
-            <span>{loadingText || children}</span>
-          </>
-        ) : (
-          <>
-            {leftIcon && <span className="shrink-0">{leftIcon}</span>}
-            <span>{children}</span>
-            {rightIcon && <span className="shrink-0">{rightIcon}</span>}
-          </>
-        )}
-      </motion.button>
-    );
-  }
-);
-GlassButton.displayName = 'GlassButton';
-
-/* ============================================================================
- * 4. GlassPill — Compact Interactive Chip for Family Profiles & Micro-Prompts
- * ============================================================================ */
-
-export type GlassPillTone =
-  | 'violet'
-  | 'purple'
-  | 'teal'
-  | 'emerald'
-  | 'amber'
-  | 'rose'
-  | 'slate';
-
-export interface GlassPillProps
-  extends Omit<HTMLMotionProps<'button'>, 'children'> {
-  children: React.ReactNode;
-  active?: boolean;
-  tone?: GlassPillTone;
-  icon?: React.ReactNode;
-  badgeText?: string;
-}
-
-const PILL_ACTIVE_TONES: Record<GlassPillTone, string> = {
-  violet:
-    'bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-400/50 shadow-[0_8px_20px_-4px_rgba(124,58,237,0.40)]',
-  purple:
-    'bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-400/50 shadow-[0_8px_20px_-4px_rgba(124,58,237,0.40)]',
-  teal: 'bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-400/50 shadow-[0_8px_20px_-4px_rgba(124,58,237,0.40)]',
-  emerald:
-    'bg-emerald-600 text-white border-emerald-400/50 shadow-[0_8px_20px_-4px_rgba(16,185,129,0.35)]',
-  amber:
-    'bg-amber-500 text-slate-950 border-amber-300/60 shadow-[0_8px_20px_-4px_rgba(245,158,11,0.35)]',
-  rose: 'bg-rose-600 text-white border-rose-400/50 shadow-[0_8px_20px_-4px_rgba(244,63,94,0.38)]',
-  slate: 'bg-violet-950 text-white border-violet-700 shadow-sm',
-};
-
-const PILL_INACTIVE_STYLE =
-  'liquid-glass-pill text-slate-700 hover:bg-violet-50/90 hover:text-violet-950 hover:border-violet-300/80';
-
-export const GlassPill = forwardRef<HTMLButtonElement, GlassPillProps>(
-  (
-    {
-      children,
-      className,
-      active = false,
-      tone = 'violet',
-      icon,
-      badgeText,
-      type = 'button',
-      ...props
-    },
-    ref
-  ) => {
-    return (
-      <motion.button
-        ref={ref}
-        type={type}
-        aria-pressed={active}
-        transition={LIQUID_SPRING}
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.96 }}
-        className={cn(
-          'inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-1.5 text-xs sm:text-sm font-medium transition-all cursor-pointer select-none shrink-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-violet-500/35',
-          active ? PILL_ACTIVE_TONES[tone] : PILL_INACTIVE_STYLE,
-          className
-        )}
-        {...props}
-      >
-        {icon && <span className="shrink-0">{icon}</span>}
-        <span className="whitespace-nowrap">{children}</span>
-        {badgeText && (
-          <span
-            className={cn(
-              'ml-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold dosage-num',
-              active
-                ? 'bg-white/25 text-current'
-                : 'bg-violet-100/90 text-violet-900'
-            )}
-          >
-            · {badgeText}
-          </span>
-        )}
-      </motion.button>
-    );
-  }
-);
-GlassPill.displayName = 'GlassPill';
-
-/* ============================================================================
- * 5. GlassBadge — Semantic & Clinical Purpose Badge
- * ============================================================================ */
-
-export interface GlassBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
-  tone?: 'violet' | 'purple' | 'emerald' | 'amber' | 'rose' | 'slate';
-  icon?: React.ReactNode;
-}
-
-const BADGE_TONES: Record<NonNullable<GlassBadgeProps['tone']>, string> = {
-  violet:
-    'bg-violet-100/90 text-violet-900 border-violet-300/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]',
-  purple:
-    'bg-violet-100/90 text-violet-900 border-violet-300/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]',
-  emerald:
-    'bg-emerald-100/90 text-emerald-900 border-emerald-300/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]',
-  amber:
-    'bg-amber-100/95 text-amber-950 border-amber-300/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]',
-  rose: 'bg-rose-100/95 text-rose-900 border-rose-300/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]',
-  slate:
-    'bg-slate-100/90 text-slate-800 border-slate-300/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]',
-};
-
-export function GlassBadge({
-  children,
+export function GlassCard({
+  variant = 'default',
+  interactive = false,
+  noPadding = false,
   className,
-  tone = 'violet',
-  icon,
+  children,
   ...props
-}: GlassBadgeProps) {
+}: GlassCardProps) {
   return (
-    <span
+    <motion.div
+      initial={false}
+      whileHover={interactive ? { y: -1.5 } : undefined}
+      whileTap={interactive ? { scale: 0.99 } : undefined}
+      transition={LIQUID_SPRING}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold tracking-tight backdrop-blur-md',
-        BADGE_TONES[tone],
+        CARD_VARIANT_STYLES[variant],
+        !noPadding && 'p-5',
+        interactive && 'cursor-pointer transition-colors hover:border-[#133829]/40',
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+interface GlassButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: 'primary' | 'secondary' | 'danger' | 'emerald' | 'ghost' | 'cta';
+  size?: 'sm' | 'md' | 'lg';
+  loading?: boolean;
+  ready?: boolean;
+  icon?: React.ReactNode;
+  leftIcon?: React.ReactNode;
+}
+
+export function GlassButton({
+  variant = 'primary',
+  size = 'md',
+  loading = false,
+  ready = true,
+  icon,
+  leftIcon,
+  className,
+  children,
+  disabled,
+  type = 'button',
+  ...props
+}: GlassButtonProps) {
+  const resolvedIcon = icon || leftIcon;
+  const sizeClasses = {
+    sm: 'px-3.5 py-2 text-xs rounded-xl gap-1.5',
+    md: 'px-4 py-3 text-sm rounded-2xl gap-2',
+    lg: 'px-5 py-4 text-base rounded-2xl gap-2.5',
+  };
+
+  const variantClasses = {
+    primary:
+      'bg-[#133829] text-white hover:bg-[#0E2B1F] active:bg-[#0A2017] font-semibold',
+    cta: ready
+      ? 'bg-[#133829] text-white hover:bg-[#0E2B1F] font-semibold shadow-xs'
+      : 'bg-[#DCE2DF] text-[#53645C] hover:bg-[#D1D9D5] font-semibold',
+    secondary:
+      'bg-white text-[#111815] border border-[#E4EAE6] hover:bg-[#EAF0EC]/60 font-medium',
+    emerald:
+      'bg-[#157F4B] text-white hover:bg-[#11693E] font-semibold',
+    danger:
+      'bg-[#C53030] text-white hover:bg-[#A82525] font-semibold',
+    ghost:
+      'bg-[#EAF0EC] text-[#133829] hover:bg-[#DCE6E0] font-medium',
+  };
+
+  return (
+    <button
+      type={type}
+      disabled={disabled || loading}
+      className={cn(
+        'inline-flex items-center justify-center tracking-tight transition-all duration-150 select-none cursor-pointer disabled:opacity-55 disabled:pointer-events-none',
+        sizeClasses[size],
+        variantClasses[variant],
+        className
+      )}
+      {...props}
+    >
+      {loading ? (
+        <span
+          className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+          aria-hidden="true"
+        />
+      ) : (
+        resolvedIcon && <span className="shrink-0">{resolvedIcon}</span>
+      )}
+      <span>{children}</span>
+    </button>
+  );
+}
+
+interface GlassPillProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  active?: boolean;
+  tone?: 'default' | 'emerald' | 'amber' | 'rose' | 'purple' | 'violet';
+  badgeText?: string;
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+export function GlassPill({
+  active = false,
+  tone = 'default',
+  badgeText,
+  icon,
+  className,
+  children,
+  type = 'button',
+  ...props
+}: GlassPillProps) {
+  const defaultStyle = active
+    ? 'bg-[#133829] text-white border-[#133829] font-semibold'
+    : 'bg-white text-[#111815] border-[#E4EAE6] hover:bg-[#EAF0EC]/60 font-medium';
+
+  const toneStyles = {
+    default: defaultStyle,
+    purple: defaultStyle,
+    violet: defaultStyle,
+    emerald: active
+      ? 'bg-[#157F4B] text-white border-[#157F4B] font-semibold'
+      : 'bg-[#DFF5E8] text-[#157F4B] border-[#BBE5CC] font-medium',
+    amber: active
+      ? 'bg-[#B46914] text-white border-[#B46914] font-semibold'
+      : 'bg-[#FBF0D1] text-[#8A4E0B] border-[#E8D29B] font-medium',
+    rose: active
+      ? 'bg-[#C53030] text-white border-[#C53030] font-semibold'
+      : 'bg-[#FDE2E2] text-[#A62424] border-[#F3B8B8] font-medium',
+  };
+
+  return (
+    <button
+      type={type}
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs sm:text-sm transition-all duration-150 select-none cursor-pointer',
+        toneStyles[tone],
         className
       )}
       {...props}
     >
       {icon && <span className="shrink-0">{icon}</span>}
       <span>{children}</span>
-    </span>
+      {badgeText && (
+        <span className="ml-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">
+          {badgeText}
+        </span>
+      )}
+    </button>
   );
 }
 
-/* ============================================================================
- * 6. GlassInput — Frosted Text/Search Input with Inner Glow & Violet Focus Ring
- * ============================================================================ */
-
-export interface GlassInputProps
-  extends React.InputHTMLAttributes<HTMLInputElement> {
+interface GlassInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
-  helperText?: string;
-  errorText?: string;
   leftIcon?: React.ReactNode;
   rightSlot?: React.ReactNode;
 }
 
-export const GlassInput = forwardRef<HTMLInputElement, GlassInputProps>(
-  (
-    {
-      className,
-      label,
-      helperText,
-      errorText,
-      leftIcon,
-      rightSlot,
-      id,
-      ...props
-    },
-    ref
-  ) => {
-    const generatedId = React.useId();
-    const inputId = id || generatedId;
-
-    return (
-      <div className="w-full space-y-1.5">
-        {label && (
-          <label
-            htmlFor={inputId}
-            className="block text-xs sm:text-sm font-semibold text-slate-800 tracking-tight"
-          >
-            {label}
-          </label>
-        )}
-
-        <div className="relative flex items-center">
-          {leftIcon && (
-            <span className="pointer-events-none absolute left-4 text-violet-600">
-              {leftIcon}
-            </span>
-          )}
-
-          <input
-            ref={ref}
-            id={inputId}
-            className={cn(
-              'w-full min-h-[48px] rounded-2xl bg-white/85 backdrop-blur-2xl px-4 py-2.5 text-sm sm:text-base text-slate-900 placeholder:text-slate-400 border border-violet-200/80 shadow-[inset_0_2px_4px_rgba(109,40,217,0.04),inset_0_1px_1px_rgba(255,255,255,0.9)] transition-all focus:outline-none focus:border-violet-500 focus:ring-3 focus:ring-violet-500/20',
-              leftIcon && 'pl-11',
-              rightSlot && 'pr-12',
-              errorText && 'border-rose-500 focus:ring-rose-500/25',
-              className
-            )}
-            {...props}
-          />
-
-          {rightSlot && (
-            <div className="absolute right-3 flex items-center">{rightSlot}</div>
-          )}
-        </div>
-
-        {errorText ? (
-          <p role="alert" className="text-xs font-medium text-rose-600">
-            {errorText}
-          </p>
-        ) : helperText ? (
-          <p className="text-xs text-slate-500">{helperText}</p>
-        ) : null}
-      </div>
-    );
-  }
-);
-GlassInput.displayName = 'GlassInput';
-
-/* ============================================================================
- * 7. GlassSkeleton — Shimmering Translucent White/Violet Placeholder
- * ============================================================================ */
-
-export interface GlassSkeletonProps extends React.HTMLAttributes<HTMLDivElement> {
-  lines?: number;
-}
-
-export function GlassSkeleton({
+export function GlassInput({
+  label,
+  leftIcon,
+  rightSlot,
   className,
-  lines = 1,
+  id,
   ...props
-}: GlassSkeletonProps) {
-  if (lines <= 1) {
-    return (
-      <div
-        className={cn(
-          'h-12 w-full animate-pulse rounded-2xl bg-gradient-to-r from-violet-100/70 via-white/90 to-violet-100/70 border border-white/80',
-          className
-        )}
-        {...props}
-      />
-    );
-  }
-
+}: GlassInputProps) {
   return (
-    <div className="space-y-2.5 w-full" {...props}>
-      {Array.from({ length: lines }).map((_, idx) => (
-        <div
-          key={idx}
+    <div className="w-full space-y-1.5">
+      {label && (
+        <label
+          htmlFor={id}
+          className="block text-xs font-semibold text-[#53645C]"
+        >
+          {label}
+        </label>
+      )}
+      <div className="relative flex items-center">
+        {leftIcon && (
+          <div className="pointer-events-none absolute left-4 text-[#53645C]">
+            {leftIcon}
+          </div>
+        )}
+        <input
+          id={id}
           className={cn(
-            'h-10 w-full animate-pulse rounded-2xl bg-gradient-to-r from-violet-100/70 via-white/90 to-violet-100/70 border border-white/80',
-            idx === lines - 1 && 'w-4/5',
+            'w-full rounded-2xl bg-white border border-[#E4EAE6] px-4 py-3.5 text-sm text-[#111815] placeholder:text-[#7A8A82] transition-all focus:border-[#133829] focus:outline-none',
+            leftIcon ? 'pl-11' : '',
+            rightSlot ? 'pr-14' : '',
             className
           )}
+          {...props}
         />
-      ))}
+        {rightSlot && (
+          <div className="absolute right-2 flex items-center">{rightSlot}</div>
+        )}
+      </div>
     </div>
   );
 }
 
+/**
+ * Signature Profile Selector Pill:
+ * Compact white rounded-full pill (`[ (A) Ayesha 31 y ⌄ ]`) with `#133829` circular initial avatar,
+ * bold name, muted age (`31 y`), and chevron `⌄` that opens a quick family switcher popover.
+ */
+interface ProfileSelectorPillProps {
+  profiles: PatientProfile[];
+  activeProfile: PatientProfile;
+  onSelectProfile: (id: string) => void;
+  language?: 'bn' | 'en';
+}
+
+export function ProfileSelectorPill({
+  profiles,
+  activeProfile,
+  onSelectProfile,
+  language = 'en',
+}: ProfileSelectorPillProps) {
+  const [open, setOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    if (open) {
+      document.addEventListener('mousedown', handleOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const hasMembers = profiles.length > 0;
+  const initial = hasMembers
+    ? (activeProfile.name || 'P').trim().charAt(0).toUpperCase()
+    : '+';
+
+  return (
+    <div ref={dropdownRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+        aria-label="Select patient profile"
+        className="bg-white rounded-full py-1.5 pl-1.5 pr-3.5 border border-[#E4EAE6] shadow-2xs inline-flex items-center gap-2 hover:border-[#133829]/40 transition-colors cursor-pointer"
+      >
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#133829] text-xs font-bold text-white">
+          {initial}
+        </span>
+        {hasMembers ? (
+          <>
+            <span className="text-sm font-bold text-[#111815] leading-none">
+              {activeProfile.name}
+            </span>
+            <span className="text-xs font-medium text-[#687870] tabular-nums leading-none">
+              {activeProfile.age} {language === 'bn' ? 'বছর' : 'y'}
+            </span>
+          </>
+        ) : (
+          <span className="text-xs sm:text-sm font-semibold text-[#111815] leading-none">
+            {language === 'bn' ? 'রোগীর প্রোফাইল যোগ করুন' : 'Add patient profile'}
+          </span>
+        )}
+        <ChevronDown
+          className={cn(
+            'h-3.5 w-3.5 text-[#687870] ml-0.5 transition-transform duration-200',
+            open && 'rotate-180 text-[#133829]'
+          )}
+        />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            initial={{ opacity: 0, y: 6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.97 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="absolute left-0 mt-2 w-64 rounded-2xl bg-white border border-[#E4EAE6] shadow-xl p-1.5 z-50 space-y-1 origin-top-left"
+          >
+            {hasMembers ? (
+              profiles.map((prof) => {
+                const isSelected = prof.id === activeProfile.id;
+                const profInit = (prof.name || 'P')
+                  .trim()
+                  .charAt(0)
+                  .toUpperCase();
+                return (
+                  <button
+                    key={prof.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onSelectProfile(prof.id);
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      'w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer',
+                      isSelected
+                        ? 'bg-[#EAF0EC] text-[#133829]'
+                        : 'hover:bg-[#F4F6F4] text-[#111815]'
+                    )}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#133829] text-xs font-bold text-white">
+                        {profInit}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#111815] truncate">
+                          {prof.name}{' '}
+                          <span className="font-normal text-[#687870] tabular-nums">
+                            {prof.age} {language === 'bn' ? 'বছর' : 'y'}
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-[#687870] truncate">
+                          {prof.chronicConditions.length > 0
+                            ? prof.chronicConditions.join(' · ')
+                            : language === 'bn'
+                            ? 'সাধারণ প্রোফাইল'
+                            : 'No chronic conditions'}
+                        </p>
+                      </div>
+                    </div>
+                    {isSelected && (
+                      <Check className="h-4 w-4 text-[#133829] shrink-0" />
+                    )}
+                  </button>
+                );
+              })
+            ) : (
+              <div className="px-3 py-2.5 text-xs text-[#64706A]">
+                {language === 'bn'
+                  ? 'এখনও কোনো সদস্য যোগ করা হয়নি।'
+                  : 'No family members added yet.'}
+              </div>
+            )}
+
+            <div className={cn(hasMembers && 'border-t border-[#E4EAE6] pt-1 mt-1')}>
+              <Link
+                href="/profiles"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#133829] hover:bg-[#EAF0EC]/60 transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>
+                  {hasMembers
+                    ? language === 'bn'
+                      ? 'পরিবারের প্রোফাইল পরিচালনা'
+                      : 'Manage family profiles'
+                    : language === 'bn'
+                      ? 'পরিবারের সদস্য যোগ করুন'
+                      : 'Add family member'}
+                </span>
+              </Link>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

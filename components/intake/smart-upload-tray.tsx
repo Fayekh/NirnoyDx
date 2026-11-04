@@ -2,545 +2,386 @@
 
 import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
+import { Camera, X, Pill, ZoomIn } from 'lucide-react';
 import {
-  Camera,
-  Upload,
-  FileText,
-  Pill,
-  FlaskConical,
-  Trash2,
-  ZoomIn,
-  X,
-  Zap,
-  Sparkles,
-  Loader2,
-} from 'lucide-react';
-import { Capacitor } from '@capacitor/core';
-import { Camera as CapacitorCamera, CameraResultType, CameraSource } from '@capacitor/camera';
-import {
-  GlassCard,
-  GlassButton,
-  LIQUID_SPRING,
-} from '@/components/ui/liquid-glass';
-import {
-  compressMedicalImage,
+  compressMedicalImageFile,
   formatBytes,
 } from '@/lib/media-preprocessor';
-import type { CompressedMediaItem } from '@/types/kurenix';
+import { cn } from '@/lib/utils';
+import type { CompressedImageItem, UploadSlotType } from '@/types/medical';
 
-const MAX_PHOTOS = 4;
-
-export interface SmartUploadTrayProps {
-  items: CompressedMediaItem[];
-  onItemsChange: (items: CompressedMediaItem[]) => void;
+interface SmartUploadTrayProps {
+  images: CompressedImageItem[];
+  onChange?: (images: CompressedImageItem[]) => void;
+  onImagesChange?: (images: CompressedImageItem[]) => void;
+  maxImages?: number;
+  language?: 'bn' | 'en';
 }
+
+const SLOT_SHORT_LABELS: Record<
+  UploadSlotType,
+  { en: string; bn: string }
+> = {
+  PRESCRIPTION: { en: 'Rx', bn: 'প্রেসক্রিপশন' },
+  MEDICINE_STRIP: { en: 'Strip', bn: 'পাতা' },
+  LAB_REPORT: { en: 'Lab', bn: 'ল্যাব' },
+};
 
 /**
- * Generates a realistic high-resolution synthetic medical image (Prescription or Medicine Strip)
- * on an HTML5 canvas so users can test the real client-side WebP compression pipeline with 1 tap.
+ * Glassmorphic Concentric-Ring Camera & Multi-Photo Upload Studio
+ * - Uses `.glass-card` specification
+ * - Smooth counter-rotating orbital rings with satellite node markers
+ * - Centered `w-36 h-36 rounded-full bg-[#133829] text-white` camera button
+ * - Supports up to 12 photos compressed client-side to 1024px WebP
  */
-async function createSyntheticMedicalFile(
-  kind: 'prescription' | 'strip'
-): Promise<File> {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1400;
-  canvas.height = 1050;
-  const ctx = canvas.getContext('2d');
-
-  if (ctx) {
-    // Crisp clinical paper or metallic foil background
-    ctx.fillStyle = kind === 'prescription' ? '#f8fafc' : '#e2e8f0';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Subtle texture lines so the raw image is ~350KB+ before WebP compression
-    for (let y = 0; y < canvas.height; y += 6) {
-      ctx.fillStyle =
-        y % 12 === 0 ? 'rgba(124, 58, 237, 0.06)' : 'rgba(15, 23, 42, 0.04)';
-      ctx.fillRect(0, y, canvas.width, 2);
-    }
-
-    ctx.fillStyle = '#7c3aed';
-    ctx.fillRect(60, 60, canvas.width - 120, 110);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 38px sans-serif';
-    ctx.fillText(
-      kind === 'prescription'
-        ? 'DHAKA MEDICAL SPECIALIST CHAMBER — Rx PRESCRIPTION'
-        : 'HEALTHCARE PHARMACEUTICALS LTD — FOIL STRIP',
-      95,
-      128
-    );
-
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 46px sans-serif';
-    if (kind === 'prescription') {
-      ctx.fillText('Patient: Amma (52F) · Dx: GERD & Type-2 Diabetes', 95, 270);
-      ctx.font = 'bold 42px monospace';
-      ctx.fillText('1. Cap. Sergel 20 mg — 1+0+1 (30 mins before meal)', 95, 380);
-      ctx.fillText('2. Tab. Napa Extend 665 mg — 1+0+1 (for fever/pain)', 95, 465);
-      ctx.fillText('3. Tab. Bizoran 5/20 mg — 0+0+1 (after dinner)', 95, 550);
-      ctx.fillStyle = '#6d28d9';
-      ctx.font = '34px sans-serif';
-      ctx.fillText('Lab Note: S. Creatinine 1.6 mg/dL · Avoid NSAIDs', 95, 670);
-    } else {
-      ctx.fillText('Maxpro 20 mg Tablet (Esomeprazole 20 mg)', 95, 290);
-      ctx.font = 'bold 40px monospace';
-      ctx.fillText('Dispensed Strip · Mfg: Renata Limited', 95, 385);
-      ctx.fillText('Strength: 20 mg · DAR No: 271-402-018', 95, 470);
-      ctx.fillStyle = '#b45309';
-      ctx.font = '34px sans-serif';
-      ctx.fillText(
-        'Pharmacy Brand Substitution Check: Same Generic as Sergel 20 mg',
-        95,
-        580
-      );
-    }
-  }
-
-  const pngBlob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error('Failed to create demo blob'))),
-      'image/png',
-      1.0
-    );
-  });
-
-  const fileName =
-    kind === 'prescription'
-      ? 'dr_prescription_dhaka_rx.png'
-      : 'dispensed_medicine_strip_maxpro_20mg.png';
-
-  return new File([pngBlob], fileName, {
-    type: 'image/png',
-    lastModified: Date.now(),
-  });
-}
-
 export function SmartUploadTray({
-  items,
-  onItemsChange,
+  images,
+  onChange,
+  onImagesChange,
+  maxImages = 12,
+  language = 'en',
 }: SmartUploadTrayProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
-
-  const [isDragging, setIsDragging] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [zoomedItem, setZoomedItem] = useState<CompressedMediaItem | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] =
+    useState<CompressedImageItem | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const processFiles = async (selectedFiles: File[]) => {
-    setErrorMessage(null);
-    const remainingSlots = MAX_PHOTOS - items.length;
+  const emitChange = (next: CompressedImageItem[]) => {
+    onChange?.(next);
+    onImagesChange?.(next);
+  };
+
+  const handleFilesSelected = async (files: FileList | File[]) => {
+    const fileArray = Array.from(files);
+    if (fileArray.length === 0) return;
+
+    const remainingSlots = maxImages - images.length;
     if (remainingSlots <= 0) {
-      setErrorMessage(
-        'সর্বোচ্চ ৪টি ছবি একসাথে দেওয়া যাবে (Maximum 4 photos allowed at once).'
+      setStatusNote(
+        language === 'bn'
+          ? `সর্বোচ্চ ${maxImages}টি ছবি যোগ করা যাবে।`
+          : `Maximum ${maxImages} photos allowed.`
       );
       return;
     }
 
-    const validImageFiles = selectedFiles
-      .filter((f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|heic)$/i.test(f.name))
-      .slice(0, remainingSlots);
-
-    if (validImageFiles.length === 0) {
-      setErrorMessage('অনুগ্রহ করে বৈধ ছবির ফাইল (JPG, PNG, WebP) নির্বাচন করুন।');
-      return;
-    }
-
+    const toProcess = fileArray.slice(0, remainingSlots);
     setIsCompressing(true);
+    setStatusNote(null);
+
     try {
-      const startIndex = items.length;
-      const compressedBatch = await Promise.all(
-        validImageFiles.map((file, idx) =>
-          compressMedicalImage(file, startIndex + idx)
-        )
-      );
-      onItemsChange([...items, ...compressedBatch]);
+      const processed: CompressedImageItem[] = [];
+      for (let i = 0; i < toProcess.length; i++) {
+        const file = toProcess[i];
+        const fallbackHint: UploadSlotType =
+          images.length + i === 0 ? 'PRESCRIPTION' : 'MEDICINE_STRIP';
+        const item = await compressMedicalImageFile(file, fallbackHint);
+        processed.push(item);
+      }
+      emitChange([...images, ...processed]);
     } catch {
-      setErrorMessage('ছবি অপ্টিমাইজ করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
+      setStatusNote(
+        language === 'bn'
+          ? 'ছবি প্রসেস করা যায়নি। আবার চেষ্টা করুন।'
+          : 'Could not process image. Please try again.'
+      );
     } finally {
       setIsCompressing(false);
-    }
-  };
-
-  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files || e.target.files.length === 0) return;
-    const filesArray = Array.from(e.target.files);
-    e.target.value = '';
-    await processFiles(filesArray);
-  };
-
-  const handleNativeOrWebCamera = async () => {
-    setErrorMessage(null);
-    if (items.length >= MAX_PHOTOS) {
-      setErrorMessage('সর্বোচ্চ ৪টি ছবি যোগ করা হয়েছে।');
-      return;
-    }
-
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const photo = await CapacitorCamera.getPhoto({
-          quality: 85,
-          allowEditing: false,
-          resultType: CameraResultType.Uri,
-          source: CameraSource.Prompt,
-        });
-
-        if (photo.webPath) {
-          const response = await fetch(photo.webPath);
-          const blob = await response.blob();
-          const nativeFile = new File(
-            [blob],
-            `camera_capture_${Date.now()}.${photo.format || 'jpg'}`,
-            { type: `image/${photo.format || 'jpeg'}` }
-          );
-          await processFiles([nativeFile]);
-          return;
-        }
-      } catch {
-        // Fallback to standard file input if user cancels or permission falls back
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
       }
     }
-
-    cameraInputRef.current?.click();
   };
 
-  const handleLoadSamplePhotos = async () => {
-    setErrorMessage(null);
-    setIsCompressing(true);
-    try {
-      const [rxFile, stripFile] = await Promise.all([
-        createSyntheticMedicalFile('prescription'),
-        createSyntheticMedicalFile('strip'),
-      ]);
-      const compressedBatch = await Promise.all([
-        compressMedicalImage(rxFile, 0),
-        compressMedicalImage(stripFile, 1),
-      ]);
-      // Clean up old object URLs
-      items.forEach((old) => URL.revokeObjectURL(old.previewUrl));
-      onItemsChange(compressedBatch);
-    } catch {
-      setErrorMessage('ডেমো ছবি তৈরি করতে সমস্যা হয়েছে।');
-    } finally {
-      setIsCompressing(false);
+  const handleTriggerUpload = () => {
+    if (images.length >= maxImages) {
+      setStatusNote(
+        language === 'bn'
+          ? `সর্বোচ্চ ${maxImages}টি ছবি যোগ করা হয়েছে।`
+          : `Maximum ${maxImages} photos reached.`
+      );
+      return;
     }
+    fileInputRef.current?.click();
   };
 
-  const handleRemoveItem = (id: string) => {
-    const target = items.find((item) => item.id === id);
-    if (target) {
-      URL.revokeObjectURL(target.previewUrl);
-    }
-    onItemsChange(items.filter((item) => item.id !== id));
+  const handleRemoveImage = (id: string) => {
+    emitChange(images.filter((img) => img.id !== id));
   };
 
-  const totalOriginalBytes = items.reduce((acc, item) => acc + item.originalSizeBytes, 0);
-  const totalCompressedBytes = items.reduce(
-    (acc, item) => acc + item.compressedSizeBytes,
-    0
-  );
-  const savingsPercent =
-    totalOriginalBytes > 0
-      ? Math.max(
-          0,
-          Math.round(((totalOriginalBytes - totalCompressedBytes) / totalOriginalBytes) * 100)
-        )
-      : 0;
+  const cycleSlotType = (img: CompressedImageItem) => {
+    const order: UploadSlotType[] = [
+      'PRESCRIPTION',
+      'MEDICINE_STRIP',
+      'LAB_REPORT',
+    ];
+    const nextIdx = (order.indexOf(img.slotType) + 1) % order.length;
+    emitChange(
+      images.map((item) =>
+        item.id === img.id ? { ...item, slotType: order[nextIdx] } : item
+      )
+    );
+  };
 
   return (
-    <>
-      <GlassCard className="p-4 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Camera className="h-5 w-5 text-violet-600 shrink-0" />
-              <span>Unified Smart Photo Tray · এক জায়গায় ১–৪টি ছবি দিন</span>
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Upload your Prescription, Medicine Foil Strips, or Lab Reports together in any order.
-            </p>
-          </div>
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragOver(true);
+      }}
+      onDragLeave={() => setIsDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragOver(false);
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          void handleFilesSelected(e.dataTransfer.files);
+        }
+      }}
+      className={cn(
+        'glass-card flex flex-col items-center justify-center py-7 px-5 sm:px-7 w-full transition-all duration-200',
+        isDragOver && 'ring-2 ring-[#133829]/40 bg-[#EAF0EC]/60'
+      )}
+    >
+      {/* Ambient Breathing Radial Aura Behind the Rings */}
+      <motion.div
+        aria-hidden="true"
+        animate={{ scale: [0.95, 1.08, 0.95], opacity: [0.25, 0.45, 0.25] }}
+        transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
+        className="pointer-events-none absolute h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(19,56,41,0.06)_0%,rgba(234,240,236,0)_70%)]"
+      />
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-violet-800 dosage-num">
-              {items.length} / {MAX_PHOTOS} Photos
-            </span>
-            <GlassButton
-              size="sm"
-              variant="secondary"
-              leftIcon={<Sparkles className="h-3.5 w-3.5 text-violet-600" />}
-              isLoading={isCompressing}
-              onClick={handleLoadSamplePhotos}
-            >
-              Load Sample Rx + Strip
-            </GlassButton>
-          </div>
-        </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        onChange={(e) => e.target.files && handleFilesSelected(e.target.files)}
+        className="hidden"
+        aria-label="Upload prescription, medicine strip, or lab report photos"
+      />
 
-        {/* Hidden File Inputs for Gallery & Direct Camera Capture */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept="image/*"
-          onChange={handleFileInputChange}
-          className="sr-only"
-          aria-label="Upload prescription, medicine strip, or lab report photos"
-        />
-        <input
-          ref={cameraInputRef}
-          type="file"
-          multiple
-          accept="image/*"
-          capture="environment"
-          onChange={handleFileInputChange}
-          className="sr-only"
-          aria-label="Capture photo with rear camera"
-        />
-
-        {/* Luminous Liquid Glass Dropzone */}
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
+      {/* Concentric Orbital Rings + Center Deep Forest Camera Button */}
+      <div className="relative flex h-60 w-60 items-center justify-center">
+        {/* Outer Ring (w-60 h-60) with slow orbital rotation & satellite dot */}
+        <motion.div
+          aria-hidden="true"
+          animate={{ rotate: 360, scale: [1, 1.02, 1] }}
+          transition={{
+            rotate: { duration: 26, repeat: Infinity, ease: 'linear' },
+            scale: { duration: 4.2, repeat: Infinity, ease: 'easeInOut' },
           }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={async (e) => {
-            e.preventDefault();
-            setIsDragging(false);
-            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-              await processFiles(Array.from(e.dataTransfer.files));
-            }
-          }}
-          className={`relative rounded-3xl border-2 border-dashed transition-all duration-200 p-5 sm:p-7 text-center ${
-            isDragging
-              ? 'border-violet-500 bg-violet-500/10 scale-[1.01]'
-              : 'border-violet-300/80 bg-white/60 hover:border-violet-500/70'
-          }`}
+          className="pointer-events-none absolute h-60 w-60 rounded-full border border-[#CCD9D2]/90"
         >
-          {/* 3 Floating Glass Mini-Icons Indicating Supported Medical Inputs */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto mb-5">
-            <div className="liquid-glass-panel rounded-2xl p-3 flex items-center gap-3 text-left">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-600/15 text-violet-700">
-                <FileText className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-xs font-bold text-slate-900">
-                  ১. প্রেসক্রিপশন
-                </p>
-                <p className="text-[11px] text-slate-600">
-                  Doctor&apos;s Prescription
-                </p>
-              </div>
-            </div>
+          <span className="absolute -top-1 left-1/2 -translate-x-1/2 h-2 w-2 rounded-full bg-[#133829]/35 ring-4 ring-white/60" />
+        </motion.div>
 
-            <div className="liquid-glass-panel rounded-2xl p-3 flex items-center gap-3 text-left">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-600/15 text-purple-700">
-                <Pill className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-xs font-bold text-slate-900">
-                  ২. ওষুধের পাতা
-                </p>
-                <p className="text-[11px] text-slate-600">
-                  Medicine Foil Strips
-                </p>
-              </div>
-            </div>
+        {/* Middle Ring (w-48 h-48) with counter-rotation & subtle node */}
+        <motion.div
+          aria-hidden="true"
+          animate={{ rotate: -360, scale: [1, 1.03, 1] }}
+          transition={{
+            rotate: { duration: 18, repeat: Infinity, ease: 'linear' },
+            scale: {
+              duration: 3.4,
+              repeat: Infinity,
+              ease: 'easeInOut',
+              delay: 0.4,
+            },
+          }}
+          className="pointer-events-none absolute h-48 w-48 rounded-full border border-[#C2D2CA]"
+        >
+          <span className="absolute bottom-2 right-5 h-1.5 w-1.5 rounded-full bg-[#133829]/45" />
+        </motion.div>
 
-            <div className="liquid-glass-panel rounded-2xl p-3 flex items-center gap-3 text-left">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-fuchsia-600/15 text-fuchsia-700">
-                <FlaskConical className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-xs font-bold text-slate-900">
-                  ৩. টেস্ট রিপোর্ট
-                </p>
-                <p className="text-[11px] text-slate-600">
-                  Lab Report (Optional)
-                </p>
-              </div>
-            </div>
-          </div>
+        {/* Soft Ripple Ring on Hover/Idle */}
+        <motion.div
+          aria-hidden="true"
+          animate={{ scale: [1, 1.16], opacity: [0.28, 0] }}
+          transition={{ duration: 2.8, repeat: Infinity, ease: 'easeOut' }}
+          className="pointer-events-none absolute h-36 w-36 rounded-full border border-[#133829]/30"
+        />
 
-          <p className="text-xs sm:text-sm text-slate-700 font-medium max-w-xl mx-auto mb-4">
-            আলাদা বক্সে আপলোড করার প্রয়োজন নেই—প্রেসক্রিপশন ও ওষুধের পাতার ছবি একসাথে তুলুন বা গ্যালারি থেকে সিলেক্ট করুন।
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <GlassButton
-              variant="primary"
-              size="md"
-              leftIcon={<Camera className="h-4 w-4" />}
-              isLoading={isCompressing}
-              loadingText="Optimizing WebP..."
-              disabled={items.length >= MAX_PHOTOS}
-              onClick={handleNativeOrWebCamera}
+        {/* Center Camera Button (w-36 h-36) */}
+        <motion.button
+          type="button"
+          whileHover={{ scale: 1.04, y: -2 }}
+          whileTap={{ scale: 0.96 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+          onClick={handleTriggerUpload}
+          disabled={isCompressing}
+          className="group relative z-10 flex h-36 w-36 flex-col items-center justify-center gap-2 overflow-hidden rounded-full bg-[#133829] text-white shadow-[0_14px_30px_-8px_rgba(19,56,41,0.45)] cursor-pointer disabled:opacity-70"
+        >
+          {/* Subtle internal top lens reflection */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-4 top-1.5 h-8 rounded-full bg-gradient-to-b from-white/15 to-transparent opacity-80 group-hover:opacity-100 transition-opacity"
+          />
+          {isCompressing ? (
+            <motion.span
+              animate={{ rotate: [-15, 15, -15], scale: [0.95, 1.08, 0.95] }}
+              transition={{ duration: 0.9, repeat: Infinity, ease: 'easeInOut' }}
+              className="inline-flex"
             >
-              ছবি তুলুন (Snap Camera)
-            </GlassButton>
-
-            <GlassButton
-              variant="secondary"
-              size="md"
-              leftIcon={<Upload className="h-4 w-4" />}
-              disabled={items.length >= MAX_PHOTOS || isCompressing}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              গ্যালারি থেকে নিন (Select 1–4 Photos)
-            </GlassButton>
-          </div>
-
-          {isCompressing && (
-            <div className="mt-3 inline-flex items-center gap-2 text-xs font-semibold text-violet-800">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Shrinking to 1024px WebP (0.78 quality) for instant AI OCR...</span>
-            </div>
+              <Pill className="h-7 w-7 text-white" />
+            </motion.span>
+          ) : (
+            <Camera className="h-7 w-7 stroke-[1.8] transition-transform duration-200 group-hover:scale-110" />
           )}
-        </div>
+          <span className="text-sm font-semibold tracking-tight">
+            {language === 'bn' ? 'ছবি যোগ করুন' : 'Add photos'}
+          </span>
+          {images.length > 0 && (
+            <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums">
+              {images.length} / {maxImages}
+            </span>
+          )}
+        </motion.button>
+      </div>
 
-        {errorMessage && (
-          <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-            {errorMessage}
-          </p>
-        )}
+      {/* Centered Caption Below Concentric Rings */}
+      <p className="mt-3 text-center text-xs font-medium text-[#5C6C64]">
+        {language === 'bn'
+          ? 'প্রেসক্রিপশন · ঔষধের পাতা · ল্যাব রিপোর্ট'
+          : 'Prescription · strips · lab report'}
+      </p>
 
-        {/* Compressed WebP Thumbnail Grid */}
-        {items.length > 0 && (
-          <div className="space-y-3 pt-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 dosage-num">
-              <span className="font-semibold flex items-center gap-1.5 text-violet-800">
-                <Zap className="h-3.5 w-3.5 text-violet-600" />
-                Client-Side WebP Preprocessor Active: {formatBytes(totalOriginalBytes)} →{' '}
-                {formatBytes(totalCompressedBytes)} ({savingsPercent}% smaller)
+      {statusNote && (
+        <p className="mt-2 text-center text-xs font-medium text-[#B46914]">
+          {statusNote}
+        </p>
+      )}
+
+      {/* Clean Thumbnail Chips Below the Circle (Up to 12 Photos) */}
+      <AnimatePresence>
+        {images.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4 }}
+            className="mt-4 w-full relative z-10"
+          >
+            <div className="flex items-center justify-between mb-2 px-1">
+              <span className="text-xs font-semibold text-[#53645C] tabular-nums">
+                {language === 'bn'
+                  ? `${images.length}টি ছবি যুক্ত (${maxImages}টির মধ্যে)`
+                  : `${images.length} of ${maxImages} photos added`}
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  items.forEach((i) => URL.revokeObjectURL(i.previewUrl));
-                  onItemsChange([]);
-                }}
-                className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                onClick={handleTriggerUpload}
+                className="text-xs font-semibold text-[#133829] hover:underline cursor-pointer"
               >
-                Clear All ({items.length})
+                {language === 'bn' ? '+ আরও যোগ করুন' : '+ Add more'}
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {items.map((item) => (
-                <motion.div
-                  key={item.id}
-                  layout
-                  initial={{ opacity: 0, scale: 0.94 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.94 }}
-                  transition={LIQUID_SPRING}
-                  className="group relative rounded-2xl liquid-glass-panel overflow-hidden flex flex-col justify-between"
-                >
-                  <div className="relative h-40 w-full bg-purple-950/5 overflow-hidden">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.previewUrl}
-                      alt={item.detectedSlotHint || item.file.name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
+            <div className="flex flex-wrap items-center gap-2 py-1">
+              <AnimatePresence mode="popLayout">
+                {images.map((img, idx) => {
+                  const slotLabel =
+                    language === 'bn'
+                      ? SLOT_SHORT_LABELS[img.slotType].bn
+                      : SLOT_SHORT_LABELS[img.slotType].en;
 
-                    {/* Top Overlay Controls: Zoom & Remove */}
-                    <div className="absolute top-2 right-2 flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setZoomedItem(item)}
-                        aria-label={`Zoom preview ${item.file.name}`}
-                        className="h-8 w-8 rounded-xl bg-slate-900/75 text-white backdrop-blur-md flex items-center justify-center hover:bg-violet-600 transition-colors cursor-pointer"
-                      >
-                        <ZoomIn className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveItem(item.id)}
-                        aria-label={`Remove ${item.file.name}`}
-                        className="h-8 w-8 rounded-xl bg-rose-600/85 text-white backdrop-blur-md flex items-center justify-center hover:bg-rose-500 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Metadata & Compression Stats Footer */}
-                  <div className="p-3 space-y-1 text-xs">
-                    <p className="font-bold text-slate-900 truncate">
-                      {item.detectedSlotHint || 'Medical Image'}
-                    </p>
-                    <div className="flex items-center justify-between text-[11px] text-violet-800 font-semibold dosage-num">
-                      <span>WebP · {formatBytes(item.compressedSizeBytes)}</span>
-                      <span className="text-slate-500 line-through">
-                        {formatBytes(item.originalSizeBytes)}
-                      </span>
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        )}
-      </GlassCard>
-
-      {/* Lightbox Zoom Modal for Inspecting Milligram Text Clarity */}
-      {typeof document !== 'undefined' &&
-        createPortal(
-          <AnimatePresence>
-            {zoomedItem && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md"
-                onClick={() => setZoomedItem(null)}
-              >
-                <motion.div
-                  initial={{ scale: 0.94, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  exit={{ scale: 0.94, opacity: 0 }}
-                  transition={LIQUID_SPRING}
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Zoomed Medical Photo Preview"
-                  className="relative max-w-4xl w-full rounded-3xl bg-white/95 backdrop-blur-3xl border border-white/90 ring-1 ring-purple-500/15 shadow-2xl p-4 sm:p-6 space-y-3"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="text-xs sm:text-sm font-bold text-slate-900 dosage-num">
-                      {zoomedItem.detectedSlotHint} · WebP (
-                      {formatBytes(zoomedItem.compressedSizeBytes)})
-                    </div>
-                    <button
-                      type="button"
-                      aria-label="Close zoom preview"
-                      onClick={() => setZoomedItem(null)}
-                      className="h-9 w-9 rounded-xl bg-slate-900/75 text-white flex items-center justify-center hover:bg-violet-700 cursor-pointer"
+                  return (
+                    <motion.div
+                      key={img.id}
+                      layout
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.85 }}
+                      transition={{ duration: 0.15 }}
+                      className="inline-flex shrink-0 items-center gap-2 rounded-full bg-white/90 border border-[#E4EAE6] p-1.5 pr-2.5 shadow-2xs"
                     >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="max-h-[75vh] overflow-auto rounded-2xl bg-purple-950/10 flex items-center justify-center p-2 gemini-scrollbar">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={zoomedItem.previewUrl}
-                      alt={zoomedItem.file.name}
-                      referrerPolicy="no-referrer"
-                      className="max-h-[70vh] w-auto object-contain rounded-xl"
-                    />
-                  </div>
-                </motion.div>
-              </motion.div>
-            )}
-          </AnimatePresence>,
+                      <button
+                        type="button"
+                        onClick={() => setLightboxImage(img)}
+                        className="relative h-8 w-8 overflow-hidden rounded-full border border-[#E4EAE6] bg-[#F4F6F4] cursor-pointer group"
+                        aria-label={`Preview photo ${idx + 1}`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={img.previewUrl}
+                          alt={img.label}
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <ZoomIn className="h-3 w-3 text-white" />
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => cycleSlotType(img)}
+                        title="Tap to change type"
+                        className="rounded-full bg-[#EAF0EC] px-2 py-0.5 text-[11px] font-semibold text-[#133829] cursor-pointer"
+                      >
+                        {slotLabel}
+                      </button>
+
+                      <span className="text-[11px] text-[#687870] tabular-nums">
+                        {formatBytes(img.compressedSizeBytes)}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImage(img.id)}
+                        aria-label={`Remove photo ${idx + 1}`}
+                        className="rounded-full p-1 text-[#687870] hover:bg-[#FDE2E2] hover:text-[#C53030] transition-colors cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Lightbox Modal */}
+      {typeof document !== 'undefined' &&
+        lightboxImage &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Photo Zoom Preview"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+            onClick={() => setLightboxImage(null)}
+          >
+            <div
+              className="max-h-[90vh] max-w-xl overflow-hidden rounded-3xl bg-white border border-[#E4EAE6] p-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-2 pb-2">
+                <span className="text-xs font-semibold text-[#111815] tabular-nums">
+                  {lightboxImage.label} ·{' '}
+                  {formatBytes(lightboxImage.compressedSizeBytes)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLightboxImage(null)}
+                  className="rounded-full bg-[#EAF0EC] p-1.5 text-[#133829] cursor-pointer"
+                  aria-label="Close preview"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightboxImage.previewUrl}
+                alt={lightboxImage.label}
+                className="max-h-[78vh] w-auto rounded-2xl object-contain mx-auto"
+              />
+            </div>
+          </div>,
           document.body
         )}
-    </>
+    </div>
   );
 }

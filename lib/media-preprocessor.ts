@@ -51,7 +51,7 @@ export function detectSlotHintFromFilename(
     lower.includes('capsule') ||
     lower.includes('med')
   ) {
-    return 'Medicine Strip (ওষুধের পাতা)';
+    return 'Medicine Strip (ঔষধের পাতা)';
   }
   if (
     lower.includes('lab') ||
@@ -73,7 +73,7 @@ export function detectSlotHintFromFilename(
 
   const cycle: MediaSlotHint[] = [
     'Prescription (প্রেসক্রিপশন)',
-    'Medicine Strip (ওষুধের পাতা)',
+    'Medicine Strip (ঔষধের পাতা)',
     'Lab Report (টেস্ট রিপোর্ট)',
   ];
   return cycle[index % cycle.length];
@@ -228,3 +228,156 @@ export async function compressMedicalImage(
     height,
   };
 }
+
+import type { CompressedImageItem, UploadSlotType } from '@/types/medical';
+
+export async function compressMedicalImageFile(
+  file: File,
+  fallbackSlot: UploadSlotType = 'PRESCRIPTION'
+): Promise<CompressedImageItem> {
+  const item = await compressMedicalImage(file, 0);
+  const lower = file.name.toLowerCase();
+  let slotType: UploadSlotType = fallbackSlot;
+  if (
+    lower.includes('strip') ||
+    lower.includes('foil') ||
+    lower.includes('pill')
+  ) {
+    slotType = 'MEDICINE_STRIP';
+  } else if (
+    lower.includes('lab') ||
+    lower.includes('report') ||
+    lower.includes('cbc')
+  ) {
+    slotType = 'LAB_REPORT';
+  } else if (lower.includes('rx') || lower.includes('presc')) {
+    slotType = 'PRESCRIPTION';
+  }
+
+  const ratio =
+    item.originalSizeBytes > 0
+      ? Math.max(
+          0,
+          Math.round(
+            ((item.originalSizeBytes - item.compressedSizeBytes) /
+              item.originalSizeBytes) *
+              100
+          )
+        )
+      : 0;
+
+  return {
+    id: item.id,
+    slotType,
+    label: file.name || slotType,
+    previewUrl: item.previewUrl,
+    base64DataUrl: `data:${item.mimeType};base64,${item.base64Data}`,
+    base64Data: item.base64Data,
+    mimeType: item.mimeType,
+    originalSizeBytes: item.originalSizeBytes,
+    compressedSizeBytes: item.compressedSizeBytes,
+    compressionRatioPercent: ratio,
+  };
+}
+
+export async function compressMedicalImages(
+  files: File[],
+  maxCount = 12
+): Promise<CompressedImageItem[]> {
+  const sliced = files.slice(0, maxCount);
+  const results: CompressedImageItem[] = [];
+  for (let i = 0; i < sliced.length; i++) {
+    const slotHint: UploadSlotType =
+      i === 0 ? 'PRESCRIPTION' : 'MEDICINE_STRIP';
+    const item = await compressMedicalImageFile(sliced[i], slotHint);
+    results.push(item);
+  }
+  return results;
+}
+
+export async function captureFromNativeOrWebCamera(
+  defaultSlot: UploadSlotType = 'PRESCRIPTION'
+): Promise<CompressedImageItem | null> {
+  try {
+    const { Camera, CameraResultType, CameraSource } = await import(
+      '@capacitor/camera'
+    );
+    const photo = await Camera.getPhoto({
+      quality: 82,
+      allowEditing: false,
+      resultType: CameraResultType.DataUrl,
+      source: CameraSource.Camera,
+      width: 1024,
+    });
+
+    if (!photo.dataUrl) return null;
+    const res = await fetch(photo.dataUrl);
+    const blob = await res.blob();
+    const file = new File([blob], `camera_${Date.now()}.webp`, {
+      type: blob.type || 'image/webp',
+    });
+    return compressMedicalImageFile(file, defaultSlot);
+  } catch {
+    return null;
+  }
+}
+
+export async function createSampleDemoImage(
+  slotType: UploadSlotType
+): Promise<CompressedImageItem> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 400;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = slotType === 'PRESCRIPTION' ? '#F8FAFF' : '#EEF3FB';
+    ctx.fillRect(0, 0, 640, 400);
+
+    ctx.strokeStyle = '#6671DB';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(18, 18, 604, 364);
+
+    ctx.fillStyle = '#1E2440';
+    ctx.font = 'bold 24px sans-serif';
+    if (slotType === 'PRESCRIPTION') {
+      ctx.fillText('Rx — Dr. M. Rahman (FCPS Medicine)', 42, 72);
+      ctx.font = '20px monospace';
+      ctx.fillStyle = '#4E5AC0';
+      ctx.fillText('1. Cap. Sergel 20 mg — 1+0+1 (Before Meal)', 42, 135);
+      ctx.fillText('2. Tab. Napa Extend 665 mg — 1+0+1 (After Meal)', 42, 185);
+      ctx.fillText('3. Tab. Rolac 10 mg — 1+0+1 (3 Days)', 42, 235);
+    } else {
+      ctx.fillText('DISPENSED FOIL STRIP — Renata Limited', 42, 72);
+      ctx.font = 'bold 28px monospace';
+      ctx.fillStyle = '#6671DB';
+      ctx.fillText('Maxpro 20 mg (Esomeprazole USP)', 42, 155);
+      ctx.font = '18px monospace';
+      ctx.fillStyle = '#1E2440';
+      ctx.fillText('Batch: MX204 · DAR No: 271-402-067', 42, 215);
+    }
+  }
+
+  const dataUrl = canvas.toDataURL('image/webp', 0.82);
+  const rawBase64 = stripDataUrlPrefix(dataUrl);
+  const approxBytes = Math.round((rawBase64.length * 3) / 4);
+
+  return {
+    id: `sample_${slotType}_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 6)}`,
+    slotType,
+    label:
+      slotType === 'PRESCRIPTION'
+        ? 'Sample_Prescription_Rx.webp'
+        : 'Sample_Maxpro_20mg_Strip.webp',
+    previewUrl: dataUrl,
+    base64DataUrl: dataUrl,
+    base64Data: rawBase64,
+    mimeType: 'image/webp',
+    originalSizeBytes: approxBytes * 4,
+    compressedSizeBytes: approxBytes,
+    compressionRatioPercent: 75,
+  };
+}
+

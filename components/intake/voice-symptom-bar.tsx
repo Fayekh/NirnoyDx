@@ -1,402 +1,384 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import {
-  Mic,
-  Square,
-  Play,
-  Pause,
-  Trash2,
-  MessageSquareText,
-  Volume2,
-  Sparkles,
-} from 'lucide-react';
-import {
-  GlassCard,
-  GlassButton,
-  GlassPill,
-} from '@/components/ui/liquid-glass';
-import { blobToBase64 } from '@/lib/media-preprocessor';
-import type { VoiceNotePayload } from '@/types/kurenix';
+import { Mic, Square, Play, Pause, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
-export interface QuickSymptomChip {
-  id: string;
-  label: string;
-  insertText: string;
+interface VoiceSymptomBarProps {
+  symptomsText?: string;
+  value?: string;
+  onSymptomsTextChange?: (text: string) => void;
+  onChange?: (text: string) => void;
+  audioBase64?: string;
+  audioMimeType?: string;
+  onAudioChange?: (base64?: string, mimeType?: string) => void;
+  language?: 'bn' | 'en';
+  placeholder?: string;
+  showSymptomPills?: boolean;
 }
 
-export const QUICK_SYMPTOM_CHIPS: QuickSymptomChip[] = [
-  {
-    id: 'fever',
-    label: 'জ্বর / Fever',
-    insertText: '৩ দিন ধরে জ্বর এবং শরীর দুর্বল (Fever for 3 days)',
-  },
-  {
-    id: 'headache',
-    label: 'মাথা ব্যথা / Headache',
-    insertText: 'তীব্র মাথা ব্যথা ও মাথা ঘোরা (Severe headache & dizziness)',
-  },
-  {
-    id: 'acidity',
-    label: 'বুক জ্বালাপোড়া / Acidity',
-    insertText: 'খাবারের পর বুক জ্বালাপোড়া ও গ্যাস্ট্রিক (Heartburn & acidity after meals)',
-  },
-  {
-    id: 'cough',
-    label: 'কাশি / Cough',
-    insertText: 'শুষ্ক কাশি ও শ্বাসকষ্ট (Dry cough & mild wheezing)',
-  },
-  {
-    id: 'body_pain',
-    label: 'শরীর ব্যথা / Body Pain',
-    insertText: 'ঘাড় ও কোমরে তীব্র ব্যথা (Joint & musculoskeletal pain)',
-  },
-  {
-    id: 'match_strip',
-    label: 'প্রেসক্রিপশন ও ওষুধ মেলান / Match Strip',
-    insertText: 'ডাক্তারের প্রেসক্রিপশনের সাথে ফার্মেসি থেকে দেওয়া ওষুধের পাতাগুলো মিলিয়ে দেখুন।',
-  },
+export const VERIFY_SYMPTOM_PILLS: { id: string; en: string; bn: string }[] = [
+  { id: 'fever', en: 'Fever', bn: 'জ্বর' },
+  { id: 'headache', en: 'Headache', bn: 'মাথাব্যথা' },
+  { id: 'stomach', en: 'Stomach pain', bn: 'পেট ব্যথা' },
+  { id: 'cough', en: 'Cough', bn: 'কাশি' },
+  { id: 'breathless', en: 'Breathless', bn: 'শ্বাসকষ্ট' },
+  { id: 'weakness', en: 'Weakness', bn: 'দুর্বলতা' },
 ];
 
-export interface VoiceSymptomBarProps {
-  symptomText: string;
-  onSymptomTextChange: (text: string) => void;
-  voiceNote: VoiceNotePayload | null;
-  onVoiceNoteChange: (note: VoiceNotePayload | null) => void;
+function getSupportedRecorderMimeType(): string {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
+  for (const mime of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) {
+        return mime;
+      }
+    } catch {
+      // Ignore
+    }
+  }
+  return '';
 }
 
+/**
+ * Minimal Sage Symptom Input Bar + Soft Sage Mic Button + Wrapped Selectable Symptom Pills
+ * Supports cross-browser MediaRecorder (Chrome/Android WebM & iOS Safari MP4) + optional live SpeechRecognition.
+ */
 export function VoiceSymptomBar({
-  symptomText,
-  onSymptomTextChange,
-  voiceNote,
-  onVoiceNoteChange,
+  symptomsText: symptomsTextProp,
+  value,
+  onSymptomsTextChange,
+  onChange,
+  audioBase64,
+  onAudioChange,
+  language = 'en',
+  placeholder,
+  showSymptomPills = true,
 }: VoiceSymptomBarProps) {
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const timerIntervalRef = useRef<number | null>(null);
-  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
-  const audioObjectUrlRef = useRef<string | null>(null);
+  const symptomsText = value !== undefined ? value : symptomsTextProp || '';
+  const [localAudioBase64, setLocalAudioBase64] = useState<string | undefined>(
+    audioBase64
+  );
+
+  const effectiveAudioBase64 =
+    audioBase64 !== undefined ? audioBase64 : localAudioBase64;
+
+  const emitTextChange = (next: string) => {
+    onSymptomsTextChange?.(next);
+    onChange?.(next);
+  };
+  const emitAudioChange = (b64?: string, mime?: string) => {
+    setLocalAudioBase64(b64);
+    onAudioChange?.(b64, mime);
+  };
 
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
 
-  // Auto-resize textarea height cleanly as user types or clicks quick chips
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 68), 180)}px`;
-  }, [symptomText]);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const speechRecRef = useRef<any>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
-  // Clean up timers & object URLs on unmount
   useEffect(() => {
     return () => {
-      if (timerIntervalRef.current) {
-        window.clearInterval(timerIntervalRef.current);
-      }
-      if (audioObjectUrlRef.current) {
-        URL.revokeObjectURL(audioObjectUrlRef.current);
+      if (timerRef.current) window.clearInterval(timerRef.current);
+      if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+      if (speechRecRef.current) {
+        try {
+          speechRecRef.current.stop();
+        } catch {
+          // Ignore
+        }
       }
     };
-  }, []);
+  }, [audioPreviewUrl]);
 
-  const handleInsertChip = (chip: QuickSymptomChip) => {
-    const current = symptomText.trim();
-    if (!current) {
-      onSymptomTextChange(chip.insertText);
-      return;
-    }
-    if (current.includes(chip.insertText)) {
-      return;
-    }
-    onSymptomTextChange(`${current} · ${chip.insertText}`);
+  const isPillSelected = (pillLabel: string) => {
+    return symptomsText.toLowerCase().includes(pillLabel.toLowerCase());
   };
 
-  const formatTimer = (totalSec: number): string => {
-    const mins = Math.floor(totalSec / 60);
-    const secs = totalSec % 60;
-    return `${mins}:${secs < 10 ? `0${secs}` : secs}`;
+  const handleTogglePill = (pillLabel: string) => {
+    const parts = symptomsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const exists = parts.some(
+      (p) => p.toLowerCase() === pillLabel.toLowerCase()
+    );
+
+    if (exists) {
+      const filtered = parts.filter(
+        (p) => p.toLowerCase() !== pillLabel.toLowerCase()
+      );
+      emitTextChange(filtered.join(', '));
+    } else {
+      emitTextChange([...parts, pillLabel].join(', '));
+    }
   };
 
   const startRecording = async () => {
     setMicError(null);
-
     if (
-      typeof window === 'undefined' ||
+      typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
       !navigator.mediaDevices.getUserMedia
     ) {
       setMicError(
-        'আপনার ব্রাউজারে মাইক্রোফোন সাপোর্ট নেই। অনুগ্রহ করে নিচে লক্ষণগুলো লিখুন।'
+        language === 'bn'
+          ? 'মাইক্রোফোন সাপোর্ট নেই। লিখে জানান।'
+          : 'Microphone unavailable. Please type above.'
       );
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const preferredMime =
-        typeof MediaRecorder !== 'undefined' &&
-        MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-          ? 'audio/webm;codecs=opus'
-          : typeof MediaRecorder !== 'undefined' &&
-            MediaRecorder.isTypeSupported('audio/webm')
-          ? 'audio/webm'
-          : '';
-
-      const recorder = preferredMime
-        ? new MediaRecorder(stream, { mimeType: preferredMime })
+      const supportedMime = getSupportedRecorderMimeType();
+      const recorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime })
         : new MediaRecorder(stream);
+      const actualMime =
+        recorder.mimeType || supportedMime || 'audio/webm';
 
-      audioChunksRef.current = [];
-      setRecordingSeconds(0);
-      setIsRecording(true);
+      chunksRef.current = [];
 
-      const startedAt = Date.now();
-      timerIntervalRef.current = window.setInterval(() => {
-        setRecordingSeconds(Math.max(1, Math.round((Date.now() - startedAt) / 1000)));
-      }, 250);
-
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          chunksRef.current.push(e.data);
         }
       };
 
-      recorder.onstop = async () => {
-        if (timerIntervalRef.current) {
-          window.clearInterval(timerIntervalRef.current);
-          timerIntervalRef.current = null;
-        }
+      recorder.onstop = () => {
         stream.getTracks().forEach((track) => track.stop());
-        setIsRecording(false);
+        const blob = new Blob(chunksRef.current, { type: actualMime });
+        const previewUrl = URL.createObjectURL(blob);
+        setAudioPreviewUrl(previewUrl);
 
-        const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-
-        try {
-          const base64Data = await blobToBase64(audioBlob);
-          if (audioObjectUrlRef.current) {
-            URL.revokeObjectURL(audioObjectUrlRef.current);
-          }
-          audioObjectUrlRef.current = URL.createObjectURL(audioBlob);
-
-          onVoiceNoteChange({
-            blob: audioBlob,
-            base64Data,
-            mimeType: 'audio/webm',
-            durationSeconds: durationSec,
-          });
-        } catch {
-          setMicError('অডিও প্রসেস করা যায়নি। আবার চেষ্টা করুন।');
-        }
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const result = typeof reader.result === 'string' ? reader.result : '';
+          const commaIdx = result.indexOf(',');
+          const rawB64 = commaIdx >= 0 ? result.slice(commaIdx + 1) : result;
+          emitAudioChange(rawB64, actualMime.split(';')[0]);
+        };
+        reader.readAsDataURL(blob);
       };
+
+      // Also start browser SpeechRecognition if available for instant live transcription
+      const SpeechRec =
+        typeof window !== 'undefined'
+          ? (window as any).SpeechRecognition ||
+            (window as any).webkitSpeechRecognition
+          : null;
+      if (SpeechRec) {
+        try {
+          const recognition = new SpeechRec();
+          recognition.lang = language === 'bn' ? 'bn-BD' : 'en-US';
+          recognition.interimResults = false;
+          recognition.continuous = false;
+          recognition.onresult = (event: any) => {
+            const transcript = event?.results?.[0]?.[0]?.transcript?.trim();
+            if (transcript) {
+              const combined = symptomsText.trim()
+                ? `${symptomsText.trim()}, ${transcript}`
+                : transcript;
+              emitTextChange(combined);
+            }
+          };
+          recognition.start();
+          speechRecRef.current = recognition;
+        } catch {
+          // SpeechRecognition is optional enhancement
+        }
+      }
 
       mediaRecorderRef.current = recorder;
       recorder.start();
+      setIsRecording(true);
+      setRecordingSeconds(0);
+
+      timerRef.current = window.setInterval(() => {
+        setRecordingSeconds((prev) => {
+          if (prev >= 45) {
+            stopRecording();
+            return prev;
+          }
+          return prev + 1;
+        });
+      }, 1000);
     } catch {
       setMicError(
-        'মাইক্রোফোন পারমিশন পাওয়া যায়নি। ব্রাউজার সেটিংস থেকে অনুমতি দিন অথবা টেক্সট বক্সে লিখুন।'
+        language === 'bn'
+          ? 'মাইক্রোফোন অনুমতি পাওয়া যায়নি।'
+          : 'Microphone permission denied.'
       );
-      setIsRecording(false);
     }
   };
 
   const stopRecording = () => {
-    const recorder = mediaRecorderRef.current;
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.stop();
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
     }
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      speechRecRef.current = null;
+    }
+    if (
+      mediaRecorderRef.current &&
+      mediaRecorderRef.current.state !== 'inactive'
+    ) {
+      mediaRecorderRef.current.stop();
+    }
+    setIsRecording(false);
   };
 
-  const togglePlayRecordedAudio = () => {
-    if (!voiceNote) return;
-
-    if (!audioObjectUrlRef.current) {
-      audioObjectUrlRef.current = URL.createObjectURL(voiceNote.blob);
+  const clearRecording = () => {
+    if (audioPreviewUrl) {
+      URL.revokeObjectURL(audioPreviewUrl);
     }
+    setAudioPreviewUrl(null);
+    setIsPlaying(false);
+    setRecordingSeconds(0);
+    emitAudioChange(undefined, undefined);
+  };
 
-    if (!audioPlayerRef.current) {
-      const player = new Audio(audioObjectUrlRef.current);
-      player.onended = () => setIsPlayingAudio(false);
-      audioPlayerRef.current = player;
-    }
-
-    if (isPlayingAudio) {
+  const togglePlayAudio = () => {
+    if (!audioPlayerRef.current) return;
+    if (isPlaying) {
       audioPlayerRef.current.pause();
-      setIsPlayingAudio(false);
+      setIsPlaying(false);
     } else {
-      audioPlayerRef.current.currentTime = 0;
-      audioPlayerRef.current.play().catch(() => setIsPlayingAudio(false));
-      setIsPlayingAudio(true);
+      audioPlayerRef.current.play();
+      setIsPlaying(true);
     }
   };
 
-  const clearVoiceNote = () => {
-    if (audioPlayerRef.current) {
-      audioPlayerRef.current.pause();
-      audioPlayerRef.current = null;
-    }
-    if (audioObjectUrlRef.current) {
-      URL.revokeObjectURL(audioObjectUrlRef.current);
-      audioObjectUrlRef.current = null;
-    }
-    setIsPlayingAudio(false);
-    onVoiceNoteChange(null);
-  };
+  const resolvedPlaceholder =
+    placeholder ||
+    (language === 'bn'
+      ? 'লক্ষণ বলুন বা লিখুন...'
+      : 'Write or speak symptoms...');
 
   return (
-    <GlassCard className="p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <MessageSquareText className="h-4 w-4 text-violet-700 shrink-0" />
-          <label
-            htmlFor="kurenix-symptom-textarea"
-            className="text-xs sm:text-sm font-semibold text-slate-900"
-          >
-            Bangla / Banglish Voice & Symptom Context · লক্ষণ বা সমস্যার কথা বলুন / লিখুন
-          </label>
-        </div>
-        <span className="text-xs text-slate-600 flex items-center gap-1">
-          <Sparkles className="h-3.5 w-3.5 text-violet-600" />
-          <span>Supports Bangla, Banglish & English</span>
-        </span>
-      </div>
-
-      {/* 1-Tap Quick-Insert Symptom Chips */}
-      <div
-        role="group"
-        aria-label="Quick Insert Symptoms"
-        className="flex items-center gap-2 overflow-x-auto pb-1"
-      >
-        {QUICK_SYMPTOM_CHIPS.map((chip) => {
-          const isIncluded = symptomText.includes(chip.insertText);
-          return (
-            <GlassPill
-              key={chip.id}
-              active={isIncluded}
-              tone="violet"
-              onClick={() => handleInsertChip(chip)}
-              className="min-h-[38px] px-3.5 py-1.5 text-xs"
-            >
-              + {chip.label}
-            </GlassPill>
-          );
-        })}
-      </div>
-
-      {/* Unified Frosted Textarea + Liquid Glass Voice Recorder Bar */}
-      <div className="relative rounded-2xl bg-white/85 backdrop-blur-2xl border border-violet-200/80 shadow-[inset_0_2px_4px_rgba(109,40,217,0.04),inset_0_1px_1px_rgba(255,255,255,0.9)] p-3 transition-all focus-within:border-violet-500 focus-within:ring-3 focus-within:ring-violet-500/20">
-        <textarea
-          ref={textareaRef}
-          id="kurenix-symptom-textarea"
-          rows={2}
-          value={symptomText}
-          onChange={(e) => onSymptomTextChange(e.target.value)}
-          placeholder="কী সমস্যা হচ্ছে বা লক্ষণগুলো বলুন / লিখুন... (যেমন: ৩ দিন ধরে জ্বর, মাথা ঘোরা, ক্রিয়েটিনিন বেশি)"
-          className="w-full resize-none bg-transparent text-sm sm:text-base text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
+    <div className="space-y-3">
+      {/* White rounded-xl Input Bar with Soft Sage (#EAF0EC) Mic Button on the right */}
+      <div className="relative flex items-center rounded-xl bg-white border border-[#E4EAE6] px-3.5 sm:px-4 py-2.5 focus-within:border-[#133829] transition-colors duration-150">
+        <input
+          type="text"
+          value={symptomsText}
+          onChange={(e) => emitTextChange(e.target.value)}
+          placeholder={resolvedPlaceholder}
+          className="w-full min-w-0 bg-transparent pr-2.5 text-[13px] sm:text-sm text-[#111815] placeholder:text-[#7A8A82] focus:outline-none"
         />
 
-        {/* Bottom Action Strip inside the Input Box */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 mt-2 border-t border-violet-200/60">
-          {/* Left: Voice Recording Status / Playback Pill */}
-          <div className="flex items-center gap-2.5">
-            {isRecording ? (
-              <div className="inline-flex items-center gap-2.5 rounded-full bg-violet-500/15 border border-violet-500/40 px-3.5 py-1.5 text-xs font-semibold text-violet-950">
-                {/* Animated Liquid-Violet Waveform Bars */}
-                <span className="flex items-end gap-0.5 h-3.5" aria-hidden="true">
-                  <span className="w-1 h-2 bg-violet-500 rounded-full animate-pulse" />
-                  <span className="w-1 h-3.5 bg-purple-600 rounded-full animate-pulse" />
-                  <span className="w-1 h-2.5 bg-violet-500 rounded-full animate-pulse" />
-                  <span className="w-1 h-3 bg-purple-600 rounded-full animate-pulse" />
-                </span>
-                <span>Recording Bangla Voice...</span>
-                <span className="font-mono font-bold dosage-num">
-                  {formatTimer(recordingSeconds)}
-                </span>
-              </div>
-            ) : voiceNote ? (
-              <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 dark:bg-emerald-400/15 border border-emerald-500/40 px-3 py-1 text-xs font-semibold text-emerald-950 dark:text-emerald-100">
-                <Volume2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-300 shrink-0" />
-                <span className="dosage-num">
-                  Voice Note Ready ({formatTimer(voiceNote.durationSeconds)})
-                </span>
-                <button
-                  type="button"
-                  onClick={togglePlayRecordedAudio}
-                  aria-label={isPlayingAudio ? 'Pause voice note' : 'Play voice note'}
-                  className="min-h-[32px] px-2.5 py-0.5 rounded-full bg-emerald-600 text-white hover:bg-emerald-500 transition-colors inline-flex items-center gap-1 cursor-pointer"
-                >
-                  {isPlayingAudio ? (
-                    <>
-                      <Pause className="h-3 w-3" />
-                      <span>Pause</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-3 w-3" />
-                      <span>Play</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={clearVoiceNote}
-                  aria-label="Delete recorded voice note"
-                  className="min-h-[32px] min-w-[32px] rounded-full text-rose-600 dark:text-rose-300 hover:bg-rose-500/15 flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ) : (
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                টাইপ করতে সমস্যা হলে মাইক্রোফোন বাটনে চাপ দিয়ে বাংলায় বলুন
-              </span>
-            )}
-          </div>
-
-          {/* Right: Tactile Liquid Glass Microphone Trigger */}
-          <div className="flex items-center gap-2">
-            {symptomText.trim().length > 0 && (
-              <button
-                type="button"
-                onClick={() => onSymptomTextChange('')}
-                className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1 rounded-lg transition-colors cursor-pointer"
-              >
-                Clear Text
-              </button>
-            )}
-
-            {isRecording ? (
-              <GlassButton
-                size="sm"
-                variant="danger"
-                leftIcon={<Square className="h-3.5 w-3.5 fill-current" />}
-                onClick={stopRecording}
-              >
-                Stop ({formatTimer(recordingSeconds)})
-              </GlassButton>
-            ) : (
-              <GlassButton
-                size="sm"
-                variant="primary"
-                leftIcon={<Mic className="h-4 w-4" />}
-                onClick={startRecording}
-              >
-                বাংলায় বলুন (Voice Note)
-              </GlassButton>
-            )}
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={isRecording ? stopRecording : startRecording}
+          aria-label={isRecording ? 'Stop voice recording' : 'Record voice note'}
+          className={cn(
+            'flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-150 cursor-pointer',
+            isRecording
+              ? 'bg-[#C53030] text-white animate-pulse'
+              : 'bg-[#EAF0EC] text-[#133829] hover:bg-[#DCE6E0]'
+          )}
+        >
+          {isRecording ? (
+            <Square className="h-4 w-4" />
+          ) : (
+            <Mic className="h-4 w-4 stroke-[2]" />
+          )}
+        </button>
       </div>
 
-      {micError && (
-        <p role="alert" className="text-xs font-medium text-amber-800 dark:text-amber-300">
-          {micError}
-        </p>
+      {/* Active Recording or Recorded Voice Note Pill */}
+      {isRecording && (
+        <div className="flex items-center justify-between rounded-xl bg-[#EAF0EC] px-3.5 py-2 text-xs font-semibold text-[#133829] tabular-nums">
+          <span className="inline-flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-[#C53030] animate-ping" />
+            {language === 'bn' ? 'ভয়েস রেকর্ড হচ্ছে...' : 'Recording voice...'}
+          </span>
+          <span>00:{String(recordingSeconds).padStart(2, '0')}</span>
+        </div>
       )}
-    </GlassCard>
+
+      {audioPreviewUrl && !isRecording && effectiveAudioBase64 && (
+        <div className="flex items-center justify-between rounded-xl bg-[#EAF0EC] px-3.5 py-2 text-xs font-semibold text-[#133829]">
+          <audio
+            ref={audioPlayerRef}
+            src={audioPreviewUrl}
+            onEnded={() => setIsPlaying(false)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={togglePlayAudio}
+            className="inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            {isPlaying ? (
+              <Pause className="h-3.5 w-3.5" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {language === 'bn' ? 'ভয়েস নোট শুনুন' : 'Voice note attached'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={clearRecording}
+            aria-label="Remove voice note"
+            className="rounded-full p-1 hover:bg-black/10 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {micError && (
+        <p className="text-xs font-medium text-[#B46914] px-1">{micError}</p>
+      )}
+
+      {/* Wrapped Selectable Symptom Pills so all 6 are always visible & clickable on desktop and mobile */}
+      {showSymptomPills && (
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5">
+          {VERIFY_SYMPTOM_PILLS.map((pill) => {
+            const label = language === 'bn' ? pill.bn : pill.en;
+            const active = isPillSelected(label);
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => handleTogglePill(label)}
+                className={cn(
+                  'shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all duration-150 cursor-pointer select-none',
+                  active
+                    ? 'bg-[#133829] text-white border-[#133829] font-semibold shadow-2xs'
+                    : 'bg-white text-[#111815] border-[#E4EAE6] hover:border-[#133829]/40 hover:bg-[#EAF0EC]/50'
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }

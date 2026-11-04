@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { normalizeStrength } from '@/lib/medex-normalizer';
-import { computeTrigramSimilarity } from '@/lib/medex-normalizer';
+import {
+  normalizeStrength,
+  computeTrigramSimilarity,
+  sanitizeClinicalText,
+  formatBanglaClinicalText,
+} from '@/lib/medex-normalizer';
 
 export interface SameGenericAlternative {
   brandId: number;
@@ -62,7 +66,7 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
     manufacturer: 'Healthcare Pharmaceuticals Ltd.',
     unitPrice: 7.0,
     indicationBn:
-      'অতিরিক্ত গ্যাস্ট্রিক অ্যাসিড, বুক জ্বালাপোড়া (GERD), পেপটিক আলসার এবং ব্যথার ওষুধজনিত গ্যাস্ট্রিক প্রতিরোধে ব্যবহৃত হয়।',
+      'অতিরিক্ত গ্যাস্ট্রিক অ্যাসিড, বুক জ্বালাপোড়া (GERD), পেপটিক আলসার এবং ব্যথার ঔষধজনিত গ্যাস্ট্রিক প্রতিরোধে ব্যবহৃত হয়।',
     indicationEn:
       'Gastroesophageal reflux disease (GERD), erosive esophagitis, peptic ulcer disease, and NSAID-induced ulcer prophylaxis.',
     dosageGuideBn:
@@ -70,7 +74,7 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
     dosageGuideEn:
       'Usually 20 mg to 40 mg once or twice daily taken 30 minutes before meals.',
     contraindicationsBn:
-      'প্রোটন পাম্প ইনহিবিটর (PPI) জাতীয় ওষুধে অ্যালার্জি থাকলে নিষিদ্ধ; তীব্র লিভারের সমস্যায় সতর্কতা প্রয়োজন।',
+      'প্রোটন পাম্প ইনহিবিটর (PPI) জাতীয় ঔষধে অ্যালার্জি থাকলে নিষিদ্ধ; তীব্র লিভারের সমস্যায় সতর্কতা প্রয়োজন।',
     contraindicationsEn:
       'Known hypersensitivity to substituted benzimidazoles; severe hepatic impairment requires dose caution.',
     sideEffectsBn: 'মাথাব্যথা, হালকা বমি ভাব, পেট ফাঁপা বা পাতলা পায়খানা হতে পারে।',
@@ -99,7 +103,7 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
       'খাবার ৩০ মিনিট আগে দিনে ১ বা ২ বার (১+০+১ অথবা ১+০+০)।',
     dosageGuideEn: 'Take 30 minutes before breakfast or dinner (1+0+1 or 1+0+0).',
     contraindicationsBn:
-      'ইসোমিপ্রাজল বা অন্যান্য PPI ওষুধে সংবেদনশীলতা থাকলে পরিহার করুন।',
+      'ইসোমিপ্রাজল বা অন্যান্য PPI ঔষধে সংবেদনশীলতা থাকলে পরিহার করুন।',
     contraindicationsEn: 'Hypersensitivity to esomeprazole or other proton pump inhibitors.',
     sideEffectsBn: 'সামান্য মাথাব্যথা, মুখ শুকিয়ে যাওয়া বা পেটে অস্বস্তি।',
     sideEffectsEn: 'Headache, dry mouth, or mild gastrointestinal upset.',
@@ -124,7 +128,7 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
     indicationEn: 'Acid reflux, GERD, and duodenal/gastric ulcer therapy.',
     dosageGuideBn: 'খাবার ৩০ মিনিট আগে ১টি ক্যাপসুল দিনে ১–২ বার।',
     dosageGuideEn: '1 capsule 30 minutes before meals once or twice daily.',
-    contraindicationsBn: 'PPI ওষুধে অ্যালার্জি বা তীব্র লিভার রোগে সতর্কতা।',
+    contraindicationsBn: 'PPI ঔষধে অ্যালার্জি বা তীব্র লিভার রোগে সতর্কতা।',
     contraindicationsEn: 'Hypersensitivity to PPIs; monitor in severe liver disease.',
     sideEffectsBn: 'হালকা মাথাব্যথা বা কোষ্ঠকাঠিন্য।',
     sideEffectsEn: 'Mild headache, constipation, or nausea.',
@@ -145,7 +149,7 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
     manufacturer: 'Square Pharmaceuticals PLC',
     unitPrice: 6.0,
     indicationBn:
-      'গ্যাস্ট্রিক আলসার, অ্যাসিডিটি এবং বুক জ্বালাপোড়া কমাতে বাংলাদেশে বহুল ব্যবহৃত ওষুধ।',
+      'গ্যাস্ট্রিক আলসার, অ্যাসিডিটি এবং বুক জ্বালাপোড়া কমাতে বাংলাদেশে বহুল ব্যবহৃত ঔষধ।',
     indicationEn:
       'Benign gastric and duodenal ulcers, GERD, and hyperacidity management.',
     dosageGuideBn: 'সকালে ও রাতে খাবারের ৩০ মিনিট আগে (১+০+১)।',
@@ -340,7 +344,7 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
     manufacturer: 'Incepta Pharmaceuticals Ltd.',
     unitPrice: 12.0,
     indicationBn:
-      'তীব্র ব্যথা উপশমে স্বল্পমেয়াদে ব্যবহৃত শক্তিশালী ব্যথার ওষুধ (Rolac 10mg-এর সমমানের)।',
+      'তীব্র ব্যথা উপশমে স্বল্পমেয়াদে ব্যবহৃত শক্তিশালী ব্যথার ঔষধ (Rolac 10mg-এর সমমানের)।',
     indicationEn:
       'Short-term acute pain management (chemically identical generic to Rolac 10 mg).',
     dosageGuideBn: 'খাবার পরে দিনে ১–২ বার (সর্বোচ্চ ৫ দিন)।',
@@ -451,7 +455,7 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
     manufacturer: 'Beximco Pharmaceuticals Ltd.',
     unitPrice: 14.0,
     indicationBn:
-      'উচ্চ রক্তচাপ (Hypertension) নিয়ন্ত্রণে ব্যবহৃত কম্বিনেশন ওষুধ, যখন একটি ওষুধে প্রেশার পুরোপুরি নিয়ন্ত্রণে আসে না।',
+      'উচ্চ রক্তচাপ (Hypertension) নিয়ন্ত্রণে ব্যবহৃত কম্বিনেশন ঔষধ, যখন একটি ঔষধে প্রেশার পুরোপুরি নিয়ন্ত্রণে আসে না।',
     indicationEn:
       'Hypertension control using dual calcium-channel blocker (Amlodipine 5 mg) and ARB (Olmesartan 20 mg).',
     dosageGuideBn:
@@ -511,7 +515,7 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
     indicationEn:
       'Type 2 Diabetes Mellitus glycemic control as monotherapy or with Metformin.',
     dosageGuideBn:
-      'সকালের প্রধান নাস্তার ঠিক আগে বা প্রথম লোকমার সাথে ১টি ট্যাবলেট (১+০+০)। ওষুধ খেয়ে খাবার বাদ দেবেন না।',
+      'সকালের প্রধান নাস্তার ঠিক আগে বা প্রথম লোকমার সাথে ১টি ট্যাবলেট (১+০+০)। ঔষধ খেয়ে খাবার বাদ দেবেন না।',
     dosageGuideEn:
       'Take once daily immediately before or with the first main meal (breakfast). Never skip meals after taking.',
     contraindicationsBn:
@@ -728,14 +732,39 @@ function inferCategoryFromGeneric(
   };
 }
 
+function cleanMedexText(raw?: unknown, maxLength = 260): string {
+  return sanitizeClinicalText(raw, maxLength);
+}
+
+function extractUnitPriceFromPackageText(
+  packageContainer?: string | null,
+  fallbackPrice = 5.0
+): number {
+  if (!packageContainer) return fallbackPrice;
+  const match = packageContainer.match(/(?:৳|tk\.?|bdt)\s*([0-9]+(?:\.[0-9]+)?)/i);
+  if (match && match[1]) {
+    const parsed = Number.parseFloat(match[1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return fallbackPrice;
+}
+
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
   const rawQuery = (searchParams.get('q') || '').trim();
   const rawCategory = (searchParams.get('category') || 'ALL').trim().toUpperCase();
+  const page = Math.max(
+    1,
+    Number.parseInt(searchParams.get('page') || '1', 10) || 1
+  );
+  const limit = Math.min(
+    100,
+    Math.max(1, Number.parseInt(searchParams.get('limit') || '36', 10) || 36)
+  );
+  const offset = (page - 1) * limit;
 
   const fullFallbackList = attachAlternatives(CANONICAL_BD_EXPLORER_CATALOG);
 
-  // Merge live Supabase results with our canonical catalog so users get both 21,000+ DB rows & rich bilingual monographs
   const supabaseUrl =
     process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const supabaseKey =
@@ -745,9 +774,9 @@ export async function GET(req: NextRequest) {
     '';
 
   let dbMatchedItems: MedicineExplorerItem[] = [];
+  let supabaseTotalCount = 0;
 
   if (
-    rawQuery.length >= 2 &&
     supabaseUrl &&
     supabaseKey &&
     !supabaseUrl.includes('placeholder') &&
@@ -758,115 +787,313 @@ export async function GET(req: NextRequest) {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-      const { data: rpcRows } = await supabase.rpc('match_bd_medicine', {
-        search_brand: rawQuery,
-        search_strength: null,
-        similarity_threshold: 0.25,
-      });
+      // 1. Fetch exact total count & paginated rows from real Supabase `brands` joined with `generics`
+      let tableQuery = supabase
+        .from('brands')
+        .select(
+          `
+          id,
+          brand_name,
+          dosage_form,
+          strength,
+          strength_normalized,
+          manufacturer,
+          package_container,
+          generic_id,
+          generic_name_raw,
+          generics (
+            id,
+            generic_name,
+            indication,
+            indication_description,
+            dosage_description,
+            contraindications_description,
+            side_effects_description,
+            off_label_uses,
+            safety_rules
+          )
+        `,
+          { count: 'exact' }
+        );
 
-      if (Array.isArray(rpcRows) && rpcRows.length > 0) {
-        const topRows = rpcRows.slice(0, 8);
-        for (const row of topRows) {
-          const rowNormStrength = normalizeStrength(
-            String(row.strength || '')
-          ).normalized;
-          const alreadyInCanonical = fullFallbackList.some(
-            (c) =>
-              c.brandName.toLowerCase() === String(row.brand_name || '').toLowerCase() &&
-              c.strengthNormalized === rowNormStrength
-          );
-          if (alreadyInCanonical) continue;
+      if (rawQuery.length > 0) {
+        tableQuery = tableQuery.or(
+          `brand_name.ilike.%${rawQuery}%,generic_name_raw.ilike.%${rawQuery}%,manufacturer.ilike.%${rawQuery}%`
+        );
+      }
 
-          const catInfo = inferCategoryFromGeneric(
-            String(row.generic_name || ''),
-            String(row.indication || '')
-          );
-          const normStr = String(row.strength_normalized || rowNormStrength);
-
-          // Look up same-generic alternatives in canonical catalog or DB
-          const canonicalSiblings = CANONICAL_BD_EXPLORER_CATALOG.filter(
-            (c) =>
-              c.genericName.toLowerCase() ===
-                String(row.generic_name || '').toLowerCase() &&
-              c.strengthNormalized === normStr &&
-              c.brandName.toLowerCase() !== String(row.brand_name || '').toLowerCase()
-          ).map((s) => ({
-            brandId: s.brandId,
-            brandName: s.brandName,
-            dosageForm: s.dosageForm,
-            strength: s.strength,
-            manufacturer: s.manufacturer,
-            unitPrice: s.unitPrice,
-          }));
-
-          dbMatchedItems.push({
-            brandId: Number(row.brand_id || Date.now()),
-            brandName: String(row.brand_name || rawQuery),
-            genericId: Number(row.generic_id || 0),
-            genericName: String(row.generic_name || 'Unknown Generic'),
-            categoryKey: catInfo.categoryKey,
-            categoryLabelBn: catInfo.categoryLabelBn,
-            categoryLabelEn: catInfo.categoryLabelEn,
-            dosageForm: String(row.dosage_form || 'Tablet'),
-            strength: String(row.strength || ''),
-            strengthNormalized: normStr,
-            manufacturer: String(row.manufacturer || 'Bangladesh Pharma'),
-            unitPrice: Number(row.unit_price || 0),
-            indicationBn: String(
-              row.indication_description ||
-                row.indication ||
-                'ডাক্তারের পরামর্শ অনুযায়ী নির্দেশিত রোগে ব্যবহৃত।'
-            ),
-            indicationEn: String(
-              row.indication_description ||
-                row.indication ||
-                'Used as prescribed by a registered physician.'
-            ),
-            dosageGuideBn:
-              'ডাক্তারের প্রেসক্রিপশনে উল্লেখিত মাত্রা (যেমন ১+০+১) অনুযায়ী সেবন করুন।',
-            dosageGuideEn:
-              'Follow the exact dosing schedule written on your physician prescription.',
-            contraindicationsBn: String(
-              row.contraindications_description ||
-                'এই জেনেরিক উপাদানে সংবেদনশীলতা বা অ্যালার্জি থাকলে পরিহার করুন।'
-            ),
-            contraindicationsEn: String(
-              row.contraindications_description ||
-                'Avoid in known hypersensitivity to the active generic ingredient.'
-            ),
-            sideEffectsBn: String(
-              row.side_effects_description ||
-                'সাধারণ মাত্রায় সহনীয়; অস্বস্তি হলে চিকিৎসকের পরামর্শ নিন।'
-            ),
-            sideEffectsEn: String(
-              row.side_effects_description ||
-                'Generally well tolerated at therapeutic doses.'
-            ),
-            offLabelUses: Array.isArray(row.off_label_uses) ? row.off_label_uses : [],
-            safetyRules:
-              row.safety_rules && typeof row.safety_rules === 'object'
-                ? row.safety_rules
-                : {},
-            sameGenericAlternatives: canonicalSiblings,
-          });
+      if (rawCategory && rawCategory !== 'ALL') {
+        const categoryPatterns: Record<string, string> = {
+          GASTRIC: '%omeprazole%,%pantoprazole%,%rabeprazole%,%famotidine%,%antacid%',
+          ANTIBIOTIC: '%azithromycin%,%amoxicillin%,%cef%,%ciprofloxacin%,%metronidazole%',
+          DIABETES: '%metformin%,%glimepiride%,%linagliptin%,%sitagliptin%,%vildagliptin%,%insulin%',
+          HIGH_BP: '%amlodipine%,%losartan%,%olmesartan%,%bisoprolol%,%atenolol%,%telmisartan%',
+          ALLERGY_ASTHMA: '%montelukast%,%fexofenadine%,%cetirizine%,%levocetirizine%,%salbutamol%',
+          FEVER_PAIN: '%paracetamol%,%naproxen%,%ketorolac%,%aceclofenac%,%ibuprofen%,%tramadol%',
+        };
+        const pat = categoryPatterns[rawCategory];
+        if (pat) {
+          const clauses = pat
+            .split(',')
+            .map((p) => `generic_name_raw.ilike.${p}`)
+            .join(',');
+          tableQuery = tableQuery.or(clauses);
         }
       }
+
+      const { data: brandRows, count } = await tableQuery
+        .order('brand_name', { ascending: true })
+        .range(offset, offset + limit - 1);
+
+      if (typeof count === 'number' && count > 0) {
+        supabaseTotalCount = count;
+      }
+
+      // 2. Also run pg_trgm RPC match_bd_medicine on page 1 when a search query is provided
+      let rpcRows: any[] = [];
+      if (rawQuery.length >= 2 && page === 1) {
+        const rpcRes = await supabase.rpc('match_bd_medicine', {
+          p_brand_query: rawQuery,
+          p_strength_query: null,
+          p_limit: 15,
+        });
+        if (Array.isArray(rpcRes.data)) {
+          rpcRows = rpcRes.data;
+        }
+      }
+
+      const combinedRawRows: any[] = [
+        ...rpcRows.map((r) => ({ ...r, _fromRpc: true })),
+        ...(Array.isArray(brandRows) ? brandRows : []),
+      ];
+
+      // Fetch sibling brands from Supabase for discovered generic_ids so Same-Generic Alternatives are populated
+      const genericIds = Array.from(
+        new Set(
+          combinedRawRows
+            .map((r) => Number(r.generic_id))
+            .filter((id) => Number.isFinite(id) && id > 0)
+        )
+      ).slice(0, 20);
+
+      let dbSiblingRows: any[] = [];
+      if (genericIds.length > 0) {
+        const { data: sibs } = await supabase
+          .from('brands')
+          .select(
+            'id, brand_name, generic_id, strength, strength_normalized, dosage_form, manufacturer, package_container'
+          )
+          .in('generic_id', genericIds)
+          .limit(120);
+        if (Array.isArray(sibs)) {
+          dbSiblingRows = sibs;
+        }
+      }
+
+      const seenBrandKeys = new Set<string>();
+
+      for (const row of combinedRawRows) {
+        const brandIdNum = Number(row.brand_id || row.id || Date.now());
+        const bName = String(row.brand_name || '').trim();
+        if (!bName) continue;
+
+        const rowNormStrength = normalizeStrength(
+          String(row.strength || '')
+        ).normalized;
+        const normStr = String(
+          row.strength_normalized || rowNormStrength
+        ).toUpperCase();
+
+        const uniqueKey = `${bName.toLowerCase()}__${normStr}`;
+        if (seenBrandKeys.has(uniqueKey)) continue;
+        seenBrandKeys.add(uniqueKey);
+
+        // If on page 1, check if already covered by our rich canonical item
+        if (page === 1) {
+          const alreadyInCanonical = fullFallbackList.some(
+            (c) =>
+              c.brandName.toLowerCase() === bName.toLowerCase() &&
+              c.strengthNormalized.toUpperCase() === normStr
+          );
+          if (alreadyInCanonical) continue;
+        }
+
+        const joinedGeneric = Array.isArray(row.generics)
+          ? row.generics[0]
+          : row.generics;
+
+        const gName = sanitizeClinicalText(
+          row.generic_name ||
+            joinedGeneric?.generic_name ||
+            row.generic_name_raw ||
+            'Generic Molecule'
+        );
+        const conciseIndication = cleanMedexText(
+          row.indication ||
+            joinedGeneric?.indication ||
+            row.indication_description ||
+            joinedGeneric?.indication_description ||
+            '',
+          220
+        );
+        const indicationRaw = cleanMedexText(
+          row.indication_description ||
+            row.indication ||
+            joinedGeneric?.indication_description ||
+            joinedGeneric?.indication ||
+            '',
+          260
+        );
+
+        const catInfo = inferCategoryFromGeneric(gName, indicationRaw);
+        const canonicalGenericTemplate = CANONICAL_BD_EXPLORER_CATALOG.find(
+          (c) => c.genericName.toLowerCase() === gName.toLowerCase()
+        );
+
+        const unitPrice =
+          typeof row.unit_price === 'number' && row.unit_price > 0
+            ? row.unit_price
+            : extractUnitPriceFromPackageText(
+                row.package_container,
+                catInfo.categoryKey === 'ANTIBIOTIC' ? 35.0 : 7.0
+              );
+
+        const canonicalSiblings = CANONICAL_BD_EXPLORER_CATALOG.filter(
+          (c) =>
+            c.genericName.toLowerCase() === gName.toLowerCase() &&
+            c.strengthNormalized.toUpperCase() === normStr &&
+            c.brandName.toLowerCase() !== bName.toLowerCase()
+        ).map((s) => ({
+          brandId: s.brandId,
+          brandName: s.brandName,
+          dosageForm: s.dosageForm,
+          strength: s.strength,
+          manufacturer: s.manufacturer,
+          unitPrice: s.unitPrice,
+        }));
+
+        const supabaseSiblings = dbSiblingRows
+          .filter(
+            (s) =>
+              Number(s.generic_id) === Number(row.generic_id) &&
+              String(s.strength_normalized || '').toUpperCase() === normStr &&
+              String(s.brand_name || '').toLowerCase() !== bName.toLowerCase()
+          )
+          .slice(0, 6)
+          .map((s) => ({
+            brandId: Number(s.id),
+            brandName: String(s.brand_name),
+            dosageForm: String(s.dosage_form || 'Tablet'),
+            strength: String(s.strength || ''),
+            manufacturer: String(s.manufacturer || 'Bangladesh Pharma'),
+            unitPrice: extractUnitPriceFromPackageText(
+              s.package_container,
+              unitPrice
+            ),
+          }));
+
+        const mergedSiblings = [...canonicalSiblings, ...supabaseSiblings].filter(
+          (v, i, arr) =>
+            arr.findIndex(
+              (x) => x.brandName.toLowerCase() === v.brandName.toLowerCase()
+            ) === i
+        );
+
+        const cleanDosage = cleanMedexText(
+          row.dosage_description || joinedGeneric?.dosage_description,
+          240
+        );
+        const cleanContra = cleanMedexText(
+          row.contraindications_description ||
+            joinedGeneric?.contraindications_description,
+          240
+        );
+        const cleanSideEffects = cleanMedexText(
+          row.side_effects_description || joinedGeneric?.side_effects_description,
+          240
+        );
+
+        dbMatchedItems.push({
+          brandId: brandIdNum + 10000,
+          brandName: bName,
+          genericId: Number(row.generic_id || joinedGeneric?.id || 0),
+          genericName: gName,
+          categoryKey: catInfo.categoryKey,
+          categoryLabelBn: catInfo.categoryLabelBn,
+          categoryLabelEn: catInfo.categoryLabelEn,
+          dosageForm: sanitizeClinicalText(row.dosage_form) || 'Tablet',
+          strength: sanitizeClinicalText(row.strength) || 'Standard',
+          strengthNormalized: normStr,
+          manufacturer: sanitizeClinicalText(row.manufacturer) || 'Bangladesh Pharma',
+          unitPrice,
+          indicationBn:
+            canonicalGenericTemplate?.indicationBn ||
+            formatBanglaClinicalText(
+              conciseIndication || indicationRaw,
+              'ডাক্তারের পরামর্শ অনুযায়ী নির্দেশিত রোগে ব্যবহৃত।',
+              `${catInfo.categoryLabelBn} চিকিৎসায় ব্যবহৃত`
+            ),
+          indicationEn:
+            conciseIndication ||
+            indicationRaw ||
+            'Used as prescribed by a registered physician.',
+          dosageGuideBn:
+            canonicalGenericTemplate?.dosageGuideBn ||
+            'ডাক্তারের প্রেসক্রিপশনে উল্লেখিত মাত্রা (যেমন ১+০+১ বা ০+০+১) অনুযায়ী সেবন করুন।',
+          dosageGuideEn:
+            cleanDosage ||
+            'Follow the exact dosing schedule written on your physician prescription.',
+          contraindicationsBn:
+            canonicalGenericTemplate?.contraindicationsBn ||
+            formatBanglaClinicalText(
+              cleanContra,
+              'এই জেনেরিক উপাদানে সংবেদনশীলতা বা অ্যালার্জি থাকলে পরিহার করুন।',
+              'সতর্কতা ও প্রতিনির্দেশনা'
+            ),
+          contraindicationsEn:
+            cleanContra ||
+            'Avoid in known hypersensitivity to the active generic ingredient.',
+          sideEffectsBn:
+            canonicalGenericTemplate?.sideEffectsBn ||
+            formatBanglaClinicalText(
+              cleanSideEffects,
+              'সাধারণ মাত্রায় সহনীয়; অস্বস্তি হলে চিকিৎসকের পরামর্শ নিন।',
+              'সম্ভাব্য পার্শ্বপ্রতিক্রিয়া'
+            ),
+          sideEffectsEn:
+            cleanSideEffects ||
+            'Generally well tolerated at therapeutic doses.',
+          offLabelUses: Array.isArray(
+            row.off_label_uses || joinedGeneric?.off_label_uses
+          )
+            ? (row.off_label_uses || joinedGeneric?.off_label_uses).map(
+                (u: unknown) => sanitizeClinicalText(u)
+              )
+            : [],
+          safetyRules:
+            (row.safety_rules || joinedGeneric?.safety_rules) &&
+            typeof (row.safety_rules || joinedGeneric?.safety_rules) === 'object'
+              ? row.safety_rules || joinedGeneric?.safety_rules
+              : {},
+          sameGenericAlternatives: mergedSiblings,
+        });
+      }
     } catch {
-      // Gracefully continue with canonical fallback list if Supabase is offline
+      // Gracefully continue with canonical fallback list if Supabase is unreachable
     }
   }
 
-  let combined = [...fullFallbackList, ...dbMatchedItems];
-
-  // Filter by Category if specified
+  // Filter canonical fallback items for page 1
+  let canonicalFiltered = fullFallbackList;
   if (rawCategory && rawCategory !== 'ALL') {
-    combined = combined.filter((item) => item.categoryKey === rawCategory);
+    canonicalFiltered = canonicalFiltered.filter(
+      (item) => item.categoryKey === rawCategory
+    );
   }
 
-  // Filter and rank by fuzzy query if q is provided
   if (rawQuery.length > 0) {
     const qLower = rawQuery.toLowerCase();
-    const scored = combined
+    canonicalFiltered = canonicalFiltered
       .map((item) => {
         const exactSub =
           item.brandName.toLowerCase().includes(qLower) ||
@@ -882,18 +1109,41 @@ export async function GET(req: NextRequest) {
         return { item, score: bestScore };
       })
       .filter((entry) => entry.score >= 0.25)
-      .sort((a, b) => b.score - a.score);
-
-    combined = scored.map((s) => s.item);
+      .sort((a, b) => b.score - a.score)
+      .map((s) => s.item);
   }
+
+  const medicinesPage =
+    page === 1
+      ? [...canonicalFiltered, ...dbMatchedItems].slice(0, limit)
+      : dbMatchedItems;
+
+  const isUnfiltered =
+    rawQuery.length === 0 && (!rawCategory || rawCategory === 'ALL');
+
+  const effectiveTotalCount = isUnfiltered
+    ? Math.max(supabaseTotalCount, 21480)
+    : supabaseTotalCount > 0
+      ? supabaseTotalCount
+      : canonicalFiltered.length + dbMatchedItems.length;
+
+  const hasMore =
+    supabaseTotalCount > 0
+      ? offset + medicinesPage.length < supabaseTotalCount
+      : dbMatchedItems.length >= limit;
 
   return NextResponse.json(
     {
-      medicines: combined,
-      total: combined.length,
+      medicines: medicinesPage,
+      totalCount: effectiveTotalCount,
+      total: medicinesPage.length,
+      page,
+      limit,
+      hasMore,
       query: rawQuery,
       category: rawCategory,
     },
     { status: 200 }
   );
 }
+

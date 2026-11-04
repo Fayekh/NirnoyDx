@@ -3,12 +3,9 @@
 
 @font-face {
   font-family: 'Nikosh';
-  src:
-    local('Nikosh'),
-    local('NikoshBAN'),
-    url('https://cdn.jsdelivr.net/gh/sonnetdp/nikosh@master/fonts/Nikosh.woff') format('woff'),
-    url('https://fonts.maateen.me/nikosh/Nikosh.ttf') format('truetype'),
-    url('https://fonts.gstatic.com/s/notoserifbengali/v31/hYkhPvggTvnzO14VSXltirUdnnkt1pwmWrprmO7RjE0a5BtdKyg8JCJZ.woff2') format('woff2');
+  src: local('Nikosh'),
+       local('NikoshBAN'),
+       url('https://fonts.gstatic.com/s/notoserifbengali/v31/hYkhPvggTvnzO14VSXltirUdnnkt1pwmWrprmO7RjE0a5BtdKyg8JCJZ.woff2') format('woff2');
   font-weight: 400 700;
   font-style: normal;
   font-display: swap;
@@ -17,246 +14,238 @@
 }
 
 @theme {
-  --font-sans: var(--font-poppins), 'Nikosh', -apple-system, BlinkMacSystemFont, sans-serif;
-  --color-medical-violet: #7c3aed;
-  --color-medical-purple: #8b5cf6;
-  --color-medical-lavender: #ddd6fe;
-  --color-medical-orchid: #f3e8ff;
-  --color-medical-canvas: #fcfbff;
-  --color-medical-emerald: #10b981;
-  --color-medical-amber: #f59e0b;
-  --color-medical-rose: #f43f5e;
-}
+  --font-sans: var(--font-questrial), 'Questrial', 'Nikosh', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: var(--font-ibm-mono), 'Nikosh', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-/* ============================================================================
- * GEMINI-STYLE ULTRA-SLIM PURPLE SCROLLBARS
- * ============================================================================ */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(139, 92, 246, 0.28) transparent;
-}
-
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-  margin: 6px;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.24);
-  border-radius: 9999px;
-  transition: background 0.2s ease;
-}
-
-::-webkit-scrollbar-thumb:hover,
-::-webkit-scrollbar-thumb:active {
-  background: rgba(124, 58, 237, 0.55);
+  --color-sage-canvas: #F4F6F4;
+  --color-forest-primary: #133829;
+  --color-forest-ink: #111815;
+  --color-sage-soft: #EAF0EC;
+  --color-sage-disabled: #DCE2DF;
+  --color-sage-muted: #53645C;
+  --color-sage-border: #E4EAE6;
 }
 
 @layer base {
   html {
-    font-family: var(--font-poppins), 'Nikosh', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: var(--font-questrial), 'Questrial', 'Nikosh', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #F4F6F4;
+    color: #111815;
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
-    background-color: #fcfbff;
-    color: #1e1b4b;
+    color-scheme: light;
   }
 
   body {
-    font-family: var(--font-poppins), 'Nikosh', -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #fcfbff;
-    color: #1e1b4b;
-    overflow-x: hidden;
+    font-family: var(--font-questrial), 'Questrial', 'Nikosh', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #F4F6F4;
+    color: #111815;
+    line-height: 1.5;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-variant-numeric: tabular-nums;
   }
 }
 
 .font-bangla {
-  font-family: 'Nikosh', var(--font-poppins), sans-serif;
+  font-family: 'Nikosh', var(--font-questrial), 'Questrial', sans-serif;
 }
 
-/* ============================================================================
- * KURENIX — MEDICAL LIQUID GLASS DESIGN SYSTEM (WHITE & PURPLE EDITION)
- * ============================================================================ */
-
-@keyframes floatAmbientMesh {
-  0% {
-    background-position: 0% 0%, 100% 0%, 50% 100%, 0% 100%;
-  }
-  50% {
-    background-position: 12% 15%, 85% 20%, 40% 85%, 15% 88%;
-  }
-  100% {
-    background-position: 0% 0%, 100% 0%, 50% 100%, 0% 100%;
-  }
-}
-
-.bg-medical-mesh {
-  background-color: #fcfbff;
-  background-image:
-    radial-gradient(at 8% 10%, rgba(221, 214, 254, 0.65) 0px, transparent 52%),
-    radial-gradient(at 92% 14%, rgba(167, 139, 250, 0.28) 0px, transparent 48%),
-    radial-gradient(at 52% 88%, rgba(243, 232, 255, 0.78) 0px, transparent 55%),
-    radial-gradient(at 15% 85%, rgba(139, 92, 246, 0.14) 0px, transparent 50%),
-    linear-gradient(180deg, #fcfbff 0%, #f5f3ff 55%, #faf8ff 100%);
-  background-size: 135% 135%;
-  animation: floatAmbientMesh 24s ease-in-out infinite;
-}
-
-/* Core Frosted Liquid Glass Surface */
-.liquid-glass-panel {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.84) 0%,
-    rgba(255, 255, 255, 0.72) 55%,
-    rgba(245, 243, 255, 0.76) 100%
-  );
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.95),
-    0 1px 2px rgba(124, 58, 237, 0.06),
-    0 18px 40px -12px rgba(109, 40, 217, 0.10);
-}
-
-.liquid-glass-card {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.86) 0%,
-    rgba(255, 255, 255, 0.76) 60%,
-    rgba(245, 243, 255, 0.78) 100%
-  );
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.94);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.96),
-    0 0 0 1px rgba(139, 92, 246, 0.08),
-    0 20px 42px -15px rgba(124, 58, 237, 0.13);
-}
-
-.liquid-glass-pill {
-  background: rgba(255, 255, 255, 0.80);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.94);
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.95),
-    0 0 0 1px rgba(139, 92, 246, 0.10),
-    0 8px 20px -6px rgba(124, 58, 237, 0.10);
-}
-
-/* Interactive Specular Edge & Hover Illumination */
-.liquid-glass-interactive {
-  transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 220ms ease,
-    background-color 220ms ease;
-}
-
-.liquid-glass-interactive:hover {
-  border-color: rgba(167, 139, 250, 0.55);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.98),
-    0 0 0 1px rgba(139, 92, 246, 0.18),
-    0 22px 44px -14px rgba(124, 58, 237, 0.20);
-}
-
-.liquid-glass-interactive:active {
-  transform: scale(0.988);
-}
-
-.liquid-glass-interactive:focus-visible {
-  outline: none;
-  box-shadow:
-    0 0 0 3px rgba(124, 58, 237, 0.32),
-    inset 0 1px 2px rgba(255, 255, 255, 0.95);
-}
-
-/* ============================================================================
- * SEMANTIC CLINICAL VERIFICATION GLASS STATES (CRISP LIGHT & VIOLET)
- * ============================================================================ */
-
-/* Primary Brand Accent: Violet Liquid Glass */
-.glass-violet {
-  background: linear-gradient(
-    135deg,
-    rgba(245, 243, 255, 0.90) 0%,
-    rgba(237, 233, 254, 0.78) 100%
-  );
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  border: 1px solid rgba(167, 139, 250, 0.45);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.92),
-    0 18px 38px -12px rgba(124, 58, 237, 0.16);
-}
-
-/* Safe / Verified Match: Emerald Glass */
-.glass-emerald {
-  background: linear-gradient(
-    135deg,
-    rgba(236, 253, 245, 0.90) 0%,
-    rgba(209, 250, 229, 0.74) 100%
-  );
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  border: 1px solid rgba(16, 185, 129, 0.40);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.92),
-    0 18px 38px -12px rgba(16, 185, 129, 0.15);
-}
-
-/* Caution / Brand Substitution: Amber Glass */
-.glass-amber {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 251, 235, 0.92) 0%,
-    rgba(254, 243, 199, 0.76) 100%
-  );
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  border: 1px solid rgba(245, 158, 11, 0.42);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.92),
-    0 18px 38px -12px rgba(245, 158, 11, 0.15);
-}
-
-/* Danger / Dosage Mismatch or Contraindication: Rose Glass */
-.glass-rose {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 241, 242, 0.92) 0%,
-    rgba(255, 228, 230, 0.78) 100%
-  );
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  border: 1px solid rgba(244, 63, 94, 0.45);
-  box-shadow:
-    inset 0 1px 2px rgba(255, 255, 255, 0.92),
-    0 18px 38px -12px rgba(244, 63, 94, 0.18);
-}
-
-/* Tabular Numbers for Dosage Strengths, Biomarkers & BDT Prices */
-.dosage-num {
+.tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Safe-Area Mobile Padding Utilities for Capacitor Android / iOS Notches */
-.pt-safe {
-  padding-top: max(1rem, env(safe-area-inset-top));
+/* ============================================================================
+   CONTEXTUAL RESULT TOP WASHES & DEEP FOREST AMBIENT CANVAS
+   ============================================================================ */
+.wash-default-forest {
+  background-color: #F6F8F7;
+  background-image:
+    radial-gradient(520px circle at 8% 12%, rgba(19, 56, 41, 0.055) 0%, rgba(19, 56, 41, 0.015) 45%, transparent 70%),
+    radial-gradient(580px circle at 90% 20%, rgba(19, 56, 41, 0.065) 0%, rgba(19, 56, 41, 0.02) 46%, transparent 72%),
+    radial-gradient(480px circle at 76% 84%, rgba(19, 56, 41, 0.05) 0%, transparent 68%);
 }
 
-.pb-safe {
-  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+@media (max-width: 767px) {
+  .wash-default-forest {
+    background-color: #F8FAF9;
+    background-image:
+      radial-gradient(260px circle at 92% 8%, rgba(19, 56, 41, 0.045) 0%, transparent 68%),
+      radial-gradient(240px circle at 8% 52%, rgba(19, 56, 41, 0.035) 0%, transparent 65%);
+  }
 }
 
-.px-safe {
-  padding-left: max(1rem, env(safe-area-inset-left));
-  padding-right: max(1rem, env(safe-area-inset-right));
+.wash-safe-green {
+  background: linear-gradient(180deg, #DFF5E8 0%, #F6F8F7 46%);
+}
+
+.wash-caution-amber {
+  background: linear-gradient(180deg, #FBF0D1 0%, #F6F8F7 46%);
+}
+
+.wash-danger-rose {
+  background: linear-gradient(180deg, #FDE2E2 0%, #F6F8F7 46%);
+}
+
+/* ============================================================================
+   CLINICAL CARD, GLASS UPLOADER & SLICK HOVER SURFACES
+   ============================================================================ */
+.clinical-card {
+  background-color: #FFFFFF;
+  border-radius: 16px;
+  border: 1px solid #DCE6E0;
+}
+
+.clinical-input {
+  background-color: #FFFFFF;
+  border-radius: 12px;
+  border: 1px solid #DCE6E0;
+}
+
+.clinical-pill {
+  background-color: #FFFFFF;
+  border-radius: 9999px;
+  border: 1px solid #DCE6E0;
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 
+    0 8px 32px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 0 14px 7px rgba(255, 255, 255, 0.72);
+  position: relative;
+  overflow: hidden;
+}
+
+@media (max-width: 767px) {
+  .glass-card {
+    background: rgba(255, 255, 255, 0.68);
+    box-shadow:
+      0 6px 24px rgba(19, 56, 41, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.75),
+      inset 0 0 14px 7px rgba(255, 255, 255, 0.82);
+  }
+}
+
+.glass-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.8), transparent);
+  pointer-events: none;
+}
+
+.glass-card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 100%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.8), transparent, rgba(255, 255, 255, 0.3));
+  pointer-events: none;
+}
+
+.glass-card-selected {
+  border-color: #133829;
+  box-shadow: 
+    0 10px 32px rgba(19, 56, 41, 0.14),
+    0 0 0 1px #133829,
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 0 14px 7px rgba(255, 255, 255, 0.75);
+}
+
+.card-hover-slick {
+  transition-property: transform, border-color, box-shadow, background-color;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.card-hover-slick:hover {
+  transform: translateY(-2px);
+  border-color: rgba(19, 56, 41, 0.38);
+  box-shadow: 0 10px 24px -10px rgba(19, 56, 41, 0.11);
+}
+
+.glass-card.card-hover-slick:hover {
+  transform: translateY(-2px);
+  border-color: rgba(19, 56, 41, 0.38);
+  box-shadow: 
+    0 12px 36px rgba(19, 56, 41, 0.13),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 0 14px 7px rgba(255, 255, 255, 0.78);
+}
+
+.card-hover-slick:active {
+  transform: translateY(0px) scale(0.995);
+}
+
+/* ============================================================================
+   CUSTOM SLIM SCROLLBARS (BLENDED WITH #F4F6F4 ON DESKTOP, HIDDEN ON MOBILE)
+   ============================================================================ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #C5D0CA #F4F6F4;
+}
+
+*::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #F4F6F4;
+}
+
+*::-webkit-scrollbar-corner {
+  background: #F4F6F4;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #C5D0CA;
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #133829;
+}
+
+@media (max-width: 768px) {
+  html,
+  body,
+  * {
+    -ms-overflow-style: none !important;
+    scrollbar-width: none !important;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  *::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+    background: transparent !important;
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }

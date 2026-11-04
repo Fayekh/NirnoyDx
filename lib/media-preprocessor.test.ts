@@ -29,7 +29,7 @@ test('detectSlotHintFromFilename classifies prescription, strip, and lab report 
   );
   assert.equal(
     detectSlotHintFromFilename('maxpro_20mg_foil_strip.png', 0),
-    'Medicine Strip (ওষুধের পাতা)'
+    'Medicine Strip (ঔষধের পাতা)'
   );
   assert.equal(
     detectSlotHintFromFilename('serum_creatinine_lab_report.png', 0),

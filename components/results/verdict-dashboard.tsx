@@ -1,726 +1,755 @@
 'use client';
 
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
 import {
-  ArrowLeft,
-  CheckCircle2,
+  Check,
   AlertTriangle,
   ShieldAlert,
-  Sunrise,
-  Sun,
-  Moon,
-  Clock,
-  Sparkles,
-  FlaskConical,
-  HelpCircle,
-  Check,
-  Building2,
-  Pill,
-  Info,
+  ArrowLeft,
+  ChevronRight,
+  RotateCcw,
   Stethoscope,
+  Camera,
+  Info,
 } from 'lucide-react';
-import {
-  GlassCard,
-  GlassButton,
-  GlassPill,
-  GlassBadge,
-  LIQUID_SPRING,
-} from '@/components/ui/liquid-glass';
-import type {
-  VerificationResponse,
-  PatientProfile,
-  AuditedMedicineItem,
-  BinaryMicroPrompt,
-} from '@/types/kurenix';
+import { motion, AnimatePresence } from 'motion/react';
+import { ClinicalAuditResponse, DispensingAuditItem } from '@/types/medical';
+import { sanitizeClinicalText } from '@/lib/medex-normalizer';
+import { cn } from '@/lib/utils';
 
-export interface VerdictDashboardProps {
-  result: VerificationResponse;
-  profile: PatientProfile;
+interface VerdictDashboardProps {
+  result: ClinicalAuditResponse;
   language: 'bn' | 'en';
-  onStartNewCheck: () => void;
-  onUpdateProfileCondition?: (conditionTag: string) => void;
+  onReset: () => void;
 }
 
 export function VerdictDashboard({
   result,
-  profile,
   language,
-  onStartNewCheck,
-  onUpdateProfileCondition,
+  onReset,
 }: VerdictDashboardProps) {
-  const [promptAnswers, setPromptAnswers] = useState<
-    Record<string, 'yes' | 'no'>
-  >({});
+  const [binaryAnswer, setBinaryAnswer] = useState<'YES' | 'NO' | null>(null);
 
-  const handleAnswerPrompt = (
-    prompt: BinaryMicroPrompt,
-    answer: 'yes' | 'no'
-  ) => {
-    setPromptAnswers((prev) => ({ ...prev, [prompt.id]: answer }));
-    if (answer === 'yes' && prompt.conditionTag && onUpdateProfileCondition) {
-      onUpdateProfileCondition(prompt.conditionTag);
-    }
-  };
+  const isDanger =
+    result.overallSafetyVerdict === 'HIGH_RISK_ALERT' ||
+    result.overallStatus === 'DANGER_ALERT';
+  const isCaution =
+    result.overallSafetyVerdict === 'NEEDS_DOCTOR_REVIEW' ||
+    result.overallStatus === 'CAUTION_NEEDED';
 
-  // Elevate displayed banner if user answers "Yes" to any safety micro-prompt
-  const hasTriggeredMicroWarning = result.microPrompts.some(
-    (p) => promptAnswers[p.id] === 'yes'
-  );
-  const effectiveVerdict = hasTriggeredMicroWarning
-    ? 'DANGER_ROSE'
-    : result.verdictLevel;
+  const accentColor = isDanger
+    ? '#C53030'
+    : isCaution
+      ? '#B46914'
+      : '#157F4B';
 
-  const processingSeconds = (result.meta.processingTimeMs / 1000).toFixed(2);
+  const medicinesList = result.auditedMedicines || result.auditItems || [];
 
-  const getStatusBadgeProps = (
-    status: AuditedMedicineItem['status']
-  ): {
-    tone: 'emerald' | 'amber' | 'rose' | 'violet';
-    labelBn: string;
-    labelEn: string;
-  } => {
-    switch (status) {
-      case 'MATCH_EXACT':
-        return {
-          tone: 'emerald',
-          labelBn: 'হুবহু মিলেছে (Exact Match)',
-          labelEn: 'Exact Match Verified',
-        };
-      case 'SAFE_BRAND_SWAP':
-        return {
-          tone: 'emerald',
-          labelBn: 'নিরাপদ ব্র্যান্ড পরিবর্তন (Same Generic)',
-          labelEn: 'Safe Brand Swap (Same Generic)',
-        };
-      case 'DOSAGE_MISMATCH':
-        return {
-          tone: 'rose',
-          labelBn: 'মাত্রা বা পাওয়ার ভুল! (Dosage Mismatch)',
-          labelEn: 'Dosage Strength Mismatch!',
-        };
-      case 'WRONG_DRUG_LASA':
-        return {
-          tone: 'rose',
-          labelBn: 'ভুল ওষুধ! (Different Generic)',
-          labelEn: 'Wrong Medicine Dispensed!',
-        };
-      case 'CLINICAL_CONTRAINDICATION':
-        return {
-          tone: 'rose',
-          labelBn: 'শারীরিক ঝুঁকি সতর্কতা (Contraindicated)',
-          labelEn: 'Clinical Contraindication Alert',
-        };
-      case 'DUPLICATE_GENERIC':
-        return {
-          tone: 'amber',
-          labelBn: 'ডাবল ডোজ সতর্কতা (Duplicate Generic)',
-          labelEn: 'Duplicate Generic Warning',
-        };
-      case 'UNCLEAR_HANDWRITING':
-        return {
-          tone: 'amber',
-          labelBn: 'অস্পষ্ট হাতের লেখা (Verify Rx)',
-          labelEn: 'Unclear Handwriting — Verify',
-        };
-      default:
-        return {
-          tone: 'violet',
-          labelBn: 'যাচাইকৃত ওষুধ (Verified)',
-          labelEn: 'Verified Medication',
-        };
-    }
-  };
+  const heroTitle =
+    medicinesList.length === 0 &&
+    (result.overallTitleBn || result.overallTitleEn)
+      ? sanitizeClinicalText(
+          language === 'bn'
+            ? result.overallTitleBn || 'ডাক্তারের পরামর্শ নিন'
+            : result.overallTitleEn || 'Review with doctor',
+          120
+        )
+      : isDanger
+        ? language === 'bn'
+          ? 'ঔষধে গরমিল পাওয়া গেছে'
+          : 'Mismatch detected'
+        : isCaution
+          ? language === 'bn'
+            ? 'ডাক্তারের পরামর্শ নিন'
+            : 'Review with doctor'
+          : language === 'bn'
+            ? 'প্রেসক্রিপশনের সাথে মিলেছে'
+            : 'Matches prescription';
 
-  const politeQuestionsBn =
-    result.triage?.questionsForDoctorBn &&
-    result.triage.questionsForDoctorBn.length > 0
-      ? result.triage.questionsForDoctorBn
-      : [
-          'ডাক্তার সাহেব / ফার্মাসিস্ট ভাই, এই ওষুধটির জেনেরিক উপাদান ও পাওয়ার (mg) কি প্রেসক্রিপশনের সাথে পুরোপুরি মিল আছে?',
-          `${profile.name}-এর দীর্ঘমেয়াদী শারীরিক অবস্থার (${
-            profile.chronicConditions.join(', ') || 'সাধারণ স্বাস্থ্য'
-          }) সাথে এই ওষুধটি কি সম্পূর্ণ নিরাপদ?`,
-        ];
+  const rawSub =
+    language === 'bn'
+      ? result.patientSummaryBn || result.overallSummaryBn || ''
+      : result.patientSummaryEn || result.overallSummaryEn || '';
+  const heroSub = sanitizeClinicalText(rawSub, 260);
 
-  const politeQuestionsEn =
-    result.triage?.questionsForDoctorEn &&
-    result.triage.questionsForDoctorEn.length > 0
-      ? result.triage.questionsForDoctorEn
-      : [
-          'Could you please confirm if the active generic and milligram strength on this strip match the prescription?',
-          `Is this medication safe given ${profile.name}'s clinical profile (${
-            profile.chronicConditions.join(', ') || 'general health'
-          })?`,
-        ];
+  const matchCount = medicinesList.filter(
+    (m) =>
+      m.verdict === 'SAFE_MATCH' ||
+      m.verdict === 'SAFE_GENERIC_EQUIVALENT' ||
+      m.status === 'EXACT_MATCH' ||
+      m.status === 'SAFE_BRAND_SWAP' ||
+      m.status === 'PRESCRIPTION_ONLY_VERIFIED'
+  ).length;
+  const totalCount = medicinesList.length;
+  const mismatchCount = Math.max(0, totalCount - matchCount);
+
+  const summaryRightLabel =
+    totalCount > 0
+      ? isDanger || mismatchCount > 0
+        ? language === 'bn'
+          ? `${mismatchCount}টি গরমিল`
+          : `${mismatchCount} ${mismatchCount === 1 ? 'mismatch' : 'mismatches'}`
+        : isCaution
+          ? language === 'bn'
+            ? 'যাচাই প্রয়োজন'
+            : 'Review needed'
+          : language === 'bn'
+            ? 'সব মিলেছে'
+            : 'All match'
+      : '';
+
+  const doctorQuestions =
+    language === 'bn'
+      ? result.questionsForDoctorBn?.length
+        ? result.questionsForDoctorBn
+        : result.questionsForDoctor || []
+      : result.questionsForDoctorEn?.length
+        ? result.questionsForDoctorEn
+        : result.questionsForDoctor || [];
+
+  const normalizedLabs =
+    result.labAnalysis && result.labAnalysis.length > 0
+      ? result.labAnalysis
+      : (result.labSummary || []).map((l) => ({
+          testName: l.testName,
+          observedValue: l.valueText,
+          unit: '',
+          status: l.status,
+          plainMeaningBn: l.noteBn,
+          plainMeaningEn: l.noteEn,
+        }));
+
+  const triageCategories =
+    result.triage?.possibleConditionCategories ||
+    result.triage?.likelyCauses ||
+    [];
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14 }}
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -10 }}
-      transition={LIQUID_SPRING}
-      className="space-y-6"
+      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+      className="space-y-5 pb-8"
     >
-      {/* =====================================================================
-       * 1. TOP ACTION BAR (Back to Scanner + Processing Metadata)
-       * ===================================================================== */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl liquid-glass-panel px-4 sm:px-6 py-3.5">
-        <GlassButton
-          variant="secondary"
-          size="sm"
-          leftIcon={<ArrowLeft className="h-4 w-4 text-violet-700" />}
-          onClick={onStartNewCheck}
+      {/* Top Action Row */}
+      <div className="flex items-center justify-between pt-1">
+        <motion.button
+          whileHover={{ x: -3 }}
+          whileTap={{ scale: 0.96 }}
+          type="button"
+          onClick={onReset}
+          className="inline-flex items-center gap-2 text-[14px] font-medium text-[#111815] hover:opacity-80 transition-opacity cursor-pointer"
         >
-          {language === 'bn'
-            ? 'স্ক্যান পরিবর্তন করুন / Start New Check'
-            : 'Start New Check / স্ক্যান পরিবর্তন করুন'}
-        </GlassButton>
+          <ArrowLeft className="w-4 h-4" />
+          <span>{language === 'bn' ? 'ফিরে যান' : 'Back'}</span>
+        </motion.button>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dosage-num">
-          <GlassBadge tone="violet">
-            {result.auditedMedicines.length}{' '}
-            {language === 'bn' ? 'টি ওষুধ যাচাইকৃত' : 'Items Audited'}
-          </GlassBadge>
-          <span>·</span>
-          <span className="font-medium">
-            {processingSeconds}s ({result.meta.modelUsed})
-          </span>
-        </div>
+        <motion.button
+          whileHover={{ scale: 1.02 }}
+          whileTap={{ scale: 0.97 }}
+          type="button"
+          onClick={onReset}
+          className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#E4EAE6] text-[13px] font-semibold text-[#133829] hover:bg-[#EAF0EC] transition-colors cursor-pointer shadow-2xs"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>{language === 'bn' ? 'নতুন যাচাই করুন' : 'New verification'}</span>
+        </motion.button>
       </div>
 
-      {/* =====================================================================
-       * 2. CARD 1 — TRAFFIC-LIGHT VERDICT BANNER
-       * ===================================================================== */}
-      <GlassCard
-        variant={
-          effectiveVerdict === 'DANGER_ROSE'
-            ? 'rose'
-            : effectiveVerdict === 'CAUTION_AMBER'
-            ? 'amber'
-            : 'emerald'
-        }
-        className="p-6 sm:p-7 space-y-4"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div
-              className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl shadow-sm ${
-                effectiveVerdict === 'DANGER_ROSE'
-                  ? 'bg-rose-600 text-white'
-                  : effectiveVerdict === 'CAUTION_AMBER'
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'bg-emerald-600 text-white'
-              }`}
+      {/* Horizontal Tablet & Desktop Split Layout: 5 cols Summary / 7 cols Medicine or Check-Up Cards */}
+      <div className="space-y-4 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-7 md:items-start">
+        {/* Left Column: Verdict Hero, Summary Banner, Safety Question, Lab Findings, Doctor Questions */}
+        <div className="md:col-span-5 space-y-4 md:sticky md:top-6">
+          {/* Hero Verdict Card */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.35 }}
+            className="bg-white rounded-2xl p-6 border border-[#E4EAE6] shadow-2xs space-y-4"
+          >
+            <motion.div
+              initial={{ scale: 0.75, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{
+                type: 'spring',
+                stiffness: 360,
+                damping: 22,
+                delay: 0.08,
+              }}
+              className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-xs"
+              style={{ backgroundColor: accentColor }}
             >
-              {effectiveVerdict === 'DANGER_ROSE' ? (
-                <ShieldAlert className="h-7 w-7" />
-              ) : effectiveVerdict === 'CAUTION_AMBER' ? (
-                <AlertTriangle className="h-7 w-7" />
+              {isDanger ? (
+                <ShieldAlert className="w-6 h-6" strokeWidth={2.3} />
+              ) : isCaution ? (
+                <AlertTriangle className="w-6 h-6" strokeWidth={2.3} />
               ) : (
-                <CheckCircle2 className="h-7 w-7" />
+                <Check className="w-6 h-6" strokeWidth={2.6} />
               )}
-            </div>
+            </motion.div>
 
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider opacity-80">
-                  {effectiveVerdict === 'DANGER_ROSE'
-                    ? language === 'bn'
-                      ? 'জরুরি সতর্কতা · DANGER ALERT'
-                      : 'CRITICAL CLINICAL OR DISPENSING ALERT'
-                    : effectiveVerdict === 'CAUTION_AMBER'
-                    ? language === 'bn'
-                      ? 'সতর্কতা · CAUTION ADVISED'
-                      : 'CAUTION ADVISED · PLEASE REVIEW'
-                    : language === 'bn'
-                    ? 'নিরাপদ ও যাচাইকৃত · VERIFIED SAFE'
-                    : 'SAFE & VERIFIED BY KURENIX'}
-                </span>
-                <span>·</span>
-                <span className="text-xs font-semibold dosage-num">
-                  {profile.name} ({profile.age}
-                  {profile.gender[0]})
-                </span>
-              </div>
-
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug">
-                {language === 'bn'
-                  ? result.verdictTitleBn
-                  : result.verdictTitleEn}
+              <h1 className="text-[28px] leading-[1.15] font-bold tracking-tight text-[#111815]">
+                {heroTitle}
               </h1>
-
-              <p className="text-sm sm:text-base opacity-90 leading-relaxed max-w-3xl">
-                {language === 'bn'
-                  ? result.verdictSummaryBn
-                  : result.verdictSummaryEn}
+              <p className="text-[14px] text-[#5C6862] leading-relaxed">
+                {heroSub}
               </p>
             </div>
-          </div>
-        </div>
 
-        {/* High-Priority Clinical Alerts Inside Banner (if any) */}
-        {result.clinicalAlerts.length > 0 && (
-          <div className="space-y-2.5 pt-3 border-t border-current/15">
-            {result.clinicalAlerts.map((alert) => (
-              <div
-                key={alert.id}
-                className="rounded-2xl bg-white/80 p-4 border border-rose-300/80 text-rose-950 space-y-1"
-              >
-                <p className="text-xs sm:text-sm font-bold flex items-center gap-2">
-                  <ShieldAlert className="h-4 w-4 text-rose-600 shrink-0" />
-                  <span>
-                    {language === 'bn' ? alert.titleBn : alert.titleEn}
-                  </span>
+            {/* 3-Segment Horizontal Status Bar */}
+            <div className="grid grid-cols-3 gap-2 pt-1">
+              <div className="h-1.5 rounded-full bg-[#E4EAE6] overflow-hidden">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: '100%' }}
+                  transition={{ duration: 0.45, delay: 0.1 }}
+                  className="h-full rounded-full"
+                  style={{ backgroundColor: accentColor }}
+                />
+              </div>
+              <div className="h-1.5 rounded-full bg-[#E4EAE6] overflow-hidden">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: '100%' }}
+                  transition={{ duration: 0.45, delay: 0.22 }}
+                  className="h-full rounded-full"
+                  style={{ backgroundColor: accentColor }}
+                />
+              </div>
+              <div className="h-1.5 rounded-full bg-[#E4EAE6] overflow-hidden">
+                {(isDanger || (!isDanger && !isCaution)) && (
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: '100%' }}
+                    transition={{ duration: 0.45, delay: 0.34 }}
+                    className="h-full rounded-full"
+                    style={{ backgroundColor: accentColor }}
+                  />
+                )}
+              </div>
+            </div>
+          </motion.div>
+
+          {/* Dark Forest Green Dispensing Summary Card */}
+          {totalCount > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.12 }}
+              className="bg-[#133829] text-white rounded-2xl p-5 flex items-center justify-between gap-4"
+            >
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/65">
+                  {language === 'bn'
+                    ? 'প্রেসক্রিপশন বনাম স্ট্রিপ'
+                    : 'Dispensing check'}
                 </p>
-                <p className="text-xs sm:text-sm text-rose-900 leading-relaxed pl-6">
-                  {language === 'bn' ? alert.detailBn : alert.detailEn}
+                <p className="text-[18px] font-bold mt-0.5 tabular-nums">
+                  {language === 'bn'
+                    ? `${totalCount}টির মধ্যে ${matchCount}টি ঔষধ মিলেছে`
+                    : `${matchCount} of ${totalCount} medicines verified`}
                 </p>
               </div>
-            ))}
-          </div>
-        )}
-      </GlassCard>
+              <div className="inline-flex items-center gap-1 text-[13px] font-semibold text-white/90 shrink-0">
+                <span>{summaryRightLabel}</span>
+                <ChevronRight className="w-4 h-4" />
+              </div>
+            </motion.div>
+          )}
 
-      {/* =====================================================================
-       * 3. INTERACTIVE 1-TAP BINARY MICRO-PROMPTS (BinaryMicroPrompt[])
-       * ===================================================================== */}
-      {result.microPrompts.length > 0 && (
-        <GlassCard variant="violet" className="p-5 sm:p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-violet-700 shrink-0" />
-            <h2 className="text-sm sm:text-base font-bold text-violet-950">
-              {language === 'bn'
-                ? '১-ট্যাপ নিরাপত্তা নিশ্চিতকরণ · Quick Clinical Safety Check'
-                : '1-Tap Clinical Safety Confirmation'}
-            </h2>
-          </div>
-
-          <div className="space-y-3">
-            {result.microPrompts.map((prompt) => {
-              const currentAns = promptAnswers[prompt.id];
-              return (
-                <div
-                  key={prompt.id}
-                  className="rounded-2xl bg-white/85 border border-violet-200/80 p-4 space-y-3"
+          {/* Optional Binary Safety Check Question */}
+          {result.binarySafetyCheck && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.16 }}
+              className="bg-white rounded-2xl p-5 border border-[#E4EAE6] space-y-3"
+            >
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#B46914]">
+                {language === 'bn'
+                  ? 'নিরাপত্তা যাচাই প্রশ্ন'
+                  : '1-Tap Safety Check'}
+              </p>
+              <p className="text-[15px] font-semibold text-[#111815]">
+                {sanitizeClinicalText(
+                  language === 'bn'
+                    ? result.binarySafetyCheck.questionBn
+                    : result.binarySafetyCheck.questionEn,
+                  200
+                )}
+              </p>
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setBinaryAnswer('YES')}
+                  className={cn(
+                    'flex-1 py-2.5 rounded-xl text-[13px] font-semibold border transition-all cursor-pointer',
+                    binaryAnswer === 'YES'
+                      ? 'bg-[#B46914] text-white border-[#B46914]'
+                      : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6] hover:bg-[#EAF0EC]'
+                  )}
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-0.5">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-violet-700">
-                        {prompt.relatedDrugName} · {prompt.conditionTag}
-                      </span>
-                      <p className="text-sm sm:text-base font-semibold text-slate-900">
-                        {language === 'bn'
-                          ? prompt.questionBn
-                          : prompt.questionEn}
+                  {language === 'bn' ? 'হ্যাঁ' : 'Yes'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBinaryAnswer('NO')}
+                  className={cn(
+                    'flex-1 py-2.5 rounded-xl text-[13px] font-semibold border transition-all cursor-pointer',
+                    binaryAnswer === 'NO'
+                      ? 'bg-[#133829] text-white border-[#133829]'
+                      : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6] hover:bg-[#EAF0EC]'
+                  )}
+                >
+                  {language === 'bn' ? 'না' : 'No'}
+                </button>
+              </div>
+              <AnimatePresence mode="wait">
+                {binaryAnswer === 'YES' && (
+                  <motion.p
+                    key="yes-msg"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="text-[13px] text-[#B46914] bg-[#FBF0D1]/60 p-3 rounded-xl leading-relaxed"
+                  >
+                    {sanitizeClinicalText(
+                      language === 'bn'
+                        ? result.binarySafetyCheck.warningIfYesBn
+                        : result.binarySafetyCheck.warningIfYesEn,
+                      220
+                    )}
+                  </motion.p>
+                )}
+                {binaryAnswer === 'NO' && (
+                  <motion.p
+                    key="no-msg"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="text-[13px] text-[#157F4B] bg-[#DFF5E8]/60 p-3 rounded-xl leading-relaxed"
+                  >
+                    {sanitizeClinicalText(
+                      language === 'bn'
+                        ? result.binarySafetyCheck.reassuranceIfNoBn
+                        : result.binarySafetyCheck.reassuranceIfNoEn,
+                      220
+                    )}
+                  </motion.p>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+
+          {/* Lab Findings (if present) */}
+          {normalizedLabs.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2 }}
+              className="bg-white rounded-2xl p-5 border border-[#E4EAE6] space-y-3"
+            >
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                {language === 'bn' ? 'ল্যাব রিপোর্ট ফলাফল' : 'Lab report findings'}
+              </p>
+              <div className="divide-y divide-[#EFF3F0]">
+                {normalizedLabs.map((lab, idx) => {
+                  const isNormal = lab.status === 'NORMAL';
+                  const isCrit = lab.status === 'CRITICAL';
+                  return (
+                    <div
+                      key={idx}
+                      className="py-3 first:pt-1 last:pb-1 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[14px] font-bold text-[#111815]">
+                          {sanitizeClinicalText(lab.testName, 90)}
+                        </span>
+                        <span
+                          className={cn(
+                            'text-[12px] font-semibold px-2.5 py-0.5 rounded-full tabular-nums',
+                            isNormal
+                              ? 'bg-[#DFF5E8] text-[#157F4B]'
+                              : isCrit
+                                ? 'bg-[#FDE2E2] text-[#C53030]'
+                                : 'bg-[#FBF0D1] text-[#B46914]'
+                          )}
+                        >
+                          {sanitizeClinicalText(lab.observedValue, 50)}{' '}
+                          {sanitizeClinicalText(lab.unit, 25)}
+                        </span>
+                      </div>
+                      <p className="text-[13px] text-[#5C6862]">
+                        {sanitizeClinicalText(
+                          language === 'bn'
+                            ? lab.plainMeaningBn
+                            : lab.plainMeaningEn,
+                          200
+                        )}
                       </p>
                     </div>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <GlassPill
-                        tone="rose"
-                        active={currentAns === 'yes'}
-                        icon={
-                          currentAns === 'yes' ? (
-                            <Check className="h-3.5 w-3.5" />
-                          ) : undefined
-                        }
-                        onClick={() => handleAnswerPrompt(prompt, 'yes')}
-                      >
-                        হ্যাঁ / Yes
-                      </GlassPill>
-                      <GlassPill
-                        tone="emerald"
-                        active={currentAns === 'no'}
-                        icon={
-                          currentAns === 'no' ? (
-                            <Check className="h-3.5 w-3.5" />
-                          ) : undefined
-                        }
-                        onClick={() => handleAnswerPrompt(prompt, 'no')}
-                      >
-                        না / No
-                      </GlassPill>
-                    </div>
-                  </div>
-
-                  {currentAns === 'yes' && (
-                    <div className="rounded-xl bg-rose-50 border border-rose-300 p-3 text-xs sm:text-sm font-semibold text-rose-900 flex items-start gap-2">
-                      <ShieldAlert className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
-                      <span>
-                        {language === 'bn'
-                          ? prompt.warningIfYesBn
-                          : prompt.warningIfYesEn}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </GlassCard>
-      )}
-
-      {/* =====================================================================
-       * 4. CARD 2 — MEDICINE-BY-MEDICINE BREAKDOWN & VISUAL 1+0+1 SCHEDULE
-       * ===================================================================== */}
-      {result.auditedMedicines.length > 0 && (
-        <section className="space-y-4">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
-              <Pill className="h-5 w-5 text-violet-600" />
-              <span>
+          {/* Questions for Doctor */}
+          {doctorQuestions.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.24 }}
+              className="bg-white rounded-2xl p-5 border border-[#E4EAE6] space-y-3"
+            >
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
                 {language === 'bn'
-                  ? 'ওষুধ ভিত্তিক বিশ্লেষণ ও খাওয়ার নিয়ম (1+0+1 Schedule)'
-                  : 'Medicine-by-Medicine Audit & Visual Dosing Schedule'}
-              </span>
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 gap-5">
-            {result.auditedMedicines.map((item) => {
-              const badge = getStatusBadgeProps(item.status);
-              const activeDb = item.dbDispensed || item.dbPrescribed;
-
-              return (
-                <GlassCard
-                  key={item.id}
-                  variant={
-                    item.verdictLevel === 'DANGER_ROSE'
-                      ? 'rose'
-                      : item.verdictLevel === 'CAUTION_AMBER'
-                      ? 'amber'
-                      : 'default'
-                  }
-                  className="p-5 sm:p-6 space-y-5"
-                >
-                  {/* Top Row: Status Badge + Plain-Language Purpose Badge */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <GlassBadge tone={badge.tone}>
-                      {language === 'bn' ? badge.labelBn : badge.labelEn}
-                    </GlassBadge>
-
-                    <GlassBadge tone="violet">
-                      {language === 'bn'
-                        ? item.purposePlainBn
-                        : item.purposePlainEn}
-                    </GlassBadge>
-                  </div>
-
-                  {/* Headline & Explanation */}
-                  <div className="space-y-1.5">
-                    <h3 className="text-lg sm:text-xl font-bold text-slate-900 dosage-num">
-                      {language === 'bn' ? item.headlineBn : item.headlineEn}
-                    </h3>
-                    <p className="text-sm text-slate-700 leading-relaxed">
-                      {language === 'bn'
-                        ? item.explanationBn
-                        : item.explanationEn}
+                  ? 'ডাক্তারকে জিজ্ঞাসা করুন'
+                  : 'Ask your doctor'}
+              </p>
+              <div className="divide-y divide-[#EFF3F0]">
+                {doctorQuestions.map((q, idx) => (
+                  <div
+                    key={idx}
+                    className="py-3 first:pt-1 last:pb-1 flex items-start gap-3"
+                  >
+                    <span className="text-[13px] font-bold text-[#133829] tabular-nums mt-0.5">
+                      {idx + 1}.
+                    </span>
+                    <p className="text-[14px] text-[#111815] leading-snug">
+                      {sanitizeClinicalText(q, 200)}
                     </p>
                   </div>
-
-                  {/* Prescribed vs. Dispensed Comparison Grid */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-2xl bg-white/80 border border-violet-200/70 p-4 text-xs sm:text-sm dosage-num">
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                        {language === 'bn'
-                          ? 'ডাক্তারের প্রেসক্রিপশন (Prescribed Rx)'
-                          : 'Doctor Prescribed (Rx)'}
-                      </span>
-                      <p className="font-bold text-slate-900">
-                        {item.prescribed
-                          ? `${item.prescribed.brandNameRaw} ${
-                              item.prescribed.strengthRaw ||
-                              item.dbPrescribed?.strength ||
-                              ''
-                            }`
-                          : language === 'bn'
-                          ? 'শুধু ওষুধের পাতা স্ক্যান করা হয়েছে'
-                          : 'Direct Strip Scan'}
-                      </p>
-                      {item.dbPrescribed && (
-                        <p className="text-xs text-slate-600">
-                          {item.dbPrescribed.manufacturer}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="space-y-1 border-t md:border-t-0 md:border-l border-violet-200/60 pt-2.5 md:pt-0 md:pl-4">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                        {language === 'bn'
-                          ? 'ফার্মেসি থেকে দেওয়া (Dispensed Strip)'
-                          : 'Pharmacy Dispensed Strip'}
-                      </span>
-                      <p className="font-bold text-violet-950">
-                        {item.dispensed
-                          ? `${item.dispensed.brandNameOnStrip} ${
-                              item.dispensed.strengthOnStrip ||
-                              item.dbDispensed?.strength ||
-                              ''
-                            }`
-                          : language === 'bn'
-                          ? 'পাতার ছবি দেওয়া হয়নি (Rx Audit)'
-                          : 'No Strip Uploaded (Rx Only)'}
-                      </p>
-                      {item.dbDispensed && (
-                        <p className="text-xs text-slate-600">
-                          {item.dbDispensed.manufacturer}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="space-y-1 border-t md:border-t-0 md:border-l border-violet-200/60 pt-2.5 md:pt-0 md:pl-4">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                        {language === 'bn'
-                          ? 'মূল জেনেরিক ও মূল্য (Generic & MRP)'
-                          : 'Active Generic & MRP'}
-                      </span>
-                      <p className="font-bold text-violet-800">
-                        {activeDb?.genericName ||
-                          item.dispensed?.genericNamePrintedOnStrip ||
-                          item.prescribed?.genericHint ||
-                          'Verified Generic'}
-                      </p>
-                      <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                        <Building2 className="h-3.5 w-3.5 text-violet-500 shrink-0" />
-                        <span>{activeDb?.unitPrice || '৳ MRP Verified'}</span>
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* VISUAL 1+0+1 DOSING PILL BAR */}
-                  <div className="rounded-2xl bg-violet-50/75 border border-violet-200/80 p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-violet-950 flex items-center gap-1.5">
-                        <Clock className="h-4 w-4 text-violet-600" />
-                        <span>
-                          {language === 'bn'
-                            ? 'ওষুধ খাওয়ার সময়সূচি (Visual Dosing Schedule)'
-                            : 'Visual 1+0+1 Dosing Schedule'}
-                        </span>
-                      </span>
-
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-violet-900 dosage-num">
-                        <span className="rounded-full bg-white/90 border border-violet-200 px-3 py-1">
-                          {language === 'bn'
-                            ? item.schedule.mealInstructionBn
-                            : item.schedule.mealInstructionEn}
-                        </span>
-                        <span className="rounded-full bg-violet-200/60 px-3 py-1">
-                          {item.schedule.durationText}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2.5 sm:gap-4 dosage-num">
-                      {/* Morning Pill */}
-                      <div
-                        className={`rounded-2xl p-3 flex items-center gap-2.5 border ${
-                          item.schedule.morning !== '0'
-                            ? 'bg-white border-violet-300 shadow-xs text-violet-950'
-                            : 'bg-white/45 border-violet-100 text-slate-400'
-                        }`}
-                      >
-                        <span
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                            item.schedule.morning !== '0'
-                              ? 'bg-amber-100 text-amber-700'
-                              : 'bg-slate-100 text-slate-400'
-                          }`}
-                        >
-                          <Sunrise className="h-5 w-5" />
-                        </span>
-                        <div>
-                          <span className="text-[11px] font-semibold block">
-                            {language === 'bn' ? 'সকাল (Morning)' : 'Morning'}
-                          </span>
-                          <span className="text-sm sm:text-base font-extrabold">
-                            {item.schedule.morning !== '0'
-                              ? `${item.schedule.morning} টি`
-                              : '—'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Noon Pill */}
-                      <div
-                        className={`rounded-2xl p-3 flex items-center gap-2.5 border ${
-                          item.schedule.noon !== '0'
-                            ? 'bg-white border-violet-300 shadow-xs text-violet-950'
-                            : 'bg-white/45 border-violet-100 text-slate-400'
-                        }`}
-                      >
-                        <span
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                            item.schedule.noon !== '0'
-                              ? 'bg-orange-100 text-orange-700'
-                              : 'bg-slate-100 text-slate-400'
-                          }`}
-                        >
-                          <Sun className="h-5 w-5" />
-                        </span>
-                        <div>
-                          <span className="text-[11px] font-semibold block">
-                            {language === 'bn' ? 'দুপুর (Noon)' : 'Noon'}
-                          </span>
-                          <span className="text-sm sm:text-base font-extrabold">
-                            {item.schedule.noon !== '0'
-                              ? `${item.schedule.noon} টি`
-                              : '—'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Night Pill */}
-                      <div
-                        className={`rounded-2xl p-3 flex items-center gap-2.5 border ${
-                          item.schedule.night !== '0'
-                            ? 'bg-white border-violet-300 shadow-xs text-violet-950'
-                            : 'bg-white/45 border-violet-100 text-slate-400'
-                        }`}
-                      >
-                        <span
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                            item.schedule.night !== '0'
-                              ? 'bg-indigo-100 text-indigo-700'
-                              : 'bg-slate-100 text-slate-400'
-                          }`}
-                        >
-                          <Moon className="h-5 w-5" />
-                        </span>
-                        <div>
-                          <span className="text-[11px] font-semibold block">
-                            {language === 'bn' ? 'রাত (Night)' : 'Night'}
-                          </span>
-                          <span className="text-sm sm:text-base font-extrabold">
-                            {item.schedule.night !== '0'
-                              ? `${item.schedule.night} টি`
-                              : '—'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Calming Off-Label Reassurance Box */}
-                  {(item.offLabelNoteBn || item.offLabelNoteEn) && (
-                    <div className="rounded-2xl bg-violet-100/75 border border-violet-300/80 p-4 flex items-start gap-3 text-violet-950">
-                      <Info className="h-5 w-5 text-violet-700 shrink-0 mt-0.5" />
-                      <div className="text-xs sm:text-sm leading-relaxed">
-                        <p className="font-semibold">
-                          {language === 'bn'
-                            ? item.offLabelNoteBn
-                            : item.offLabelNoteEn}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </GlassCard>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* =====================================================================
-       * 5. CARD 3 — LAB FINDINGS & POLITE DOCTOR / PHARMACIST QUESTIONS
-       * ===================================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Extracted Lab Biomarkers */}
-        <GlassCard className="lg:col-span-6 p-5 sm:p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <FlaskConical className="h-5 w-5 text-violet-600" />
-            <h3 className="text-base sm:text-lg font-bold text-slate-900">
-              {language === 'bn'
-                ? 'ল্যাব টেস্ট ও বায়োমার্কার নোট (Lab Findings)'
-                : 'Extracted Lab Biomarkers & Clinical Notes'}
-            </h3>
-          </div>
-
-          {result.labFindings.length === 0 ? (
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              {language === 'bn'
-                ? 'এই স্ক্যানে কোনো আলাদা ল্যাব রিপোর্টের মান পাওয়া যায়নি। ভবিষ্যতে ক্রিয়েটিনিন, SGPT বা HbA1c রিপোর্ট যুক্ত করলে স্বয়ংক্রিয়ভাবে ডোজ চেক হবে।'
-                : 'No abnormal lab biomarkers were detected in this scan. Upload a lab report anytime to cross-check renal (Creatinine) or hepatic (SGPT) dosing.'}
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {result.labFindings.map((lab, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-2xl bg-white/85 border border-violet-200/80 p-3.5 space-y-1.5 dosage-num"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-slate-900">
-                      {lab.testName}: {lab.value} {lab.unit}
-                    </span>
-                    <GlassBadge
-                      tone={
-                        lab.flag === 'HIGH' || lab.flag === 'CRITICAL'
-                          ? 'rose'
-                          : lab.flag === 'LOW'
-                          ? 'amber'
-                          : 'emerald'
-                      }
-                    >
-                      {lab.flag}
-                    </GlassBadge>
-                  </div>
-                  <p className="text-xs text-slate-700 leading-relaxed">
-                    {language === 'bn' ? lab.clinicalNoteBn : lab.clinicalNoteEn}
-                  </p>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            </motion.div>
           )}
-        </GlassCard>
+        </div>
 
-        {/* Polite Doctor / Pharmacist Verification Prompts */}
-        <GlassCard className="lg:col-span-6 p-5 sm:p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <HelpCircle className="h-5 w-5 text-violet-600" />
-            <h3 className="text-base sm:text-lg font-bold text-slate-900">
-              {language === 'bn'
-                ? 'ডাক্তার বা ফার্মাসিস্টকে জিজ্ঞেস করার প্রশ্ন'
-                : 'Polite Questions for Your Doctor or Pharmacist'}
-            </h3>
-          </div>
+        {/* Right Column: Audited Medicine Comparison Cards OR Symptom Check-Up / Photo Guidance */}
+        <div className="md:col-span-7 space-y-3.5">
+          {medicinesList.length > 0 ? (
+            medicinesList.map((item, idx) => (
+              <motion.div
+                key={item.id || idx}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.32,
+                  delay: Math.min(idx * 0.06, 0.36),
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+              >
+                <AuditedMedicineCard item={item} language={language} />
+              </motion.div>
+            ))
+          ) : triageCategories.length > 0 ? (
+            <div className="space-y-4">
+              {(result.triage?.recommendedSpecialistBn ||
+                result.triage?.recommendedSpecialistEn) && (
+                <div className="bg-[#133829] text-white rounded-2xl p-5 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-white/65">
+                      {language === 'bn'
+                        ? 'পরামর্শকৃত বিশেষজ্ঞ'
+                        : 'Recommended specialist'}
+                    </p>
+                    <p className="text-[18px] font-bold mt-0.5">
+                      {sanitizeClinicalText(
+                        language === 'bn'
+                          ? result.triage?.recommendedSpecialistBn
+                          : result.triage?.recommendedSpecialistEn,
+                        90
+                      )}
+                    </p>
+                  </div>
+                  <Stethoscope className="w-5 h-5 text-white/80 shrink-0" />
+                </div>
+              )}
 
-          {result.triage && (
-            <div className="rounded-2xl bg-violet-50/90 border border-violet-200 p-3.5 flex items-center gap-3">
-              <Stethoscope className="h-5 w-5 text-violet-700 shrink-0" />
-              <div className="text-xs sm:text-sm">
-                <span className="text-slate-600 block">
+              <div className="bg-white rounded-2xl p-5 border border-[#E4EAE6] space-y-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
                   {language === 'bn'
-                    ? 'প্রস্তাবিত বিশেষজ্ঞ ডাক্তার:'
-                    : 'Recommended Specialist:'}
-                </span>
-                <strong className="text-violet-950">
-                  {language === 'bn'
-                    ? result.triage.recommendedSpecialistBn
-                    : result.triage.recommendedSpecialistEn}
-                </strong>
+                    ? 'সম্ভাব্য কারণ ও বিশ্লেষণ'
+                    : 'Clinical assessment'}
+                </p>
+                <div className="divide-y divide-[#EFF3F0]">
+                  {triageCategories.map((cat: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className="py-3.5 first:pt-1 last:pb-1 space-y-1"
+                    >
+                      <h3 className="text-[15px] font-bold text-[#111815]">
+                        {sanitizeClinicalText(
+                          language === 'bn'
+                            ? cat.nameBn || cat.conditionBn
+                            : cat.nameEn || cat.conditionEn,
+                          110
+                        )}
+                      </h3>
+                      <p className="text-[13px] text-[#5C6862] leading-relaxed">
+                        {sanitizeClinicalText(
+                          language === 'bn'
+                            ? cat.probabilityNoteBn || cat.explanationBn
+                            : cat.probabilityNoteEn || cat.explanationEn,
+                          240
+                        )}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
+          ) : (
+            <div className="bg-white rounded-2xl p-6 border border-[#E4EAE6] space-y-4">
+              <div className="w-10 h-10 rounded-full bg-[#EAF0EC] text-[#133829] flex items-center justify-center">
+                <Camera className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-[17px] font-bold text-[#111815]">
+                  {language === 'bn'
+                    ? 'পরিষ্কার ছবি তোলার নির্দেশনা'
+                    : 'Tips for a clear verification'}
+                </h3>
+                <p className="text-[13px] text-[#5C6862] leading-relaxed">
+                  {language === 'bn'
+                    ? 'প্রেসক্রিপশনের Rx অংশ বা ঔষধের পাতার পেছনের লেখা পর্যাপ্ত আলোতে ফোকাস করে ছবি তুলুন, অথবা ঔষধের ব্র্যান্ড নাম সরাসরি লিখে যাচাই করুন।'
+                    : 'Capture the Rx section of the prescription or the printed back of the medicine strip in good lighting, or type the brand name directly.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onReset}
+                className="px-4 py-2.5 rounded-xl bg-[#133829] text-white text-[13px] font-semibold cursor-pointer"
+              >
+                {language === 'bn' ? 'আবার চেষ্টা করুন' : 'Try again'}
+              </button>
+            </div>
           )}
-
-          <ul className="space-y-2.5 text-xs sm:text-sm text-slate-700">
-            {(language === 'bn' ? politeQuestionsBn : politeQuestionsEn).map(
-              (q, idx) => (
-                <li
-                  key={idx}
-                  className="rounded-2xl bg-white/85 border border-violet-200/70 p-3.5 leading-relaxed flex items-start gap-2.5"
-                >
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white text-[11px] font-bold dosage-num">
-                    {idx + 1}
-                  </span>
-                  <span>{q}</span>
-                </li>
-              )
-            )}
-          </ul>
-        </GlassCard>
+        </div>
       </div>
+
+      {/* Bottom Action CTA (Mobile & Full-width reset) */}
+      <motion.button
+        whileHover={{ scale: 1.005 }}
+        whileTap={{ scale: 0.99 }}
+        type="button"
+        onClick={onReset}
+        className="w-full py-4 rounded-xl bg-[#133829] text-white text-[15px] font-semibold hover:bg-[#0e2a1f] transition-colors cursor-pointer md:hidden"
+      >
+        {language === 'bn' ? 'নতুন যাচাই করুন' : 'Check another prescription'}
+      </motion.button>
     </motion.div>
+  );
+}
+
+function AuditedMedicineCard({
+  item,
+  language,
+}: {
+  item: DispensingAuditItem;
+  language: 'bn' | 'en';
+}) {
+  const isDanger =
+    item.verdict === 'WRONG_GENERIC_DANGER' ||
+    item.verdict === 'PATIENT_CONTRAINDICATION' ||
+    item.status === 'WRONG_GENERIC' ||
+    item.status === 'PATIENT_CONTRAINDICATION';
+  const isWarn =
+    item.verdict === 'STRENGTH_MISMATCH' ||
+    item.verdict === 'UNVERIFIED_STRIP' ||
+    item.status === 'DOSAGE_MISMATCH' ||
+    item.status === 'UNVERIFIED_DB_MISS';
+
+  const isBrandSwap =
+    item.verdict === 'SAFE_GENERIC_EQUIVALENT' ||
+    item.status === 'SAFE_BRAND_SWAP';
+
+  const badgeLabel = isDanger
+    ? language === 'bn'
+      ? 'ভুল ঔষধ'
+      : 'Mismatch'
+    : isWarn
+      ? language === 'bn'
+        ? 'ডোজ ভিন্ন'
+        : 'Dose check'
+      : isBrandSwap
+        ? language === 'bn'
+          ? 'একই জেনেরিক'
+          : 'Same generic'
+        : language === 'bn'
+          ? 'সঠিক'
+          : 'Matches';
+
+  const rxTitle = sanitizeClinicalText(
+    [item.prescribed?.brandName, item.prescribed?.strength]
+      .filter(Boolean)
+      .join(' ') ||
+      item.prescribed?.genericName ||
+      '—',
+    90
+  );
+
+  const stripTitle = sanitizeClinicalText(
+    [item.dispensed?.brandName, item.dispensed?.strength]
+      .filter(Boolean)
+      .join(' ') ||
+      item.dispensed?.genericName ||
+      rxTitle,
+    90
+  );
+
+  const genericLabel = sanitizeClinicalText(
+    item.resolvedGeneric?.genericName ||
+      item.canonicalGenericName ||
+      item.dispensed?.genericName ||
+      item.prescribed?.genericName ||
+      (language === 'bn' ? 'জেনেরিক যাচাইকৃত' : 'Verified generic'),
+    100
+  );
+
+  const scheduleCode = sanitizeClinicalText(
+    item.prescribed?.dosageSchedule || item.schedule?.rawNotation || '1+0+1',
+    30
+  );
+  const mealTiming = item.prescribed?.mealInstruction
+    ? sanitizeClinicalText(item.prescribed.mealInstruction, 50)
+    : item.schedule?.instructionsBn && language === 'bn'
+      ? sanitizeClinicalText(item.schedule.instructionsBn, 50)
+      : item.schedule?.mealTiming === 'BEFORE_MEAL'
+        ? language === 'bn'
+          ? 'খাবারের আগে'
+          : 'Before meals'
+        : language === 'bn'
+          ? 'খাবারের পর'
+          : 'After meals';
+
+  const explanationText = sanitizeClinicalText(
+    language === 'bn' ? item.explanationBn : item.explanationEn,
+    260
+  );
+
+  const offLabelNote = sanitizeClinicalText(
+    language === 'bn' ? item.offLabelNoteBn : item.offLabelNoteEn,
+    240
+  );
+
+  const contraindicationAlerts =
+    language === 'bn'
+      ? item.contraindicationAlertsBn?.length
+        ? item.contraindicationAlertsBn
+        : item.contraindicationAlerts || []
+      : item.contraindicationAlertsEn?.length
+        ? item.contraindicationAlertsEn
+        : item.contraindicationAlerts || [];
+
+  const unitPrice =
+    item.resolvedGeneric?.unitPriceBdt ?? item.estimatedUnitPriceBdt;
+
+  return (
+    <div
+      className={cn(
+        'card-hover-slick bg-white rounded-2xl p-5 border space-y-3.5',
+        isDanger
+          ? 'border-[#F2B8B8]'
+          : isWarn
+            ? 'border-[#EDD096]'
+            : 'border-[#E4EAE6]'
+      )}
+    >
+      {/* Top Row: Brand/Generic + Verdict Pill */}
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-[17px] font-bold text-[#111815] leading-snug">
+            {stripTitle}
+          </h3>
+          <p className="text-[13px] text-[#64706A] mt-0.5">{genericLabel}</p>
+        </div>
+
+        <span
+          className={cn(
+            'px-3 py-1 rounded-full text-[12px] font-semibold shrink-0',
+            isDanger
+              ? 'bg-[#FDE2E2] text-[#C53030]'
+              : isWarn
+                ? 'bg-[#FBF0D1] text-[#B46914]'
+                : 'bg-[#DFF5E8] text-[#157F4B]'
+          )}
+        >
+          {badgeLabel}
+        </span>
+      </div>
+
+      {/* Rx vs Strip Comparison Box */}
+      {item.prescribed && item.dispensed && (
+        <div className="grid grid-cols-2 gap-2.5 bg-[#F4F6F4] rounded-xl p-3 border border-[#E6ECE8]">
+          <div>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64706A] block">
+              {language === 'bn' ? 'প্রেসক্রিপশন (Rx)' : 'Prescribed (Rx)'}
+            </span>
+            <span className="text-[13px] font-semibold text-[#111815] mt-0.5 block truncate">
+              {rxTitle}
+            </span>
+          </div>
+          <div className="border-l border-[#DCE4DF] pl-2.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64706A] block">
+              {language === 'bn' ? 'হাতের পাতা (Strip)' : 'Dispensed (Strip)'}
+            </span>
+            <span
+              className={cn(
+                'text-[13px] font-semibold mt-0.5 block truncate',
+                isDanger ? 'text-[#C53030]' : 'text-[#111815]'
+              )}
+            >
+              {stripTitle}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Short Plain Explanation */}
+      <p className="text-[13px] text-[#4E5A54] leading-relaxed">
+        {explanationText}
+      </p>
+
+      {/* Off-Label Clinical Reassurance Note (e.g. Low-dose Amitriptyline for migraine/nerve pain) */}
+      {offLabelNote && (
+        <div className="bg-[#EAF0EC]/80 rounded-xl p-3 flex items-start gap-2 text-[12px] text-[#133829] leading-relaxed">
+          <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{offLabelNote}</span>
+        </div>
+      )}
+
+      {/* Contraindication Warnings */}
+      {contraindicationAlerts.length > 0 && (
+        <div className="bg-[#FDE2E2]/70 rounded-xl p-3 space-y-1">
+          {contraindicationAlerts.map((alert, i) => (
+            <p
+              key={i}
+              className="text-[12px] font-medium text-[#C53030] leading-snug"
+            >
+              • {sanitizeClinicalText(alert, 190)}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {/* Bottom Row: Dosage Schedule & Price */}
+      <div className="flex items-center justify-between pt-2 border-t border-[#EFF3F0] text-[12px]">
+        <div className="flex items-center gap-2">
+          <span className="px-2.5 py-1 rounded-full bg-[#EAF0EC] text-[#133829] font-semibold tabular-nums">
+            {scheduleCode}
+          </span>
+          <span className="text-[#64706A]">{mealTiming}</span>
+        </div>
+
+        {typeof unitPrice === 'number' && unitPrice > 0 ? (
+          <span className="font-semibold text-[#133829] tabular-nums">
+            ৳{unitPrice.toFixed(2)} / {language === 'bn' ? 'ইউনিট' : 'unit'}
+          </span>
+        ) : null}
+      </div>
+    </div>
   );
 }

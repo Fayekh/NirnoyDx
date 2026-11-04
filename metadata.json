@@ -1,6 +1,6 @@
 {
   "name": "KureNix — AI Medical & Prescription Verifier",
   "description": "Zero-cost AI medical prescription and pharmacy dispensing verification platform for patients in Bangladesh.",
-  "requestFramePermissions": ["camera"],
+  "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

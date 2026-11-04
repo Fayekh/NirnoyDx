@@ -253,7 +253,7 @@ export function FamilyProfileBar({
           <div className="flex items-center gap-2">
             <UserCheck className="h-4 w-4 text-violet-700 shrink-0" />
             <span className="text-xs sm:text-sm font-semibold text-slate-900">
-              Family Patient Vault · কার জন্য ওষুধ যাচাই করছেন?
+              Family Patient Vault · কার জন্য ঔষধ যাচাই করছেন?
             </span>
           </div>
 
@@ -561,7 +561,7 @@ export function FamilyProfileBar({
                     {/* 1-Tap Drug Allergies */}
                     <div className="space-y-2">
                       <span className="block text-xs sm:text-sm font-semibold text-slate-800">
-                        Known Drug Allergies · ওষুধের অ্যালার্জি (যদি থাকে)
+                        Known Drug Allergies · ঔষধের অ্যালার্জি (যদি থাকে)
                       </span>
                       <div className="flex flex-wrap gap-2">
                         {COMMON_DRUG_ALLERGIES.map((allergy) => {

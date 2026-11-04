@@ -2,6 +2,10 @@ import {
   resolveBangladeshiMedicine,
   normalizeStrength,
 } from './supabase-medicine-resolver.ts';
+import {
+  sanitizeClinicalText,
+  formatBanglaClinicalText,
+} from './medex-normalizer.ts';
 import type {
   PatientProfile,
   MultimodalExtractionResult,
@@ -83,20 +87,24 @@ function getPlainPurpose(dbMed: MatchedDatabaseMedicine | null): {
 } {
   if (!dbMed) {
     return {
-      bn: 'ডাক্তারের প্রেসক্রিপশন অনুযায়ী নির্ধারিত ওষুধ',
+      bn: 'ডাক্তারের প্রেসক্রিপশন অনুযায়ী নির্ধারিত ঔষধ',
       en: 'Prescribed clinical medication',
     };
   }
   const rules = dbMed.safetyRules || {};
   if (rules.plainPurposeBn && rules.plainPurposeEn) {
     return {
-      bn: String(rules.plainPurposeBn),
-      en: String(rules.plainPurposeEn),
+      bn: sanitizeClinicalText(rules.plainPurposeBn, 180),
+      en: sanitizeClinicalText(rules.plainPurposeEn, 180),
     };
   }
   return {
-    bn: dbMed.indicationDescription || dbMed.indication || 'চিকিৎসকের পরামর্শ অনুযায়ী ওষুধ',
-    en: dbMed.indication || 'Clinical therapy',
+    bn: formatBanglaClinicalText(
+      dbMed.indicationDescription || dbMed.indication,
+      'চিকিৎসকের পরামর্শ অনুযায়ী ঔষধ',
+      'নির্দেশিত ব্যবহার'
+    ),
+    en: sanitizeClinicalText(dbMed.indication || dbMed.indicationDescription, 180) || 'Clinical therapy',
   };
 }
 
@@ -158,18 +166,26 @@ export async function runDeterministicClinicalAudit(
   const seenMicroPromptKeys = new Set<string>();
   let overallVerdict: VerdictLevel = 'SAFE_GREEN';
 
-  // Detect high creatinine / renal risk from lab findings or patient profile
+  // Detect high creatinine / renal risk from lab findings, chronicConditions, or healthNotes
+  const notesText = (profile.healthNotes || '').toLowerCase();
   const hasHighCreatinineLab = labFindings.some(
     (lab) =>
       /creatinine/i.test(lab.testName) &&
       (lab.flag === 'HIGH' || lab.flag === 'CRITICAL' || Number.parseFloat(lab.value) >= 1.4)
   );
   const patientHasKidneyIssue =
-    profile.chronicConditions.some((c) => /kidney|renal|creatinine/i.test(c)) ||
+    profile.chronicConditions.some((c) => /kidney|renal|creatinine|ckd/i.test(c)) ||
+    /kidney|renal|creatinine|ckd|ক্রিয়েটিনিন|কিডনি/i.test(notesText) ||
     hasHighCreatinineLab;
-  const patientHasAsthma = profile.chronicConditions.some((c) => /asthma/i.test(c));
-  const patientHasLiverIssue = profile.chronicConditions.some((c) => /liver|hepatic/i.test(c));
-  const patientIsPregnant = Boolean(profile.isPregnantOrLactating);
+  const patientHasAsthma =
+    profile.chronicConditions.some((c) => /asthma/i.test(c)) ||
+    /asthma|copd|wheez|অ্যাজমা|শ্বাসকষ্ট/i.test(notesText);
+  const patientHasLiverIssue =
+    profile.chronicConditions.some((c) => /liver|hepatic/i.test(c)) ||
+    /liver|hepatic|sgpt|fatty liver|jaundice|লিভার|জন্ডিস/i.test(notesText);
+  const patientIsPregnant =
+    Boolean(profile.isPregnantOrLactating || profile.pregnancyOrLactation) ||
+    /pregnan|lactat|breastfeed|trimester|গর্ভবতী|প্রসূতি/i.test(notesText);
 
   // Track generic IDs across prescribed drugs to flag accidental duplicate generics
   const prescribedGenericCounts = new Map<number, string[]>();
@@ -224,7 +240,7 @@ export async function runDeterministicClinicalAudit(
           severity: 'DANGER_ROSE',
           titleBn: `কিডনি ও ক্রিয়েটিনিন সতর্কতা: ${displayDrugName} (${dbMed.genericName})`,
           titleEn: `Renal & Creatinine Safety Alert: ${displayDrugName} (${dbMed.genericName})`,
-          detailBn: `রোগীর কিডনির সমস্যা বা ক্রিয়েটিনিন বেশি থাকায় ${displayDrugName} (${dbMed.genericName}) কিডনির ওপর বাড়তি চাপ ফেলতে পারে। ওষুধটি সেবনের আগে অবশ্যই ডাক্তারের সাথে পরামর্শ করুন।`,
+          detailBn: `রোগীর কিডনির সমস্যা বা ক্রিয়েটিনিন বেশি থাকায় ${displayDrugName} (${dbMed.genericName}) কিডনির ওপর বাড়তি চাপ ফেলতে পারে। ঔষধটি সেবনের আগে অবশ্যই ডাক্তারের সাথে পরামর্শ করুন।`,
           detailEn: `${displayDrugName} (${dbMed.genericName}) carries renal caution and may worsen kidney function in patients with elevated Serum Creatinine or kidney disease. Consult your physician before taking.`,
         });
       } else if (!seenMicroPromptKeys.has('Kidney Issue')) {
@@ -251,7 +267,7 @@ export async function runDeterministicClinicalAudit(
           severity: 'DANGER_ROSE',
           titleBn: `হাঁপানি (Asthma) সতর্কতা: ${displayDrugName}`,
           titleEn: `Bronchial Asthma Alert: ${displayDrugName}`,
-          detailBn: `হাঁপানি বা শ্বাসকষ্টের রোগীদের ক্ষেত্রে ${displayDrugName} (${dbMed.genericName}) শ্বাসকষ্ট বাড়িয়ে দিতে পারে। বিকল্প নিরাপদ ওষুধের জন্য ডাক্তারের পরামর্শ নিন।`,
+          detailBn: `হাঁপানি বা শ্বাসকষ্টের রোগীদের ক্ষেত্রে ${displayDrugName} (${dbMed.genericName}) শ্বাসকষ্ট বাড়িয়ে দিতে পারে। বিকল্প নিরাপদ ঔষধের জন্য ডাক্তারের পরামর্শ নিন।`,
           detailEn: `${displayDrugName} (${dbMed.genericName}) can trigger bronchospasm in patients with asthma.`,
         });
       } else if (!seenMicroPromptKeys.has('Asthma')) {
@@ -310,7 +326,7 @@ export async function runDeterministicClinicalAudit(
       clinicalAlerts.push({
         id: `alert_allergy_${dbMed.brandId}_${clinicalAlerts.length}`,
         severity: 'DANGER_ROSE',
-        titleBn: `ওষুধের অ্যালার্জি সতর্কতা: ${displayDrugName}`,
+        titleBn: `ঔষধের অ্যালার্জি সতর্কতা: ${displayDrugName}`,
         titleEn: `Drug Allergy Conflict: ${displayDrugName}`,
         detailBn: `${profile.name}-এর প্রোফাইলে "${matchedAllergy}" অ্যালার্জি উল্লেখ আছে, যা ${displayDrugName} (${dbMed.genericName})-এর সাথে সাংঘর্ষিক।`,
         detailEn: `${profile.name}'s profile lists an allergy to "${matchedAllergy}", which conflicts with ${displayDrugName} (${dbMed.genericName}).`,
@@ -339,7 +355,7 @@ export async function runDeterministicClinicalAudit(
     ) {
       if (/amitriptyline/i.test(dbMed.genericName)) {
         offLabelNoteBn =
-          'আশ্বস্তকরণ নোট: গুগলে এটি "ডিপ্রেশনের ওষুধ" হিসেবে দেখালেও বাংলাদেশে ডাক্তাররা খুব কম মাত্রায় (১০-২৫ মি.গ্রা.) এটি মাইগ্রেন, দীর্ঘমেয়াদী মাথাব্যথা ও স্নায়ুর ব্যথা কমাতে নিরাপদে প্রেসক্রাইব করেন। ভয়ের কিছু নেই।';
+          'আশ্বস্তকরণ নোট: গুগলে এটি "ডিপ্রেশনের ঔষধ" হিসেবে দেখালেও বাংলাদেশে ডাক্তাররা খুব কম মাত্রায় (১০-২৫ মি.গ্রা.) এটি মাইগ্রেন, দীর্ঘমেয়াদী মাথাব্যথা ও স্নায়ুর ব্যথা কমাতে নিরাপদে প্রেসক্রাইব করেন। ভয়ের কিছু নেই।';
         offLabelNoteEn =
           'Reassurance Note: Although classified online as an antidepressant, low-dose Amitriptyline (10–25 mg) is standard, evidence-based clinical therapy for migraine prophylaxis and nerve pain.';
       } else {
@@ -382,7 +398,7 @@ export async function runDeterministicClinicalAudit(
           headlineBn: `অস্পষ্ট হাতের লেখা: "${rx.brandNameRaw}" — ফার্মাসিস্ট বা ডাক্তারের সাথে নিশ্চিত করুন`,
           headlineEn: `Unclear Handwriting: "${rx.brandNameRaw}" — Verify with Doctor or Pharmacist`,
           explanationBn:
-            'প্রেসক্রিপশনের এই ওষুধটির হাতের লেখা শতভাগ স্পষ্ট নয়। অনুমানের ওপর নির্ভর না করে ওষুধ খাওয়ার আগে ডাক্তার বা রেজিস্টার্ড ফার্মাসিস্টকে দেখিয়ে নিশ্চিত হয়ে নিন।',
+            'প্রেসক্রিপশনের এই ঔষধটির হাতের লেখা শতভাগ স্পষ্ট নয়। অনুমানের ওপর নির্ভর না করে ঔষধ খাওয়ার আগে ডাক্তার বা রেজিস্টার্ড ফার্মাসিস্টকে দেখিয়ে নিশ্চিত হয়ে নিন।',
           explanationEn:
             'Handwriting confidence on this line is below our safety threshold (<82%). KureNix never guesses on ambiguous handwriting—please verify directly with your physician or pharmacist.',
           purposePlainBn: purpose.bn,
@@ -458,9 +474,9 @@ export async function runDeterministicClinicalAudit(
               ? 'CLINICAL_CONTRAINDICATION'
               : 'MATCH_EXACT',
             verdictLevel: itemVerdict,
-            headlineBn: `সঠিক ওষুধ ও মাত্রা: ${dbStrip?.brandName || strip.brandNameOnStrip} ${dbStrip?.strength || strip.strengthOnStrip || ''}`,
+            headlineBn: `সঠিক ঔষধ ও মাত্রা: ${dbStrip?.brandName || strip.brandNameOnStrip} ${dbStrip?.strength || strip.strengthOnStrip || ''}`,
             headlineEn: `Exact Match Verified: ${dbStrip?.brandName || strip.brandNameOnStrip} ${dbStrip?.strength || strip.strengthOnStrip || ''}`,
-            explanationBn: `ডাক্তার প্রেসক্রিপশনে ${rx.brandNameRaw} (${dbRx?.genericName}) লিখেছেন এবং ফার্মেসি হুবহু একই ব্র্যান্ড ও শক্তির (${dbStrip?.strength || rx.strengthRaw}) ওষুধ দিয়েছে।`,
+            explanationBn: `ডাক্তার প্রেসক্রিপশনে ${rx.brandNameRaw} (${dbRx?.genericName}) লিখেছেন এবং ফার্মেসি হুবহু একই ব্র্যান্ড ও শক্তির (${dbStrip?.strength || rx.strengthRaw}) ঔষধ দিয়েছে।`,
             explanationEn: `Prescribed ${rx.brandNameRaw} (${dbRx?.genericName}) matches the dispensed strip brand and strength (${dbStrip?.strength || rx.strengthRaw}) 100%.`,
             purposePlainBn: purpose.bn,
             purposePlainEn: purpose.en,
@@ -508,7 +524,7 @@ export async function runDeterministicClinicalAudit(
             verdictLevel: 'DANGER_ROSE',
             headlineBn: `মাত্রা বা পাওয়ার ভুল! ডাক্তার লিখেছেন ${rx.strengthRaw || dbRx?.strength}, কিন্তু দেওয়া হয়েছে ${strip.strengthOnStrip || dbStrip?.strength}`,
             headlineEn: `Dosage Strength Mismatch! Prescribed ${rx.strengthRaw || dbRx?.strength}, Dispensed ${strip.strengthOnStrip || dbStrip?.strength}`,
-            explanationBn: `সতর্কতা: ওষুধের জেনেরিক উপাদান (${dbRx?.genericName}) এক হলেও প্রেসক্রিপশনে লেখা পাওয়ার (${rx.strengthRaw || dbRx?.strength}) এবং ফার্মেসি থেকে দেওয়া পাতার পাওয়ার (${strip.strengthOnStrip || dbStrip?.strength}) আলাদা! ভুল মাত্রার ওষুধ খেলে ওভারডোজ বা পার্শ্বপ্রতিক্রিয়া হতে পারে—ফার্মেসি থেকে পরিবর্তন করে নিন।`,
+            explanationBn: `সতর্কতা: ঔষধের জেনেরিক উপাদান (${dbRx?.genericName}) এক হলেও প্রেসক্রিপশনে লেখা পাওয়ার (${rx.strengthRaw || dbRx?.strength}) এবং ফার্মেসি থেকে দেওয়া পাতার পাওয়ার (${strip.strengthOnStrip || dbStrip?.strength}) আলাদা! ভুল মাত্রার ঔষধ খেলে ওভারডোজ বা পার্শ্বপ্রতিক্রিয়া হতে পারে—ফার্মেসি থেকে পরিবর্তন করে নিন।`,
             explanationEn: `Danger: Although both contain ${dbRx?.genericName}, the prescribed strength (${rx.strengthRaw || dbRx?.strength}) does not match the dispensed strip (${strip.strengthOnStrip || dbStrip?.strength}). Return to the pharmacy to exchange for the correct strength.`,
             purposePlainBn: purpose.bn,
             purposePlainEn: purpose.en,
@@ -525,9 +541,9 @@ export async function runDeterministicClinicalAudit(
             dbDispensed: dbStrip,
             status: 'WRONG_DRUG_LASA',
             verdictLevel: 'DANGER_ROSE',
-            headlineBn: `ভুল ওষুধ! ডাক্তার লিখেছেন ${rx.brandNameRaw} (${dbRx?.genericName || 'Unknown'}), কিন্তু দেওয়া হয়েছে ${strip.brandNameOnStrip} (${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'Different Drug'})`,
+            headlineBn: `ভুল ঔষধ! ডাক্তার লিখেছেন ${rx.brandNameRaw} (${dbRx?.genericName || 'Unknown'}), কিন্তু দেওয়া হয়েছে ${strip.brandNameOnStrip} (${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'Different Drug'})`,
             headlineEn: `Wrong Medicine Dispensed! Prescribed ${rx.brandNameRaw} (${dbRx?.genericName || 'Unknown'}), Dispensed ${strip.brandNameOnStrip} (${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'Different Drug'})`,
-            explanationBn: `মারাত্মক সতর্কতা: প্রেসক্রিপশনে লেখা ওষুধের জেনেরিক (${dbRx?.genericName || rx.brandNameRaw}) এবং ফার্মেসি থেকে দেওয়া পাতার জেনেরিক (${dbStrip?.genericName || strip.genericNamePrintedOnStrip || strip.brandNameOnStrip}) সম্পূর্ণ ভিন্ন! নামের মিলের কারণে (Look-Alike Sound-Alike) ফার্মেসিতে ভুল হতে পারে। এই ওষুধটি খাবেন না।`,
+            explanationBn: `মারাত্মক সতর্কতা: প্রেসক্রিপশনে লেখা ঔষধের জেনেরিক (${dbRx?.genericName || rx.brandNameRaw}) এবং ফার্মেসি থেকে দেওয়া পাতার জেনেরিক (${dbStrip?.genericName || strip.genericNamePrintedOnStrip || strip.brandNameOnStrip}) সম্পূর্ণ ভিন্ন! নামের মিলের কারণে (Look-Alike Sound-Alike) ফার্মেসিতে ভুল হতে পারে। এই ঔষধটি খাবেন না।`,
             explanationEn: `Critical Alert: The dispensed strip ${strip.brandNameOnStrip} (${dbStrip?.genericName || strip.genericNamePrintedOnStrip}) is a completely different generic medication than prescribed ${rx.brandNameRaw} (${dbRx?.genericName}). Do not take this medicine.`,
             purposePlainBn: purpose.bn,
             purposePlainEn: purpose.en,
@@ -552,10 +568,14 @@ export async function runDeterministicClinicalAudit(
             ? 'CLINICAL_CONTRAINDICATION'
             : 'VERIFIED_SINGLE',
           verdictLevel: itemVerdict,
-          headlineBn: `প্রেসক্রিপশনের ওষুধ: ${dbRx?.brandName || rx.brandNameRaw} ${dbRx?.strength || rx.strengthRaw || ''}`,
+          headlineBn: `প্রেসক্রিপশনের ঔষধ: ${dbRx?.brandName || rx.brandNameRaw} ${dbRx?.strength || rx.strengthRaw || ''}`,
           headlineEn: `Prescribed Medicine: ${dbRx?.brandName || rx.brandNameRaw} ${dbRx?.strength || rx.strengthRaw || ''}`,
-          explanationBn: `${dbRx?.indicationDescription || 'ডাক্তারের প্রেসক্রিপশন অনুযায়ী নির্ধারিত ওষুধ।'} (এই ওষুধটির পাতার ছবি আপলোড করা হয়নি, তবে প্রেসক্রিপশন অনুযায়ী যাচাই করা হয়েছে।)`,
-          explanationEn: `${dbRx?.indication || 'Verified from prescription.'} (No physical strip uploaded for this line item.)`,
+          explanationBn: `${formatBanglaClinicalText(
+            dbRx?.indicationDescription || dbRx?.indication,
+            'ডাক্তারের প্রেসক্রিপশন অনুযায়ী নির্ধারিত ঔষধ।',
+            'নির্দেশিত ব্যবহার'
+          )} (এই ঔষধটির পাতার ছবি আপলোড করা হয়নি, তবে প্রেসক্রিপশন অনুযায়ী যাচাই করা হয়েছে।)`,
+          explanationEn: `${sanitizeClinicalText(dbRx?.indication || dbRx?.indicationDescription, 220) || 'Verified from prescription.'} (No physical strip uploaded for this line item.)`,
           purposePlainBn: purpose.bn,
           purposePlainEn: purpose.en,
           offLabelNoteBn: safetyEval.offLabelNoteBn,
@@ -629,17 +649,17 @@ export async function runDeterministicClinicalAudit(
         status: itemStatus,
         verdictLevel: itemVerdict,
         headlineBn: isDuplicateGeneric
-          ? `একই জেনেরিকের দুটি ওষুধ: ${duplicateBrands.join(' এবং ')} (${dbRx?.genericName})`
+          ? `একই জেনেরিকের দুটি ঔষধ: ${duplicateBrands.join(' এবং ')} (${dbRx?.genericName})`
           : `${dbRx?.brandName || rx.brandNameRaw} ${dbRx?.strength || rx.strengthRaw || ''} (${dbRx?.genericName || rx.genericHint || ''})`,
         headlineEn: isDuplicateGeneric
           ? `Duplicate Generic Detected: ${duplicateBrands.join(' & ')} (${dbRx?.genericName})`
           : `${dbRx?.brandName || rx.brandNameRaw} ${dbRx?.strength || rx.strengthRaw || ''} (${dbRx?.genericName || rx.genericHint || ''})`,
         explanationBn: isDuplicateGeneric
-          ? `সতর্কতা: প্রেসক্রিপশনে লেখা ${duplicateBrands.join(' ও ')} উভয় ওষুধের মূল উপাদান (${dbRx?.genericName}) এক। দুটি একসাথে খেলে ডাবল ডোজ হতে পারে।`
-          : `${dbRx?.indicationDescription || 'ডাক্তারের প্রেসক্রিপশন অনুযায়ী নির্ধারিত ওষুধ।'} প্রতি পিস আনুমানিক মূল্য: ${dbRx?.unitPrice || '৳ N/A'}।`,
+          ? `সতর্কতা: প্রেসক্রিপশনে লেখা ${duplicateBrands.join(' ও ')} উভয় ঔষধের মূল উপাদান (${dbRx?.genericName}) এক। দুটি একসাথে খেলে ডাবল ডোজ হতে পারে।`
+          : purpose.bn,
         explanationEn: isDuplicateGeneric
           ? `Caution: Both ${duplicateBrands.join(' and ')} contain ${dbRx?.genericName}. Taking both simultaneously may cause an accidental double dose.`
-          : `${dbRx?.indication || 'Verified prescription medication.'} Unit price: ${dbRx?.unitPrice || 'N/A'}.`,
+          : purpose.en,
         purposePlainBn: purpose.bn,
         purposePlainEn: purpose.en,
         offLabelNoteBn: safetyEval.offLabelNoteBn,
@@ -674,12 +694,12 @@ export async function runDeterministicClinicalAudit(
         verdictLevel: itemVerdict,
         headlineBn: `${dbStrip?.brandName || strip.brandNameOnStrip} ${dbStrip?.strength || strip.strengthOnStrip || ''} · ${purpose.bn}`,
         headlineEn: `${dbStrip?.brandName || strip.brandNameOnStrip} ${dbStrip?.strength || strip.strengthOnStrip || ''} · ${purpose.en}`,
-        explanationBn: `${dbStrip?.indicationDescription || 'ওষুধের পাতার তথ্য অনুযায়ী যাচাইকৃত।'} মূল উপাদান: ${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'N/A'} (${dbStrip?.manufacturer || strip.manufacturerOnStrip || 'BD Pharma'})।${
+        explanationBn: `${purpose.bn} — মূল উপাদান: ${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'N/A'} (${dbStrip?.manufacturer || strip.manufacturerOnStrip || 'BD Pharma'})।${
           dbStrip?.isSelfHealedFromFoil
             ? ' [নতুন ব্র্যান্ডটি পাতার জেনেরিক নাম থেকে স্বয়ংক্রিয়ভাবে ডাটাবেসে যুক্ত হয়েছে]'
             : ''
         }`,
-        explanationEn: `Active generic: ${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'N/A'} (${dbStrip?.manufacturer || strip.manufacturerOnStrip || 'BD Pharma'}). ${dbStrip?.indication || ''}${
+        explanationEn: `${purpose.en} — Active generic: ${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'N/A'} (${dbStrip?.manufacturer || strip.manufacturerOnStrip || 'BD Pharma'}).${
           dbStrip?.isSelfHealedFromFoil
             ? ' [Self-healed via generic name printed on foil]'
             : ''
@@ -694,33 +714,64 @@ export async function runDeterministicClinicalAudit(
   }
 
   // 4. Synthesize Top-Level Verdict Titles & Summaries
-  let verdictTitleBn = 'যাচাই সম্পন্ন: ওষুধ ও প্রেসক্রিপশন নিরাপদ পাওয়া গেছে';
+  let verdictTitleBn = 'যাচাই সম্পন্ন: ঔষধ ও প্রেসক্রিপশন নিরাপদ পাওয়া গেছে';
   let verdictTitleEn = 'Verification Complete: Safe & Verified';
-  let verdictSummaryBn = `${profile.name}-এর প্রোফাইল ও বাংলাদেশের ওষুধ ডাটাবেস অনুযায়ী সব তথ্য যাচাই করা হয়েছে।`;
+  let verdictSummaryBn = `${profile.name}-এর প্রোফাইল ও বাংলাদেশের ঔষধ ডাটাবেস অনুযায়ী সব তথ্য যাচাই করা হয়েছে।`;
   let verdictSummaryEn = `All items cross-checked deterministically against Bangladesh MedEx database and ${profile.name}'s clinical profile.`;
 
-  if (overallVerdict === 'DANGER_ROSE') {
-    verdictTitleBn = 'সতর্কতা! ওষুধের মাত্রা বা শারীরিক অবস্থার সাথে ঝুঁকিপূর্ণ অসঙ্গতি পাওয়া গেছে';
+  if (
+    auditedMedicines.length === 0 &&
+    extraction.labBiomarkers.length === 0
+  ) {
+    if (extraction.triage) {
+      if (extraction.triage.urgencyLevel === 'URGENT_ER') {
+        overallVerdict = 'DANGER_ROSE';
+        verdictTitleBn = 'দ্রুত জরুরি চিকিৎসা নিন';
+        verdictTitleEn = 'Seek Urgent Medical Care Immediately';
+      } else {
+        overallVerdict = 'CAUTION_AMBER';
+        verdictTitleBn = 'ডাক্তারের পরামর্শ নেওয়া প্রয়োজন';
+        verdictTitleEn = 'Medical Check-Up Recommended';
+      }
+      const primaryCauseBn =
+        extraction.triage.possibleConditionCategories?.[0]?.probabilityNoteBn ||
+        `উপসর্গগুলো ${profile.name}-এর স্বাস্থ্য প্রোফাইল অনুযায়ী বিশ্লেষণ করা হয়েছে।`;
+      const primaryCauseEn =
+        extraction.triage.possibleConditionCategories?.[0]?.probabilityNoteEn ||
+        `Symptoms evaluated against ${profile.name}'s clinical profile.`;
+      verdictSummaryBn = `${primaryCauseBn} পরামর্শকৃত বিশেষজ্ঞ: ${extraction.triage.recommendedSpecialistBn}।`;
+      verdictSummaryEn = `${primaryCauseEn} Recommended specialist: ${extraction.triage.recommendedSpecialistEn}.`;
+    } else {
+      overallVerdict = 'CAUTION_AMBER';
+      verdictTitleBn = 'স্পষ্ট ঔষধ বা প্রেসক্রিপশন শনাক্ত করা যায়নি';
+      verdictTitleEn = 'No Clear Medicine or Prescription Detected';
+      verdictSummaryBn =
+        'আপলোড করা ছবি বা লেখায় কোনো স্পষ্ট ঔষধের নাম বা ল্যাব রিপোর্ট পাওয়া যায়নি। অনুগ্রহ করে পর্যাপ্ত আলোতে পরিষ্কার ছবি তুলুন অথবা ঔষধের নাম লিখে আবার চেষ্টা করুন।';
+      verdictSummaryEn =
+        'No clear medicine names or lab values could be read from the uploaded photo or note. Please capture a well-lit, focused photo of the prescription or strip, or type the medicine name.';
+    }
+  } else if (overallVerdict === 'DANGER_ROSE') {
+    verdictTitleBn = 'সতর্কতা! ঔষধের মাত্রা বা শারীরিক অবস্থার সাথে ঝুঁকিপূর্ণ অসঙ্গতি পাওয়া গেছে';
     verdictTitleEn = 'Critical Alert: Dosage Mismatch or Clinical Contraindication Detected';
     verdictSummaryBn =
-      'নিচের লাল (Rose) চিহ্নিত কার্ডগুলো মনোযোগ দিয়ে পড়ুন। ওষুধ খাওয়ার আগে অবশ্যই ডাক্তার বা ফার্মাসিস্টের সাথে কথা বলুন।';
+      'নিচের লাল (Rose) চিহ্নিত কার্ডগুলো মনোযোগ দিয়ে পড়ুন। ঔষধ খাওয়ার আগে অবশ্যই ডাক্তার বা ফার্মাসিস্টের সাথে কথা বলুন।';
     verdictSummaryEn =
       'Please review the high-priority red alerts below before taking the medication.';
   } else if (overallVerdict === 'CAUTION_AMBER') {
     verdictTitleBn = 'মনোযোগ দিন: কিছু বিষয়ে বাড়তি সতর্কতা বা নিশ্চিতকরণ প্রয়োজন';
     verdictTitleEn = 'Caution Advised: Please Review Verification Notes';
     verdictSummaryBn =
-      'ওষুধ খাওয়ার আগে নিচের হলুদ (Amber) নির্দেশনা বা প্রশ্নগুলো দেখে নিন।';
+      'ঔষধ খাওয়ার আগে নিচের হলুদ (Amber) নির্দেশনা বা প্রশ্নগুলো দেখে নিন।';
     verdictSummaryEn =
       'Review the caution notes or handwriting verification prompts below.';
   } else if (
     scenarioMode === 'DISPENSING_CHECK' &&
     auditedMedicines.some((m) => m.status === 'SAFE_BRAND_SWAP')
   ) {
-    verdictTitleBn = 'নিরাপদ ব্র্যান্ড পরিবর্তন: মূল ওষুধ (Generic) এবং মাত্রা শতভাগ এক';
+    verdictTitleBn = 'নিরাপদ ব্র্যান্ড পরিবর্তন: মূল ঔষধ (Generic) এবং মাত্রা শতভাগ এক';
     verdictTitleEn = 'Safe Brand Substitution: Identical Generic & Strength Verified';
     verdictSummaryBn =
-      'ফার্মেসি ভিন্ন কোম্পানির ব্র্যান্ড দিলেও দুটির ভেতরের মূল ওষুধ এবং পাওয়ার (mg) সম্পূর্ণ এক। নিশ্চিন্তে খেতে পারেন।';
+      'ফার্মেসি ভিন্ন কোম্পানির ব্র্যান্ড দিলেও দুটির ভেতরের মূল ঔষধ এবং পাওয়ার (mg) সম্পূর্ণ এক। নিশ্চিন্তে খেতে পারেন।';
     verdictSummaryEn =
       'The pharmacy dispensed an alternate brand containing the exact same active generic molecule and milligram strength.';
   }
