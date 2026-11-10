@@ -1,5 +1,201 @@
 import imageCompression from 'browser-image-compression';
-import type { CompressedMediaItem, MediaSlotHint } from '@/types/kurenix';
+import type {
+  CompressedMediaItem,
+  ImageQualityDiagnostic,
+  MediaSlotHint,
+} from '@/types/kurenix';
+
+/**
+ * Pure 5ms pixel luminance, Laplacian sharpness variance, and foil specular glare analyzer.
+ * Operates on a 256x256 RGBA pixel buffer.
+ */
+export function analyzePixelDataQuality(
+  rgba: Uint8ClampedArray | number[],
+  width = 256,
+  height = 256
+): ImageQualityDiagnostic {
+  const totalPixels = width * height;
+  if (totalPixels <= 0 || rgba.length < totalPixels * 4) {
+    return {
+      status: 'GOOD',
+      sharpnessScore: 100,
+      glarePercent: 0,
+    };
+  }
+
+  const lum = new Float32Array(totalPixels);
+  let totalLum = 0;
+
+  for (let i = 0; i < totalPixels; i++) {
+    const idx = i * 4;
+    const r = rgba[idx];
+    const g = rgba[idx + 1];
+    const b = rgba[idx + 2];
+    const y = 0.299 * r + 0.587 * g + 0.114 * b;
+    lum[i] = y;
+    totalLum += y;
+  }
+
+  const meanLuminance = totalLum / totalPixels;
+
+  // Center 70% crop for Foil Specular Glare Check (distinguishing metallic foil from white paper)
+  const x70Start = Math.floor(width * 0.15);
+  const x70End = Math.floor(width * 0.85);
+  const y70Start = Math.floor(height * 0.15);
+  const y70End = Math.floor(height * 0.85);
+  const center70Count = Math.max(1, (x70End - x70Start) * (y70End - y70Start));
+  const center70Lum = new Float32Array(center70Count);
+
+  let c70Idx = 0;
+  let clippedSpecularCount = 0;
+
+  for (let y = y70Start; y < y70End; y++) {
+    const rowOffset = y * width;
+    for (let x = x70Start; x < x70End; x++) {
+      const p = rowOffset + x;
+      center70Lum[c70Idx++] = lum[p];
+      const rgbaIdx = p * 4;
+      if (
+        rgba[rgbaIdx] >= 252 &&
+        rgba[rgbaIdx + 1] >= 252 &&
+        rgba[rgbaIdx + 2] >= 252
+      ) {
+        clippedSpecularCount++;
+      }
+    }
+  }
+
+  center70Lum.sort();
+  const mid = Math.floor(center70Count / 2);
+  const medianLuminance =
+    center70Count % 2 === 0
+      ? (center70Lum[mid - 1] + center70Lum[mid]) / 2
+      : center70Lum[mid];
+
+  const rawGlarePercent = (clippedSpecularCount / center70Count) * 100;
+  const glarePercent = Number(rawGlarePercent.toFixed(1));
+
+  // Center 80% region for Motion Blur Check (discrete Laplacian [0, 1, 0, 1, -4, 1, 0, 1, 0])
+  const x80Start = Math.max(1, Math.floor(width * 0.1));
+  const x80End = Math.min(width - 1, Math.floor(width * 0.9));
+  const y80Start = Math.max(1, Math.floor(height * 0.1));
+  const y80End = Math.min(height - 1, Math.floor(height * 0.9));
+
+  let sumLap = 0;
+  let sumLapSq = 0;
+  let lapCount = 0;
+
+  for (let y = y80Start; y < y80End; y++) {
+    const row = y * width;
+    const prevRow = (y - 1) * width;
+    const nextRow = (y + 1) * width;
+    for (let x = x80Start; x < x80End; x++) {
+      const lap =
+        lum[prevRow + x] +
+        lum[row + x - 1] -
+        4 * lum[row + x] +
+        lum[row + x + 1] +
+        lum[nextRow + x];
+      sumLap += lap;
+      sumLapSq += lap * lap;
+      lapCount++;
+    }
+  }
+
+  const meanLap = lapCount > 0 ? sumLap / lapCount : 0;
+  const variance =
+    lapCount > 0 ? Math.max(0, sumLapSq / lapCount - meanLap * meanLap) : 100;
+  const sharpnessScore = Number(variance.toFixed(1));
+
+  // 1. Low-Light Check: If mean luminance < 42 -> TOO_DARK
+  if (meanLuminance < 42) {
+    return {
+      status: 'TOO_DARK',
+      sharpnessScore,
+      glarePercent,
+      warningEn: 'Too dark · Turn on room light or flash',
+      warningBn: 'অতিরিক্ত অন্ধকার · আলোতে ছবি তুলুন',
+    };
+  }
+
+  // 2. Foil Specular Glare Check: median luminance < 205 AND clipped specular pixels > 11% -> FOIL_GLARE
+  if (medianLuminance < 205 && rawGlarePercent > 11) {
+    return {
+      status: 'FOIL_GLARE',
+      sharpnessScore,
+      glarePercent,
+      warningEn: 'Tube-light glare on foil · Tilt strip 15°',
+      warningBn:
+        'ওষুধের পাতায় আলোর ঝলকানি · পাতাটি সামান্য বাঁকা করে ছবি তুলুন',
+    };
+  }
+
+  // 3. Motion Blur Check (Laplacian Variance): variance < 75 -> BLURRY
+  if (variance < 75) {
+    return {
+      status: 'BLURRY',
+      sharpnessScore,
+      glarePercent,
+      warningEn: 'Blurry photo · Hold steady so mg numbers are sharp',
+      warningBn: 'ছবিটি ঝাপসা · ওষুধের mg স্পষ্ট করতে হাত স্থির রাখুন',
+    };
+  }
+
+  return {
+    status: 'GOOD',
+    sharpnessScore,
+    glarePercent,
+  };
+}
+
+/**
+ * 5ms Client-Side Foil Glare, Motion Blur & Low-Light Pre-Check.
+ * Draws the HTMLImageElement onto an offscreen 256x256 <canvas> to inspect pixel luminance,
+ * Laplacian sharpness variance, and metallic foil specular glare.
+ */
+export function analyzeMedicalImageQuality(
+  imgElement: HTMLImageElement
+): ImageQualityDiagnostic {
+  const SIZE = 256;
+  if (typeof document === 'undefined') {
+    return {
+      status: 'GOOD',
+      sharpnessScore: 120,
+      glarePercent: 0,
+    };
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  if (!ctx) {
+    return {
+      status: 'GOOD',
+      sharpnessScore: 120,
+      glarePercent: 0,
+    };
+  }
+
+  ctx.drawImage(imgElement, 0, 0, SIZE, SIZE);
+  const imageData = ctx.getImageData(0, 0, SIZE, SIZE);
+  return analyzePixelDataQuality(imageData.data, SIZE, SIZE);
+}
+
+async function loadImageElementFromBlob(blob: Blob): Promise<HTMLImageElement> {
+  const bitmapUrl = URL.createObjectURL(blob);
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const imageEl = new Image();
+      imageEl.onload = () => resolve(imageEl);
+      imageEl.onerror = (err) => reject(err);
+      imageEl.src = bitmapUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(bitmapUrl);
+  }
+}
 
 /**
  * Formats byte counts into crisp human-readable strings (e.g. "5.2 MB", "84 KB")
@@ -108,72 +304,67 @@ async function compressViaCanvasWebP(
   sourceBlob: Blob,
   maxDimension = 1024,
   quality = 0.78
-): Promise<{ blob: Blob; width: number; height: number }> {
-  const bitmapUrl = URL.createObjectURL(sourceBlob);
+): Promise<{
+  blob: Blob;
+  width: number;
+  height: number;
+  qualityCheck: ImageQualityDiagnostic;
+}> {
+  const img = await loadImageElementFromBlob(sourceBlob);
+  const qualityCheck = analyzeMedicalImageQuality(img);
 
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const imageEl = new Image();
-      imageEl.onload = () => resolve(imageEl);
-      imageEl.onerror = (err) => reject(err);
-      imageEl.src = bitmapUrl;
-    });
+  let targetWidth = img.naturalWidth || img.width || 800;
+  let targetHeight = img.naturalHeight || img.height || 600;
 
-    let targetWidth = img.naturalWidth || img.width || 800;
-    let targetHeight = img.naturalHeight || img.height || 600;
-
-    if (targetWidth > maxDimension || targetHeight > maxDimension) {
-      if (targetWidth >= targetHeight) {
-        targetHeight = Math.round((targetHeight * maxDimension) / targetWidth);
-        targetWidth = maxDimension;
-      } else {
-        targetWidth = Math.round((targetWidth * maxDimension) / targetHeight);
-        targetHeight = maxDimension;
-      }
+  if (targetWidth > maxDimension || targetHeight > maxDimension) {
+    if (targetWidth >= targetHeight) {
+      targetHeight = Math.round((targetHeight * maxDimension) / targetWidth);
+      targetWidth = maxDimension;
+    } else {
+      targetWidth = Math.round((targetWidth * maxDimension) / targetHeight);
+      targetHeight = maxDimension;
     }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = targetWidth;
-    canvas.height = targetHeight;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('2D Canvas context unavailable for WebP compression.');
-    }
-
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
-    const webpBlob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (b) => {
-          if (b) {
-            resolve(b);
-          } else {
-            reject(new Error('Canvas toBlob failed to encode image/webp.'));
-          }
-        },
-        'image/webp',
-        quality
-      );
-    });
-
-    return {
-      blob: webpBlob,
-      width: targetWidth,
-      height: targetHeight,
-    };
-  } finally {
-    URL.revokeObjectURL(bitmapUrl);
   }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('2D Canvas context unavailable for WebP compression.');
+  }
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+  const webpBlob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => {
+        if (b) {
+          resolve(b);
+        } else {
+          reject(new Error('Canvas toBlob failed to encode image/webp.'));
+        }
+      },
+      'image/webp',
+      quality
+    );
+  });
+
+  return {
+    blob: webpBlob,
+    width: targetWidth,
+    height: targetHeight,
+    qualityCheck,
+  };
 }
 
 /**
  * Compresses a medical camera photo (Prescription, Medicine Foil Strip, or Lab Report)
- * to `maxWidthOrHeight: 1024`, `image/webp` at `0.78` quality.
- * Shrinks 5MB-10MB smartphone photos down to ~80KB-120KB while keeping tiny printed
- * foil strip milligram numbers (`5 mg` vs `10 mg`) razor-sharp.
+ * to `maxWidthOrHeight: 1024`, `image/webp` at `0.78` quality, and runs the 5ms
+ * client-side foil glare, blur, and low-light pre-check (`analyzeMedicalImageQuality`).
  */
 export async function compressMedicalImage(
   file: File,
@@ -183,6 +374,20 @@ export async function compressMedicalImage(
   let finalWebpFile: File;
   let width: number | undefined;
   let height: number | undefined;
+  let qualityCheck: ImageQualityDiagnostic = {
+    status: 'GOOD',
+    sharpnessScore: 120,
+    glarePercent: 0,
+  };
+
+  try {
+    const sourceImg = await loadImageElementFromBlob(file);
+    qualityCheck = analyzeMedicalImageQuality(sourceImg);
+    width = sourceImg.naturalWidth || sourceImg.width || undefined;
+    height = sourceImg.naturalHeight || sourceImg.height || undefined;
+  } catch {
+    // Fallback will compute qualityCheck if needed
+  }
 
   try {
     const compressedBlob = await imageCompression(file, {
@@ -209,6 +414,7 @@ export async function compressMedicalImage(
     });
     width = canvasResult.width;
     height = canvasResult.height;
+    qualityCheck = canvasResult.qualityCheck;
   }
 
   const base64Data = await blobToBase64(finalWebpFile);
@@ -226,6 +432,7 @@ export async function compressMedicalImage(
     detectedSlotHint: detectSlotHintFromFilename(file.name, index),
     width,
     height,
+    qualityCheck,
   };
 }
 
@@ -277,6 +484,7 @@ export async function compressMedicalImageFile(
     originalSizeBytes: item.originalSizeBytes,
     compressedSizeBytes: item.compressedSizeBytes,
     compressionRatioPercent: ratio,
+    qualityCheck: item.qualityCheck,
   };
 }
 
@@ -378,6 +586,11 @@ export async function createSampleDemoImage(
     originalSizeBytes: approxBytes * 4,
     compressedSizeBytes: approxBytes,
     compressionRatioPercent: 75,
+    qualityCheck: {
+      status: 'GOOD',
+      sharpnessScore: 240,
+      glarePercent: 0,
+    },
   };
 }
 

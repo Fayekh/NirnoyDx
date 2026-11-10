@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title:
-      'Bangladesh Medicine & DGDA Price Directory (21,480+ Brands) | KureNix',
+      'Bangladesh Medicine & DGDA Price Directory (21,480+ Brands) | NirnoyMed',
     description:
       'Search 21,480+ Bangladesh brand medicines and 1,800+ generics. View official DGDA unit prices, indications, dosages, and verified generic alternatives.',
     url: '/medicines',
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title:
-      'Bangladesh Medicine & DGDA Price Directory (21,480+ Brands) | KureNix',
+      'Bangladesh Medicine & DGDA Price Directory (21,480+ Brands) | NirnoyMed',
     description:
       'Search 21,480+ Bangladesh brand medicines and 1,800+ generics. View official DGDA unit prices, indications, dosages, and verified generic alternatives.',
   },

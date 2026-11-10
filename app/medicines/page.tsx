@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   AlertCircle,
   Sparkles,
+  WifiOff,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -17,6 +18,10 @@ import {
   ProfileSelectorPill,
 } from '@/components/ui/liquid-glass';
 import { usePatientStore } from '@/hooks/use-patient-store';
+import {
+  cacheMedicinesBatch,
+  searchOfflineMedicines,
+} from '@/lib/offline-cache';
 import { sanitizeClinicalText } from '@/lib/medex-normalizer';
 import { cn } from '@/lib/utils';
 import type { MedicineExplorerItem } from '@/app/api/medicines/route';
@@ -56,8 +61,20 @@ export default function MedicinesDatabasePage() {
   const [hasMore, setHasMore] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const [isOfflineMode, setIsOfflineMode] = useState<boolean>(false);
   const [selectedMed, setSelectedMed] = useState<MedicineExplorerItem | null>(
     null
+  );
+
+  const loadFromOfflineVault = useCallback(
+    async (query: string, category: string) => {
+      setIsOfflineMode(true);
+      const cached = await searchOfflineMedicines(query, category);
+      setMedicines(cached as unknown as MedicineExplorerItem[]);
+      setTotalCount(cached.length);
+      setHasMore(false);
+    },
+    []
   );
 
   const fetchMedicines = useCallback(
@@ -68,6 +85,13 @@ export default function MedicinesDatabasePage() {
         setIsLoading(true);
       }
 
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await loadFromOfflineVault(query, category);
+        setIsLoading(false);
+        setIsLoadingMore(false);
+        return;
+      }
+
       try {
         const params = new URLSearchParams({
           q: query,
@@ -76,8 +100,14 @@ export default function MedicinesDatabasePage() {
           limit: '36',
         });
         const res = await fetch(`/api/medicines?${params.toString()}`);
+        if (!res.ok) {
+          throw new Error('Failed to fetch medicines');
+        }
         const data = await res.json();
         const items: MedicineExplorerItem[] = data.medicines || [];
+
+        setIsOfflineMode(false);
+        void cacheMedicinesBatch(items);
 
         if (append) {
           setMedicines((prev) => [...prev, ...items]);
@@ -90,14 +120,30 @@ export default function MedicinesDatabasePage() {
         }
         setHasMore(Boolean(data.hasMore));
       } catch {
-        // Keep current state on network hiccup
+        await loadFromOfflineVault(query, category);
       } finally {
         setIsLoading(false);
         setIsLoadingMore(false);
       }
     },
-    []
+    [loadFromOfflineVault]
   );
+
+  useEffect(() => {
+    const handleOffline = () => {
+      void loadFromOfflineVault(searchQuery, selectedCategory);
+    };
+    const handleOnline = () => {
+      setIsOfflineMode(false);
+      void fetchMedicines(1, searchQuery, selectedCategory, false);
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [searchQuery, selectedCategory, loadFromOfflineVault, fetchMedicines]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -117,6 +163,15 @@ export default function MedicinesDatabasePage() {
   return (
     <GlassContainer>
       <div className="space-y-5 sm:space-y-6 pb-8">
+        {isOfflineMode && (
+          <div className="pt-1">
+            <span className="inline-flex items-center gap-2 rounded-full bg-[#EAF0EC] border border-[#133829]/15 px-3.5 py-1.5 text-xs font-semibold text-[#133829]">
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+              <span>Offline Mode · Using cached BD medicine vault</span>
+            </span>
+          </div>
+        )}
+
         {/* Top Tablet & Desktop Split Header: Left Title & Counter / Right Search & Category Strip */}
         <div className="space-y-4 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-8 md:items-end pt-1">
           {/* Left Column (5 cols): Profile Selector + Indexed Counter + Editorial Heading */}

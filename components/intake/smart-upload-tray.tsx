@@ -3,7 +3,15 @@
 import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Camera, X, Pill, ZoomIn } from 'lucide-react';
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  Pill,
+  RefreshCw,
+  X,
+  ZoomIn,
+} from 'lucide-react';
 import {
   compressMedicalImageFile,
   formatBytes,
@@ -29,11 +37,12 @@ const SLOT_SHORT_LABELS: Record<
 };
 
 /**
- * Glassmorphic Concentric-Ring Camera & Multi-Photo Upload Studio
- * - Uses `.glass-card` specification
+ * Concentric-Ring Camera & Multi-Photo Upload Studio with 5ms Client-Side Quality Pre-Check
  * - Smooth counter-rotating orbital rings with satellite node markers
  * - Centered `w-36 h-36 rounded-full bg-[#133829] text-white` camera button
- * - Supports up to 12 photos compressed client-side to 1024px WebP
+ * - Below the concentric circle, renders uploaded photo thumbnails as clean white `rounded-2xl` cards
+ * - Displays `#B46914` amber warning banner (`bg-[#FBF0D1] text-[#8A4D0B] rounded-xl px-3 py-2 text-xs font-medium`)
+ *   with a 1-tap "Replace" button whenever `item.qualityCheck.status !== "GOOD"`
  */
 export function SmartUploadTray({
   images,
@@ -45,9 +54,11 @@ export function SmartUploadTray({
   const [isCompressing, setIsCompressing] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [replacingId, setReplacingId] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] =
     useState<CompressedImageItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
 
   const emitChange = (next: CompressedImageItem[]) => {
     onChange?.(next);
@@ -96,6 +107,36 @@ export function SmartUploadTray({
     }
   };
 
+  const handleReplaceFileSelected = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file || !replacingId) return;
+
+    const targetItem = images.find((img) => img.id === replacingId);
+    const fallbackSlot: UploadSlotType = targetItem?.slotType || 'PRESCRIPTION';
+
+    setIsCompressing(true);
+    setStatusNote(null);
+
+    try {
+      const newItem = await compressMedicalImageFile(file, fallbackSlot);
+      emitChange(
+        images.map((img) => (img.id === replacingId ? newItem : img))
+      );
+    } catch {
+      setStatusNote(
+        language === 'bn'
+          ? 'ছবি পরিবর্তন করা যায়নি। আবার চেষ্টা করুন।'
+          : 'Could not replace image. Please try again.'
+      );
+    } finally {
+      setIsCompressing(false);
+      setReplacingId(null);
+      if (replaceInputRef.current) {
+        replaceInputRef.current.value = '';
+      }
+    }
+  };
+
   const handleTriggerUpload = () => {
     if (images.length >= maxImages) {
       setStatusNote(
@@ -106,6 +147,11 @@ export function SmartUploadTray({
       return;
     }
     fileInputRef.current?.click();
+  };
+
+  const handleTriggerReplace = (id: string) => {
+    setReplacingId(id);
+    replaceInputRef.current?.click();
   };
 
   const handleRemoveImage = (id: string) => {
@@ -161,6 +207,15 @@ export function SmartUploadTray({
         onChange={(e) => e.target.files && handleFilesSelected(e.target.files)}
         className="hidden"
         aria-label="Upload prescription, medicine strip, or lab report photos"
+      />
+
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => void handleReplaceFileSelected(e.target.files)}
+        className="hidden"
+        aria-label="Replace selected medical photo"
       />
 
       {/* Concentric Orbital Rings + Center Deep Forest Camera Button */}
@@ -254,16 +309,16 @@ export function SmartUploadTray({
         </p>
       )}
 
-      {/* Clean Thumbnail Chips Below the Circle (Up to 12 Photos) */}
+      {/* Uploaded Photo Thumbnails as Clean White rounded-2xl Cards Below the Circle */}
       <AnimatePresence>
         {images.length > 0 && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 4 }}
-            className="mt-4 w-full relative z-10"
+            className="mt-4 w-full relative z-10 space-y-2.5"
           >
-            <div className="flex items-center justify-between mb-2 px-1">
+            <div className="flex items-center justify-between px-1">
               <span className="text-xs font-semibold text-[#53645C] tabular-nums">
                 {language === 'bn'
                   ? `${images.length}টি ছবি যুক্ত (${maxImages}টির মধ্যে)`
@@ -278,62 +333,125 @@ export function SmartUploadTray({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 py-1">
+            <div className="grid grid-cols-1 gap-2.5">
               <AnimatePresence mode="popLayout">
                 {images.map((img, idx) => {
                   const slotLabel =
                     language === 'bn'
                       ? SLOT_SHORT_LABELS[img.slotType].bn
                       : SLOT_SHORT_LABELS[img.slotType].en;
+                  const quality = img.qualityCheck;
+                  const hasWarning = quality && quality.status !== 'GOOD';
+                  const warningText =
+                    language === 'bn'
+                      ? quality?.warningBn || quality?.warningEn
+                      : quality?.warningEn || quality?.warningBn;
 
                   return (
                     <motion.div
                       key={img.id}
                       layout
-                      initial={{ opacity: 0, scale: 0.9 }}
+                      initial={{ opacity: 0, scale: 0.96 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.85 }}
-                      transition={{ duration: 0.15 }}
-                      className="inline-flex shrink-0 items-center gap-2 rounded-full bg-white/90 border border-[#E4EAE6] p-1.5 pr-2.5 shadow-2xs"
+                      exit={{ opacity: 0, scale: 0.92 }}
+                      transition={{ duration: 0.16 }}
+                      className={cn(
+                        'flex flex-col gap-2 rounded-2xl bg-white border p-3 shadow-2xs transition-colors',
+                        hasWarning ? 'border-[#B46914]/45' : 'border-[#E4EAE6]'
+                      )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setLightboxImage(img)}
-                        className="relative h-8 w-8 overflow-hidden rounded-full border border-[#E4EAE6] bg-[#F4F6F4] cursor-pointer group"
-                        aria-label={`Preview photo ${idx + 1}`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={img.previewUrl}
-                          alt={img.label}
-                          className="h-full w-full object-cover"
-                        />
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <ZoomIn className="h-3 w-3 text-white" />
-                        </span>
-                      </button>
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setLightboxImage(img)}
+                            className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-[#E4EAE6] bg-[#F4F6F4] cursor-pointer group"
+                            aria-label={`Preview photo ${idx + 1}`}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={img.previewUrl}
+                              alt={img.label}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <ZoomIn className="h-3.5 w-3.5 text-white" />
+                            </span>
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => cycleSlotType(img)}
-                        title="Tap to change type"
-                        className="rounded-full bg-[#EAF0EC] px-2 py-0.5 text-[11px] font-semibold text-[#133829] cursor-pointer"
-                      >
-                        {slotLabel}
-                      </button>
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => cycleSlotType(img)}
+                                title="Tap to change type"
+                                className="rounded-full bg-[#EAF0EC] px-2.5 py-0.5 text-[11px] font-semibold text-[#133829] cursor-pointer"
+                              >
+                                {slotLabel}
+                              </button>
 
-                      <span className="text-[11px] text-[#687870] tabular-nums">
-                        {formatBytes(img.compressedSizeBytes)}
-                      </span>
+                              {!hasWarning && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#DFF5E8] px-2 py-0.5 text-[11px] font-medium text-[#157F4B]">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  <span>
+                                    {language === 'bn' ? 'স্পষ্ট' : 'Clear'}
+                                  </span>
+                                </span>
+                              )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveImage(img.id)}
-                        aria-label={`Remove photo ${idx + 1}`}
-                        className="rounded-full p-1 text-[#687870] hover:bg-[#FDE2E2] hover:text-[#C53030] transition-colors cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
+                              <span className="text-[11px] text-[#687870] tabular-nums">
+                                {formatBytes(img.compressedSizeBytes)}
+                              </span>
+                            </div>
+
+                            <p className="truncate text-xs font-medium text-[#111815]">
+                              {img.label}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {!hasWarning && (
+                            <button
+                              type="button"
+                              onClick={() => handleTriggerReplace(img.id)}
+                              aria-label={`Replace photo ${idx + 1}`}
+                              className="rounded-xl px-2 py-1 text-[11px] font-semibold text-[#53645C] hover:bg-[#EAF0EC] hover:text-[#133829] transition-colors cursor-pointer"
+                            >
+                              {language === 'bn' ? 'পরিবর্তন' : 'Replace'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveImage(img.id)}
+                            aria-label={`Remove photo ${idx + 1}`}
+                            className="rounded-full p-1.5 text-[#687870] hover:bg-[#FDE2E2] hover:text-[#C53030] transition-colors cursor-pointer"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {hasWarning && (
+                        <div className="bg-[#FBF0D1] text-[#8A4D0B] border border-[#B46914]/25 rounded-xl px-3 py-2 text-xs font-medium flex items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <AlertTriangle className="h-4 w-4 text-[#B46914] shrink-0" />
+                            <span className="leading-snug">{warningText}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerReplace(img.id)}
+                            disabled={isCompressing}
+                            aria-label={`Replace blurry or glared photo ${idx + 1}`}
+                            className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-[#B46914] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#96560F] transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            <span>
+                              {language === 'bn' ? 'পরিবর্তন' : 'Replace'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
                     </motion.div>
                   );
                 })}
@@ -385,3 +503,4 @@ export function SmartUploadTray({
     </div>
   );
 }
+

@@ -21,9 +21,9 @@ const ibmPlexMono = IBM_Plex_Mono({
 const APP_BASE_URL =
   process.env.APP_URL ||
   process.env.NEXT_PUBLIC_APP_URL ||
-  'https://kurenix.health';
+  'https://nirnoymed.health';
 
-const SEO_TITLE = 'KureNix — Prescription & Medicine Verifier Bangladesh';
+const SEO_TITLE = 'NirnoyMed — Prescription & Medicine Verifier Bangladesh';
 const SEO_DESCRIPTION =
   'Verify dispensed pharmacy medicine strips against prescriptions, check 21,480+ Bangladesh DGDA drug prices, and run clinical symptom check-ups.';
 
@@ -31,16 +31,18 @@ export const metadata: Metadata = {
   metadataBase: new URL(APP_BASE_URL),
   title: {
     default: SEO_TITLE,
-    template: '%s | KureNix Bangladesh',
+    template: '%s | NirnoyMed Bangladesh',
   },
   description: SEO_DESCRIPTION,
-  applicationName: 'KureNix',
-  authors: [{ name: 'KureNix Clinical Engineering' }],
-  creator: 'KureNix',
-  publisher: 'KureNix',
+  applicationName: 'NirnoyMed',
+  authors: [{ name: 'NirnoyMed Clinical Engineering' }],
+  creator: 'NirnoyMed',
+  publisher: 'NirnoyMed',
   category: 'medical',
   keywords: [
-    'KureNix',
+    'NirnoyMed',
+    'নির্ণয়মেড',
+    'নির্ণয়',
     'prescription verifier Bangladesh',
     'medicine verification Bangladesh',
     'pharmacy strip checker',
@@ -66,7 +68,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'KureNix',
+    title: 'NirnoyMed',
   },
   formatDetection: {
     telephone: false,
@@ -75,7 +77,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: 'website',
-    siteName: 'KureNix',
+    siteName: 'NirnoyMed',
     title: SEO_TITLE,
     description: SEO_DESCRIPTION,
     url: '/',
@@ -113,8 +115,8 @@ const STRUCTURED_DATA_JSON_LD = {
     {
       '@type': 'WebApplication',
       '@id': `${APP_BASE_URL}/#webapp`,
-      name: 'KureNix',
-      alternateName: 'KureNix — Prescription & Medicine Verifier Bangladesh',
+      name: 'NirnoyMed',
+      alternateName: 'NirnoyMed — Prescription & Medicine Verifier Bangladesh',
       url: APP_BASE_URL,
       applicationCategory: 'HealthApplication',
       operatingSystem: 'All',
@@ -140,7 +142,7 @@ const STRUCTURED_DATA_JSON_LD = {
     {
       '@type': 'MedicalOrganization',
       '@id': `${APP_BASE_URL}/#organization`,
-      name: 'KureNix',
+      name: 'NirnoyMed',
       url: APP_BASE_URL,
       areaServed: {
         '@type': 'Country',
@@ -153,10 +155,10 @@ const STRUCTURED_DATA_JSON_LD = {
       mainEntity: [
         {
           '@type': 'Question',
-          name: 'How does KureNix verify dispensed medicines against a prescription?',
+          name: 'How does NirnoyMed verify dispensed medicines against a prescription?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Upload photos of your doctor’s prescription and the medicine strips dispensed by the pharmacy. KureNix cross-checks the active generic ingredients, dosage strength, and patient safety profile against 21,480+ indexed Bangladesh medicines.',
+            text: 'Upload photos of your doctor’s prescription and the medicine strips dispensed by the pharmacy. NirnoyMed cross-checks the active generic ingredients, dosage strength, and patient safety profile against 21,480+ indexed Bangladesh medicines.',
           },
         },
         {
@@ -164,7 +166,7 @@ const STRUCTURED_DATA_JSON_LD = {
           name: 'Can I check official DGDA medicine prices and generic alternatives in Bangladesh?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. The KureNix Medicine Directory lets you search over 21,480 brand-name medicines and 1,800+ generics in Bangladesh to view unit prices, indications, precautions, and verified same-generic alternatives.',
+            text: 'Yes. The NirnoyMed Medicine Directory lets you search over 21,480 brand-name medicines and 1,800+ generics in Bangladesh to view unit prices, indications, precautions, and verified same-generic alternatives.',
           },
         },
       ],

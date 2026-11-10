@@ -115,26 +115,30 @@ export function FamilyProfileBar({
 
   // Load saved family profiles from localStorage on mount
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(FAMILY_PROFILES_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as PatientProfile[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setProfiles(parsed);
-          const matched = parsed.find((p) => p.id === selectedProfile.id) || parsed[0];
-          onSelectProfile(matched);
+    const frameId = window.requestAnimationFrame(() => {
+      try {
+        const raw = window.localStorage.getItem(FAMILY_PROFILES_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as PatientProfile[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setProfiles(parsed);
+            const matched =
+              parsed.find((p) => p.id === selectedProfile.id) || parsed[0];
+            onSelectProfile(matched);
+          }
+        } else {
+          window.localStorage.setItem(
+            FAMILY_PROFILES_STORAGE_KEY,
+            JSON.stringify(DEFAULT_FAMILY_PROFILES)
+          );
         }
-      } else {
-        window.localStorage.setItem(
-          FAMILY_PROFILES_STORAGE_KEY,
-          JSON.stringify(DEFAULT_FAMILY_PROFILES)
-        );
+      } catch {
+        // Fallback to default in-memory profiles if localStorage is blocked
+      } finally {
+        setHasLoadedStorage(true);
       }
-    } catch {
-      // Fallback to default in-memory profiles if localStorage is blocked
-    } finally {
-      setHasLoadedStorage(true);
-    }
+    });
+    return () => window.cancelAnimationFrame(frameId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -387,7 +391,7 @@ export function FamilyProfileBar({
                           : 'Add Family Member · নতুন প্রোফাইল যোগ করুন'}
                       </h2>
                       <p className="text-xs text-slate-600 mt-0.5">
-                        1-tap clinical history so KureNix automatically checks kidney, liver, asthma,
+                        1-tap clinical history so NirnoyMed automatically checks kidney, liver, asthma,
                         and allergy contraindications.
                       </p>
                     </div>

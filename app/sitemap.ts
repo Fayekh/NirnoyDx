@@ -4,7 +4,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = (
     process.env.APP_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
-    'https://kurenix.health'
+    'https://nirnoymed.health'
   ).replace(/\/$/, '');
 
   const now = new Date();

@@ -8,7 +8,12 @@ import {
   parseBangladeshiDosingSchedule,
   runDeterministicClinicalAudit,
 } from './clinical-audit-engine.ts';
-import { extractDrugsFromSymptomText } from './gemini-extractor.ts';
+import {
+  extractDrugsFromSymptomText,
+  BANGLADESHI_CLINICAL_SYSTEM_PROMPT,
+  replaceBanglaDigits,
+  normalizeExtractedDrugFields,
+} from './gemini-extractor.ts';
 import type { PatientProfile, MultimodalExtractionResult } from '../types/kurenix.ts';
 
 const SAMPLE_AMMA_PROFILE: PatientProfile = {
@@ -212,5 +217,98 @@ test('extractDrugsFromSymptomText extracts typed Bangladeshi brands and dosages 
   assert.equal(drugs[1].brandNameRaw, 'Napa Extend');
   assert.equal(drugs[2].brandNameRaw, 'Losectil');
 });
+
+test('BANGLADESHI_CLINICAL_SYSTEM_PROMPT embeds spatial prior, DGDA brand lexicon, LASA rules, and Bangla shorthand rules', () => {
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('C/C'));
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('O/E'));
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('Dx'));
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('Adv'));
+  for (const brand of [
+    'Napa',
+    'Napa Extend 665',
+    'Ace XR',
+    'Sergel',
+    'Maxpro',
+    'Seclo',
+    'Pantonix',
+    'Finix',
+    'Monas',
+    'M-Kast',
+    'Fexo',
+    'Alatrol',
+    'Tofen',
+    'Zimax',
+    'Azithrocin',
+    'Azin',
+    'Cef-3',
+    'Kilbac',
+    'Torad',
+    'Rolac',
+    'Tori',
+    'Napro-A Plus',
+    'Bizoran',
+    'Camlosart',
+    'Bislol',
+    'Amaryl',
+    'Secrin',
+    'Comet',
+    'Tryptin',
+    'Fluga',
+    'Motigut',
+    'Omidon',
+    'Coralcal-D',
+    'Neuro-B',
+  ]) {
+    assert.ok(
+      BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes(brand),
+      `Expected system prompt to include DGDA brand ${brand}`
+    );
+  }
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('Seclo 20'));
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('Secrin 2'));
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('Monas 10'));
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('Motigut 10'));
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('Torad 10'));
+  assert.ok(BANGLADESHI_CLINICAL_SYSTEM_PROMPT.includes('Tryptin 10'));
+});
+
+test('normalizeExtractedDrugFields normalizes Bangla numerals (১+০+১) and shorthands (OD, BD, TDS, HS, a/c, p/c, খাবার আগে/পরে, চলবে)', () => {
+  assert.equal(replaceBanglaDigits('১+০+১'), '1+0+1');
+
+  const d1 = normalizeExtractedDrugFields({
+    brandNameRaw: 'Sergel',
+    strengthRaw: '২০ mg',
+    scheduleRaw: '১+০+১ খাবার আগে',
+    durationRaw: '১৪ দিন',
+    visualConfidence: 0.95,
+  });
+  assert.equal(d1.strengthRaw, '20 mg');
+  assert.equal(d1.scheduleRaw, '1+0+1');
+  assert.equal(d1.mealTiming, 'before_meal');
+  assert.equal(d1.durationRaw, '14 days');
+
+  const d2 = normalizeExtractedDrugFields({
+    brandNameRaw: 'Motigut',
+    strengthRaw: '10 mg',
+    scheduleRaw: 'TDS a/c',
+    durationRaw: 'চলবে',
+    visualConfidence: 0.92,
+  });
+  assert.equal(d2.scheduleRaw, '1+1+1');
+  assert.equal(d2.mealTiming, 'before_meal');
+  assert.equal(d2.durationRaw, 'চলবে (Continue)');
+
+  const d3 = normalizeExtractedDrugFields({
+    brandNameRaw: 'Tryptin',
+    strengthRaw: '10 mg',
+    scheduleRaw: 'HS p/c',
+    durationRaw: '১ মাস',
+    visualConfidence: 0.91,
+  });
+  assert.equal(d3.scheduleRaw, '0+0+1');
+  assert.equal(d3.mealTiming, 'after_meal');
+  assert.equal(d3.durationRaw, '1 month');
+});
+
 
 

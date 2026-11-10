@@ -25,6 +25,9 @@ export interface PatientProfile {
   pregnancyOrLactation?: boolean;
 }
 
+import type { ImageQualityDiagnostic } from '@/types/kurenix';
+export type { ImageQualityDiagnostic };
+
 export type UploadSlotType = 'PRESCRIPTION' | 'MEDICINE_STRIP' | 'LAB_REPORT';
 
 export interface CompressedImageItem {
@@ -38,6 +41,7 @@ export interface CompressedImageItem {
   originalSizeBytes: number;
   compressedSizeBytes: number;
   compressionRatioPercent: number;
+  qualityCheck: ImageQualityDiagnostic;
 }
 
 export type CompressedMedicalImage = CompressedImageItem;

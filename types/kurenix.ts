@@ -18,6 +18,14 @@ export type MediaSlotHint =
   | 'Medicine Strip (ঔষধের পাতা)'
   | 'Lab Report (টেস্ট রিপোর্ট)';
 
+export interface ImageQualityDiagnostic {
+  status: 'GOOD' | 'BLURRY' | 'FOIL_GLARE' | 'TOO_DARK';
+  sharpnessScore: number;
+  glarePercent: number;
+  warningBn?: string;
+  warningEn?: string;
+}
+
 export interface CompressedMediaItem {
   id: string;
   file: File;
@@ -29,6 +37,7 @@ export interface CompressedMediaItem {
   detectedSlotHint?: MediaSlotHint;
   width?: number;
   height?: number;
+  qualityCheck: ImageQualityDiagnostic;
 }
 
 export interface VoiceNotePayload {

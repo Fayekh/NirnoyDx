@@ -13,12 +13,18 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GlassContainer } from '@/components/ui/liquid-glass';
+import { VerdictDashboard } from '@/components/results/verdict-dashboard';
 import { usePatientStore } from '@/hooks/use-patient-store';
+import {
+  getOfflineVerdicts,
+  clearOfflineVerdicts,
+  type OfflineVerdictRecord,
+} from '@/lib/offline-cache';
 import {
   sanitizeClinicalText,
   translateClinicalTag,
 } from '@/lib/medex-normalizer';
-import { PatientProfile } from '@/types/medical';
+import { ClinicalAuditResponse, PatientProfile } from '@/types/medical';
 import { cn } from '@/lib/utils';
 
 const CONDITION_PRESETS = [
@@ -48,15 +54,143 @@ export default function FamilyProfilesPage() {
     setPageWash,
   } = usePatientStore();
 
-  React.useEffect(() => {
-    setPageWash('none');
-  }, [setPageWash]);
-
   const [editingProfile, setEditingProfile] = useState<PatientProfile | null>(
     null
   );
   const [customConditionInput, setCustomConditionInput] = useState('');
   const [customAllergyInput, setCustomAllergyInput] = useState('');
+  const [offlineVerdicts, setOfflineVerdicts] = useState<
+    OfflineVerdictRecord[]
+  >([]);
+  const [selectedVerdictReport, setSelectedVerdictReport] =
+    useState<ClinicalAuditResponse | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    void getOfflineVerdicts().then((records) => {
+      if (active) {
+        setOfflineVerdicts(records);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [scanHistory]);
+
+  React.useEffect(() => {
+    if (!selectedVerdictReport) {
+      setPageWash('none');
+      return;
+    }
+    const isDanger =
+      selectedVerdictReport.overallSafetyVerdict === 'HIGH_RISK_ALERT' ||
+      selectedVerdictReport.overallStatus === 'DANGER_ALERT';
+    const isCaution =
+      selectedVerdictReport.overallSafetyVerdict === 'NEEDS_DOCTOR_REVIEW' ||
+      selectedVerdictReport.overallStatus === 'CAUTION_NEEDED';
+    setPageWash(isDanger ? 'rose' : isCaution ? 'amber' : 'green');
+  }, [selectedVerdictReport, setPageWash]);
+
+  const mergedRecentChecks = React.useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        id: string;
+        timestamp: string;
+        profileId?: string;
+        profileName: string;
+        verdict: 'ALL_CLEAR' | 'NEEDS_DOCTOR_REVIEW' | 'HIGH_RISK_ALERT';
+        summaryBn: string;
+        summaryEn: string;
+        report: ClinicalAuditResponse;
+      }
+    >();
+
+    for (const ov of offlineVerdicts) {
+      const resp = ov.response as ClinicalAuditResponse;
+      const medList = resp.auditedMedicines || resp.auditItems || [];
+      const medNames = medList
+        .map(
+          (m: any) =>
+            m?.dispensed?.brandName ||
+            m?.prescribed?.brandName ||
+            m?.canonicalGenericName
+        )
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(' · ');
+
+      const verdict =
+        resp.overallSafetyVerdict ||
+        (resp.overallStatus === 'DANGER_ALERT'
+          ? 'HIGH_RISK_ALERT'
+          : resp.overallStatus === 'CAUTION_NEEDED'
+            ? 'NEEDS_DOCTOR_REVIEW'
+            : 'ALL_CLEAR');
+
+      map.set(ov.id, {
+        id: ov.id,
+        timestamp: ov.createdAt,
+        profileId: resp.patientContextUsed?.id,
+        profileName: ov.profileName,
+        verdict,
+        summaryBn:
+          medNames ||
+          resp.overallTitleBn ||
+          resp.patientSummaryBn ||
+          'ঔষধ যাচাই',
+        summaryEn:
+          medNames ||
+          resp.overallTitleEn ||
+          resp.patientSummaryEn ||
+          'Medicine verification',
+        report: resp,
+      });
+    }
+
+    for (const item of scanHistory) {
+      if (!map.has(item.id)) {
+        map.set(item.id, {
+          id: item.id,
+          timestamp: item.timestamp,
+          profileId: item.profileId,
+          profileName: item.profileName,
+          verdict: item.verdict,
+          summaryBn: item.summaryBn,
+          summaryEn: item.summaryEn,
+          report: {
+            detectedMode: item.mode,
+            overallStatus:
+              item.verdict === 'HIGH_RISK_ALERT'
+                ? 'DANGER_ALERT'
+                : item.verdict === 'NEEDS_DOCTOR_REVIEW'
+                  ? 'CAUTION_NEEDED'
+                  : 'ALL_SAFE',
+            overallSafetyVerdict: item.verdict,
+            overallTitleBn: item.summaryBn,
+            overallTitleEn: item.summaryEn,
+            patientSummaryBn: item.summaryBn,
+            patientSummaryEn: item.summaryEn,
+            auditItems: [],
+            auditedMedicines: [],
+            questionsForDoctor: [],
+            timestamp: item.timestamp,
+          },
+        });
+      }
+    }
+
+    return Array.from(map.values()).sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+  }, [offlineVerdicts, scanHistory]);
+
+  const handleClearAllHistory = () => {
+    clearScanHistory();
+    void clearOfflineVerdicts();
+    setOfflineVerdicts([]);
+  };
 
   const handleCreateNew = () => {
     setCustomConditionInput('');
@@ -156,20 +290,15 @@ export default function FamilyProfilesPage() {
   const formatRelativeTimestamp = (iso: string) => {
     try {
       const date = new Date(iso);
-      const diffMs = Date.now() - date.getTime();
-      if (Number.isNaN(diffMs) || diffMs < 60_000) {
-        return language === 'bn' ? 'এইমাত্র' : 'Just now';
+      if (Number.isNaN(date.getTime())) {
+        return language === 'bn' ? 'সম্প্রতি' : 'Recent';
       }
-      const mins = Math.floor(diffMs / 60_000);
-      if (mins < 60) {
-        return language === 'bn' ? `${mins} মিনিট আগে` : `${mins}m ago`;
-      }
-      const hours = Math.floor(mins / 60);
-      if (hours < 24) {
-        return language === 'bn' ? `${hours} ঘণ্টা আগে` : `${hours}h ago`;
-      }
-      const days = Math.floor(hours / 24);
-      return language === 'bn' ? `${days} দিন আগে` : `${days}d ago`;
+      return date.toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-GB', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
     } catch {
       return language === 'bn' ? 'সম্প্রতি' : 'Recent';
     }
@@ -177,13 +306,36 @@ export default function FamilyProfilesPage() {
 
   return (
     <GlassContainer>
-      <div className="space-y-6 pb-8">
-        {/* Editorial Heading */}
-        <div className="pt-2">
-          <h1 className="text-[34px] lg:text-[40px] leading-[1.12] font-bold tracking-tight text-[#111815]">
-            {language === 'bn' ? 'পরিবারের প্রোফাইল' : 'Family profiles'}
-          </h1>
-        </div>
+      <AnimatePresence mode="wait">
+        {selectedVerdictReport ? (
+          <motion.div
+            key="offline-verdict-dashboard"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <VerdictDashboard
+              result={selectedVerdictReport}
+              language={language}
+              onReset={() => setSelectedVerdictReport(null)}
+            />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="family-profiles-overview"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-6 pb-8"
+          >
+            {/* Editorial Heading */}
+            <div className="pt-2">
+              <h1 className="text-[34px] lg:text-[40px] leading-[1.12] font-bold tracking-tight text-[#111815]">
+                {language === 'bn' ? 'পরিবারের প্রোফাইল' : 'Family profiles'}
+              </h1>
+            </div>
 
         {/* Horizontal Tablet & Desktop Split Layout: 7 cols Profiles & Editor / 5 cols Recent Checks */}
         <div className="space-y-6 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-8 md:items-start">
@@ -692,16 +844,16 @@ export default function FamilyProfilesPage() {
             </AnimatePresence>
           </div>
 
-          {/* Right Column (5 cols): Real Recent Checks Section */}
+          {/* Right Column (5 cols): Real Recent Checks Section (Backed by IndexedDB Offline Vault) */}
           <div className="md:col-span-5 space-y-2.5 md:sticky md:top-6">
             <div className="flex items-center justify-between px-1">
               <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
                 {language === 'bn' ? 'পূর্ববর্তী যাচাই' : 'Recent checks'}
               </h2>
-              {scanHistory.length > 0 && (
+              {mergedRecentChecks.length > 0 && (
                 <button
                   type="button"
-                  onClick={clearScanHistory}
+                  onClick={handleClearAllHistory}
                   className="text-[11px] font-semibold text-[#64706A] hover:text-[#C53030] transition-colors cursor-pointer"
                 >
                   {language === 'bn' ? 'ইতিহাস মুছুন' : 'Clear'}
@@ -709,7 +861,7 @@ export default function FamilyProfilesPage() {
               )}
             </div>
 
-            {scanHistory.length === 0 ? (
+            {mergedRecentChecks.length === 0 ? (
               <div className="bg-white rounded-2xl p-6 border border-[#E4EAE6] text-center space-y-3">
                 <div className="w-10 h-10 rounded-full bg-[#EAF0EC] text-[#133829] flex items-center justify-center mx-auto">
                   <ShieldCheck className="w-5 h-5" />
@@ -722,8 +874,8 @@ export default function FamilyProfilesPage() {
                   </p>
                   <p className="text-[12px] text-[#64706A]">
                     {language === 'bn'
-                      ? 'আপনার যাচাই করা প্রেসক্রিপশন ও চেকআপ এখানে সংরক্ষিত থাকবে।'
-                      : 'Your verified prescriptions and check-ups will appear here.'}
+                      ? 'আপনার যাচাই করা প্রেসক্রিপশন ও চেকআপ এখানে অফলাইনে সংরক্ষিত থাকবে।'
+                      : 'Your verified prescriptions and check-ups are cached here for instant offline viewing.'}
                   </p>
                 </div>
                 <Link
@@ -738,7 +890,7 @@ export default function FamilyProfilesPage() {
               </div>
             ) : (
               <div className="space-y-2.5">
-                {scanHistory.slice(0, 8).map((check) => {
+                {mergedRecentChecks.slice(0, 12).map((check) => {
                   const isSafe = check.verdict === 'ALL_CLEAR';
                   const isDanger = check.verdict === 'HIGH_RISK_ALERT';
                   const dotColor = isDanger
@@ -750,15 +902,18 @@ export default function FamilyProfilesPage() {
                   const rawTitle =
                     language === 'bn' ? check.summaryBn : check.summaryEn;
                   const title = sanitizeClinicalText(rawTitle, 90);
-                  const targetHref =
-                    check.mode === 'CLINICAL_TRIAGE' ? '/triage' : '/';
 
                   return (
-                    <Link
-                      href={targetHref}
+                    <button
+                      type="button"
                       key={check.id}
-                      onClick={() => setActiveProfileId(check.profileId)}
-                      className="card-hover-slick bg-white rounded-xl px-4 py-3.5 border border-[#E4EAE6] flex items-center justify-between gap-3"
+                      onClick={() => {
+                        if (check.profileId) {
+                          setActiveProfileId(check.profileId);
+                        }
+                        setSelectedVerdictReport(check.report);
+                      }}
+                      className="card-hover-slick w-full text-left bg-white rounded-xl px-4 py-3.5 border border-[#E4EAE6] flex items-center justify-between gap-3 cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
@@ -776,14 +931,16 @@ export default function FamilyProfilesPage() {
                         </div>
                       </div>
                       <ChevronRight className="w-4 h-4 text-[#75827B] shrink-0" />
-                    </Link>
+                    </button>
                   );
                 })}
               </div>
             )}
           </div>
         </div>
-      </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </GlassContainer>
   );
 }

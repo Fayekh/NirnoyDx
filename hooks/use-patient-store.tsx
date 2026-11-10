@@ -63,41 +63,44 @@ export function PatientStoreProvider({
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    try {
-      const savedLang = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-      if (savedLang === 'bn' || savedLang === 'en') {
-        setLanguageState(savedLang);
-      }
-
-      const rawProfiles = window.localStorage.getItem(
-        FAMILY_PROFILES_STORAGE_KEY
-      );
-      if (rawProfiles) {
-        const parsed = JSON.parse(rawProfiles) as PatientProfile[];
-        if (Array.isArray(parsed)) {
-          setProfiles(parsed);
+    const frameId = window.requestAnimationFrame(() => {
+      try {
+        const savedLang = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+        if (savedLang === 'bn' || savedLang === 'en') {
+          setLanguageState(savedLang);
         }
-      }
 
-      const savedActiveId = window.localStorage.getItem(
-        ACTIVE_PROFILE_ID_STORAGE_KEY
-      );
-      if (savedActiveId) {
-        setActiveProfileIdState(savedActiveId);
-      }
-
-      const rawHistory = window.localStorage.getItem(SCAN_HISTORY_ITEMS_KEY);
-      if (rawHistory) {
-        const parsedHistory = JSON.parse(rawHistory) as ScanHistoryItem[];
-        if (Array.isArray(parsedHistory)) {
-          setScanHistory(parsedHistory);
+        const rawProfiles = window.localStorage.getItem(
+          FAMILY_PROFILES_STORAGE_KEY
+        );
+        if (rawProfiles) {
+          const parsed = JSON.parse(rawProfiles) as PatientProfile[];
+          if (Array.isArray(parsed)) {
+            setProfiles(parsed);
+          }
         }
+
+        const savedActiveId = window.localStorage.getItem(
+          ACTIVE_PROFILE_ID_STORAGE_KEY
+        );
+        if (savedActiveId) {
+          setActiveProfileIdState(savedActiveId);
+        }
+
+        const rawHistory = window.localStorage.getItem(SCAN_HISTORY_ITEMS_KEY);
+        if (rawHistory) {
+          const parsedHistory = JSON.parse(rawHistory) as ScanHistoryItem[];
+          if (Array.isArray(parsedHistory)) {
+            setScanHistory(parsedHistory);
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      } finally {
+        setHydrated(true);
       }
-    } catch {
-      // Ignore storage errors
-    } finally {
-      setHydrated(true);
-    }
+    });
+    return () => window.cancelAnimationFrame(frameId);
   }, []);
 
   useEffect(() => {

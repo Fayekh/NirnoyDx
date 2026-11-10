@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'KureNix — Prescription & Medicine Verifier Bangladesh',
-    short_name: 'KureNix',
+    name: 'NirnoyMed — Prescription & Medicine Verifier Bangladesh',
+    short_name: 'NirnoyMed',
     description:
       'Verify dispensed pharmacy medicine strips against prescriptions, check 21,480+ Bangladesh DGDA drug prices, and run clinical symptom check-ups.',
     start_url: '/',

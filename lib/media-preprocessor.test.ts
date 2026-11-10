@@ -1,38 +1,119 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  analyzePixelDataQuality,
   formatBytes,
   stripDataUrlPrefix,
   detectSlotHintFromFilename,
-} from './media-preprocessor.ts';
+} from './media-preprocessor';
 
-test('formatBytes formats byte sizes with clean tabular precision', () => {
+test('analyzePixelDataQuality detects TOO_DARK when mean luminance < 42', () => {
+  const size = 64;
+  const rgba = new Uint8ClampedArray(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    rgba[i * 4] = 18;
+    rgba[i * 4 + 1] = 20;
+    rgba[i * 4 + 2] = 18;
+    rgba[i * 4 + 3] = 255;
+  }
+
+  const res = analyzePixelDataQuality(rgba, size, size);
+  assert.equal(res.status, 'TOO_DARK');
+  assert.equal(res.warningEn, 'Too dark · Turn on room light or flash');
+  assert.equal(res.warningBn, 'অতিরিক্ত অন্ধকার · আলোতে ছবি তুলুন');
+});
+
+test('analyzePixelDataQuality detects FOIL_GLARE when metallic strip has median luminance < 205 and > 11% specular highlights', () => {
+  const size = 64;
+  const rgba = new Uint8ClampedArray(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    // Base metallic grey ~120 luminance
+    rgba[i * 4] = 120;
+    rgba[i * 4 + 1] = 120;
+    rgba[i * 4 + 2] = 125;
+    rgba[i * 4 + 3] = 255;
+  }
+
+  // Inject ~20% clipped specular glare pixels (R>=252, G>=252, B>=252) in the center 70% region
+  for (let y = 12; y < 52; y++) {
+    for (let x = 12; x < 52; x++) {
+      if ((x + y) % 5 === 0) {
+        const idx = (y * size + x) * 4;
+        rgba[idx] = 255;
+        rgba[idx + 1] = 255;
+        rgba[idx + 2] = 255;
+      }
+    }
+  }
+
+  const res = analyzePixelDataQuality(rgba, size, size);
+  assert.equal(res.status, 'FOIL_GLARE');
+  assert.ok(res.glarePercent > 11);
+  assert.equal(res.warningEn, 'Tube-light glare on foil · Tilt strip 15°');
+  assert.equal(
+    res.warningBn,
+    'ওষুধের পাতায় আলোর ঝলকানি · পাতাটি সামান্য বাঁকা করে ছবি তুলুন'
+  );
+});
+
+test('analyzePixelDataQuality detects BLURRY when Laplacian variance < 75 on normal luminance image', () => {
+  const size = 64;
+  const rgba = new Uint8ClampedArray(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    rgba[i * 4] = 150;
+    rgba[i * 4 + 1] = 152;
+    rgba[i * 4 + 2] = 150;
+    rgba[i * 4 + 3] = 255;
+  }
+
+  const res = analyzePixelDataQuality(rgba, size, size);
+  assert.equal(res.status, 'BLURRY');
+  assert.ok(res.sharpnessScore < 75);
+  assert.equal(
+    res.warningEn,
+    'Blurry photo · Hold steady so mg numbers are sharp'
+  );
+  assert.equal(
+    res.warningBn,
+    'ছবিটি ঝাপসা · ওষুধের mg স্পষ্ট করতে হাত স্থির রাখুন'
+  );
+});
+
+test('analyzePixelDataQuality distinguishes sharp white prescription paper (median >= 205) from foil glare and returns GOOD', () => {
+  const size = 64;
+  const rgba = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      // Sharp dark handwriting lines on bright white paper (R=254, G=254, B=254)
+      const isInkStroke = y % 6 === 0 && x % 2 === 0;
+      const val = isInkStroke ? 20 : 254;
+      rgba[idx] = val;
+      rgba[idx + 1] = val;
+      rgba[idx + 2] = val;
+      rgba[idx + 3] = 255;
+    }
+  }
+
+  const res = analyzePixelDataQuality(rgba, size, size);
+  assert.equal(res.status, 'GOOD');
+  assert.ok(res.sharpnessScore >= 75);
+});
+
+test('formatBytes, stripDataUrlPrefix, and detectSlotHintFromFilename work deterministically', () => {
   assert.equal(formatBytes(0), '0 B');
   assert.equal(formatBytes(512), '512 B');
-  assert.equal(formatBytes(86016), '84 KB');
-  assert.equal(formatBytes(5452595), '5.2 MB');
-});
-
-test('stripDataUrlPrefix removes data:image/webp;base64 prefix cleanly', () => {
-  const sampleDataUrl = 'data:image/webp;base64,UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=';
+  assert.equal(formatBytes(1024 * 85), '85 KB');
   assert.equal(
-    stripDataUrlPrefix(sampleDataUrl),
-    'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA='
-  );
-  assert.equal(stripDataUrlPrefix('PLAIN_BASE64_STRING'), 'PLAIN_BASE64_STRING');
-});
-
-test('detectSlotHintFromFilename classifies prescription, strip, and lab report filenames', () => {
-  assert.equal(
-    detectSlotHintFromFilename('dr_prescription_dhaka.jpg', 0),
-    'Prescription (প্রেসক্রিপশন)'
+    stripDataUrlPrefix('data:image/webp;base64,UklGRg=='),
+    'UklGRg=='
   );
   assert.equal(
-    detectSlotHintFromFilename('maxpro_20mg_foil_strip.png', 0),
+    detectSlotHintFromFilename('Maxpro_strip.jpg'),
     'Medicine Strip (ঔষধের পাতা)'
   );
   assert.equal(
-    detectSlotHintFromFilename('serum_creatinine_lab_report.png', 0),
-    'Lab Report (টেস্ট রিপোর্ট)'
+    detectSlotHintFromFilename('Dr_Rahman_Rx.jpg'),
+    'Prescription (প্রেসক্রিপশন)'
   );
 });

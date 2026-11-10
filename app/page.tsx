@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   Pill,
   ShieldCheck,
@@ -17,6 +18,7 @@ import { SmartUploadTray } from '@/components/intake/smart-upload-tray';
 import { VoiceSymptomBar } from '@/components/intake/voice-symptom-bar';
 import { VerdictDashboard } from '@/components/results/verdict-dashboard';
 import { usePatientStore } from '@/hooks/use-patient-store';
+import { saveOfflineVerdict } from '@/lib/offline-cache';
 import { translateClinicalTag } from '@/lib/medex-normalizer';
 import {
   CompressedMedicalImage,
@@ -44,6 +46,10 @@ export default function VerifyMedicinePage() {
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [auditResult, setAuditResult] = useState<ClinicalAuditResponse | null>(
     null
+  );
+
+  const flaggedImage = images.find(
+    (img) => img.qualityCheck && img.qualityCheck.status !== 'GOOD'
   );
 
   React.useEffect(() => {
@@ -107,6 +113,7 @@ export default function VerifyMedicinePage() {
         );
       } else {
         setAuditResult(data);
+        const scanId = `scan-${Date.now()}`;
         const medList = data.auditedMedicines || data.auditItems || [];
         const medNames = medList
           .map(
@@ -119,8 +126,10 @@ export default function VerifyMedicinePage() {
           .slice(0, 3)
           .join(' · ');
 
+        void saveOfflineVerdict(scanId, activeProfile.name, data);
+
         saveScanToHistory({
-          id: `scan-${Date.now()}`,
+          id: scanId,
           timestamp: new Date().toISOString(),
           profileId: activeProfile.id,
           profileName: activeProfile.name,
@@ -317,14 +326,22 @@ export default function VerifyMedicinePage() {
                         ? '২১,০০০+ বাংলাদেশি ব্র্যান্ড ও জেনেরিক ডাটাবেস সংযুক্ত'
                         : '21,000+ BD brand & generic cross-check ready'}
                     </span>
-                    <span className="font-semibold text-[#133829] tabular-nums">
-                      {images.length}/12 {language === 'bn' ? 'ছবি' : 'photos'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {flaggedImage && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FBF0D1] px-2.5 py-0.5 text-[11px] font-semibold text-[#8A4D0B]">
+                          <AlertTriangle className="w-3 h-3 text-[#B46914]" />
+                          {language === 'bn' ? 'ছবি যাচাই করুন' : 'Check photo quality'}
+                        </span>
+                      )}
+                      <span className="font-semibold text-[#133829] tabular-nums">
+                        {images.length}/12 {language === 'bn' ? 'ছবি' : 'photos'}
+                      </span>
+                    </div>
                   </div>
                 </motion.div>
               </div>
 
-              {/* Mobile-only Glassmorphic Concentric Camera Upload Tray */}
+              {/* Mobile-only Concentric Camera Upload Tray */}
               <div className="md:hidden">
                 <SmartUploadTray
                   images={images}

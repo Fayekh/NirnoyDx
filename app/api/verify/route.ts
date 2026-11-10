@@ -252,7 +252,7 @@ export async function POST(req: NextRequest) {
           }
         : undefined,
       disclaimerBn:
-        'সতর্কীকরণ: KureNix ডিরেক্টরেট জেনারেল অব ড্রাগ অ্যাডমিনিস্ট্রেশন (DGDA) ও MedEx জেনেরিক তথ্যের ভিত্তিতে ঔষধ যাচাই করে। এটি রেজিস্টার্ড চিকিৎসকের বিকল্প নয়।',
+        'সতর্কীকরণ: NirnoyMed ডিরেক্টরেট জেনারেল অব ড্রাগ অ্যাডমিনিস্ট্রেশন (DGDA) ও MedEx জেনেরিক তথ্যের ভিত্তিতে ঔষধ যাচাই করে। এটি রেজিস্টার্ড চিকিৎসকের বিকল্প নয়।',
       modelUsed: auditResponse.meta.modelUsed,
       timestamp: new Date().toISOString(),
     };

@@ -400,7 +400,7 @@ export async function runDeterministicClinicalAudit(
           explanationBn:
             'প্রেসক্রিপশনের এই ঔষধটির হাতের লেখা শতভাগ স্পষ্ট নয়। অনুমানের ওপর নির্ভর না করে ঔষধ খাওয়ার আগে ডাক্তার বা রেজিস্টার্ড ফার্মাসিস্টকে দেখিয়ে নিশ্চিত হয়ে নিন।',
           explanationEn:
-            'Handwriting confidence on this line is below our safety threshold (<82%). KureNix never guesses on ambiguous handwriting—please verify directly with your physician or pharmacist.',
+            'Handwriting confidence on this line is below our safety threshold (<82%). NirnoyMed never guesses on ambiguous handwriting—please verify directly with your physician or pharmacist.',
           purposePlainBn: purpose.bn,
           purposePlainEn: purpose.en,
           schedule,
