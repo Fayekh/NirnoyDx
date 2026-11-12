@@ -257,7 +257,7 @@ export function FamilyProfileBar({
           <div className="flex items-center gap-2">
             <UserCheck className="h-4 w-4 text-violet-700 shrink-0" />
             <span className="text-xs sm:text-sm font-semibold text-slate-900">
-              Family Patient Vault · কার জন্য ঔষধ যাচাই করছেন?
+              কার জন্য ঔষধ যাচাই করছেন?
             </span>
           </div>
 

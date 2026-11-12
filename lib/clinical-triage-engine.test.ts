@@ -1,0 +1,235 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  normalizeToMemberProfile,
+  mergeProfileAutoUpdates,
+  extractSilentEntitiesRound0,
+  detectRedFlagShortCircuit,
+  runDeterministicAdaptiveTriageStep,
+  filterSpecialistsByKeyAndCity,
+} from './clinical-triage-engine';
+
+test('normalizeToMemberProfile and mergeProfileAutoUpdates enrich Tier 1 MemberProfile and backgroundVault', () => {
+  const base = normalizeToMemberProfile({
+    id: 'mother-1',
+    name: 'Rahima Begum',
+    age: 48,
+    sex: 'Female',
+    conditions: ['Gastric'],
+    allergies: ['Penicillin'],
+    regularMedications: ['Sergel 20'],
+    baselineLabNotes: 'Serum Creatinine 1.4 mg/dL',
+  });
+
+  assert.equal(base.sex, 'Female');
+  assert.equal(base.gender, 'Female');
+  assert.ok(base.conditions.includes('Gastric/PUD'));
+  assert.equal(base.backgroundVault.city, 'Rajshahi');
+
+  const { updatedProfile, updatedFieldsLabels } = mergeProfileAutoUpdates(
+    base,
+    {
+      conditionsToAdd: ['Hypertension (HTN)'],
+      pastSurgicalHistoryToAdd: ['LUCS (C-Section)'],
+      personalHabitsToAdd: ['Betel leaf (Paan/Jorda)'],
+      lmpDate: 'Post-menopausal',
+      maritalStatus: 'Married',
+      occupation: 'Homemaker',
+      waterSupply: 'Filtered',
+    }
+  );
+
+  assert.ok(updatedProfile.conditions.includes('Hypertension (HTN)'));
+  assert.ok(
+    updatedProfile.backgroundVault.pastSurgicalHistory.includes(
+      'LUCS (C-Section)'
+    )
+  );
+  assert.ok(
+    updatedProfile.backgroundVault.personalHabits.includes(
+      'Betel leaf (Paan/Jorda)'
+    )
+  );
+  assert.equal(
+    updatedProfile.backgroundVault.femaleHistory.lmpDate,
+    'Post-menopausal'
+  );
+  assert.equal(updatedProfile.backgroundVault.maritalStatus, 'Married');
+  assert.equal(updatedProfile.backgroundVault.occupation, 'Homemaker');
+  assert.equal(
+    updatedProfile.backgroundVault.socioeconomicWater.waterSupply,
+    'Filtered'
+  );
+  assert.ok(updatedFieldsLabels.length >= 6);
+});
+
+test('Round 0 Silent Entity Extraction parses Bangla RHC pain + bilious vomiting and skips already-answered questions', () => {
+  const motherProfile = normalizeToMemberProfile({
+    id: 'mother-1',
+    name: 'Ayesha Mother',
+    age: 48,
+    sex: 'Female',
+    conditions: ['Gastric/PUD'],
+    baselineLabNotes: 'Serum Creatinine 1.4 mg/dL, Mild Fatty Liver on USG',
+  });
+
+  const statement =
+    'আমার মায়ের ১ ঘন্টা ধরে পেটের ডান দিকে প্রচন্ড ব্যথা হচ্ছে এবং সবুজ রঙের বমি হয়েছে';
+
+  const extracted = extractSilentEntitiesRound0(statement, motherProfile);
+  assert.equal(
+    extracted.hpiStructured.painAnalysis?.site,
+    'Right hypochondrium (Upper right abdomen)'
+  );
+  assert.equal(extracted.hpiStructured.vomiting.present, true);
+  assert.ok(
+    extracted.hpiStructured.vomiting.contentAndColor?.includes('Bilious')
+  );
+
+  // Run Round 0 via orchestrator: should NOT ask pain.site or vomiting.details again
+  const step0 = runDeterministicAdaptiveTriageStep({
+    memberProfile: motherProfile,
+    initialStatement: statement,
+    currentRound: 0,
+    language: 'bn',
+  });
+
+  assert.equal(step0.isComplete, false);
+  assert.equal(step0.currentRound, 1);
+  assert.ok(step0.nextQuestions.length > 0 && step0.nextQuestions.length <= 3);
+  const askedTargets = step0.nextQuestions.map((q) => q.targetField);
+  assert.ok(!askedTargets.includes('pain.site'));
+  assert.ok(!askedTargets.includes('vomiting.details'));
+});
+
+test('Red-Flag Short-Circuit immediately completes on Round 0 with urgency RED for crushing chest pain radiating to left arm', () => {
+  const fatherProfile = normalizeToMemberProfile({
+    id: 'father-1',
+    name: 'Rahim Uddin',
+    age: 58,
+    sex: 'Male',
+    conditions: ['Hypertension (HTN)', 'Type-2 Diabetes (DM)'],
+  });
+
+  const statement =
+    'Severe crushing chest pain radiating to left arm and jaw with sweating for 30 minutes';
+
+  assert.equal(
+    detectRedFlagShortCircuit(
+      statement,
+      extractSilentEntitiesRound0(statement, fatherProfile).hpiStructured,
+      fatherProfile
+    ),
+    true
+  );
+
+  const step0 = runDeterministicAdaptiveTriageStep({
+    memberProfile: fatherProfile,
+    initialStatement: statement,
+    currentRound: 0,
+    language: 'en',
+  });
+
+  assert.equal(step0.isComplete, true);
+  assert.equal(step0.redFlagShortCircuit, true);
+  assert.equal(step0.nextQuestions.length, 0);
+  assert.equal(step0.caseSheet?.triageOutput.urgency, 'RED');
+  assert.equal(
+    step0.caseSheet?.triageOutput.recommendedSpecialtyKey,
+    'CARDIOLOGY'
+  );
+});
+
+test('Multi-round completion generates MBBS HPI prose, filters baseline Creatinine from workup, and warns against NSAIDs', () => {
+  const motherProfile = normalizeToMemberProfile({
+    id: 'mother-1',
+    name: 'Fatema Begum',
+    age: 48,
+    sex: 'Female',
+    conditions: ['Gastric/PUD', 'Kidney Disease (CKD)'],
+    allergies: ['Aspirin/NSAIDs'],
+    regularMedications: ['Sergel 20', 'Bizoran 5/20'],
+    baselineLabNotes: 'Serum Creatinine 1.4 mg/dL, Mild Fatty Liver on USG',
+  });
+
+  const statement =
+    'My mother has severe upper right stomach pain for 1.5 hours and vomited greenish liquid';
+
+  const finalStep = runDeterministicAdaptiveTriageStep({
+    memberProfile: motherProfile,
+    initialStatement: statement,
+    currentRound: 2,
+    forceComplete: true,
+    roundAnswers: [
+      {
+        questionId: 'q_pain_character_radiation',
+        targetField: 'pain.characterAndRadiation',
+        targetTier: 'HPI',
+        selectedValues: [
+          'Colicky cramping pain',
+          'Radiating to back and right shoulder',
+        ],
+      },
+      {
+        questionId: 'q_fever_check',
+        targetField: 'fever',
+        targetTier: 'HPI',
+        selectedValues: ['No fever'],
+      },
+      {
+        questionId: 'q_episode_self_med',
+        targetField: 'episodeSelfMedication',
+        targetTier: 'HPI',
+        selectedValues: ['Tab. Sergel 20mg'],
+      },
+      {
+        questionId: 'q_profile_surgery',
+        targetField: 'profile.pastSurgicalHistory',
+        targetTier: 'PROFILE',
+        selectedValues: ['LUCS (C-Section)'],
+      },
+    ],
+    language: 'en',
+  });
+
+  assert.equal(finalStep.isComplete, true);
+  assert.ok(finalStep.caseSheet);
+  const sheet = finalStep.caseSheet!;
+  assert.match(sheet.shareCode, /^CS-\d{4}[A-Z]$/);
+  assert.ok(sheet.hpiClinicalProse.includes('48-year-old'));
+  assert.ok(sheet.hpiClinicalProse.includes('right hypochondrium'));
+  assert.ok(sheet.hpiClinicalProse.includes('No history of'));
+  assert.ok(sheet.hpiClinicalProse.includes('Sergel 20mg'));
+
+  // NSAID safety warning and fasting USG note must be present
+  assert.ok(
+    sheet.triageOutput.preConsultationSafetyNotesEn.some((n) =>
+      n.includes('NSAID')
+    )
+  );
+  assert.ok(
+    sheet.triageOutput.preConsultationSafetyNotesEn.some((n) =>
+      n.includes('NPO')
+    )
+  );
+
+  // Profile auto-updates should capture LUCS surgery
+  assert.ok(
+    finalStep.profileAutoUpdates.pastSurgicalHistoryToAdd?.includes(
+      'LUCS (C-Section)'
+    )
+  );
+});
+
+test('filterSpecialistsByKeyAndCity returns matching Rajshahi and Dhaka specialists', () => {
+  const rajGastro = filterSpecialistsByKeyAndCity(
+    'GASTROENTEROLOGY',
+    'Rajshahi'
+  );
+  assert.ok(rajGastro.length >= 2);
+  assert.ok(rajGastro.every((d) => d.city === 'Rajshahi'));
+
+  const dhakaCardio = filterSpecialistsByKeyAndCity('CARDIOLOGY', 'Dhaka');
+  assert.ok(dhakaCardio.length >= 1);
+  assert.equal(dhakaCardio[0].city, 'Dhaka');
+});

@@ -21,31 +21,32 @@ const ibmPlexMono = IBM_Plex_Mono({
 const APP_BASE_URL =
   process.env.APP_URL ||
   process.env.NEXT_PUBLIC_APP_URL ||
-  'https://nirnoymed.health';
+  'https://nirnoydx.health';
 
-const SEO_TITLE = 'NirnoyMed — Prescription & Medicine Verifier Bangladesh';
+const SEO_TITLE = 'NirnoyDx — Prescription & Medicine Verifier Bangladesh';
 const SEO_DESCRIPTION =
-  'Verify dispensed pharmacy medicine strips against prescriptions, check 21,480+ Bangladesh DGDA drug prices, and run clinical symptom check-ups.';
+  'Verify dispensed pharmacy medicine strips against prescriptions, check live nearby pharmacy stock radar, compare 21,480+ Bangladesh DGDA drug prices, and run clinical symptom check-ups.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_BASE_URL),
   title: {
     default: SEO_TITLE,
-    template: '%s | NirnoyMed Bangladesh',
+    template: '%s | NirnoyDx Bangladesh',
   },
   description: SEO_DESCRIPTION,
-  applicationName: 'NirnoyMed',
-  authors: [{ name: 'NirnoyMed Clinical Engineering' }],
-  creator: 'NirnoyMed',
-  publisher: 'NirnoyMed',
+  applicationName: 'NirnoyDx',
+  authors: [{ name: 'NirnoyDx Clinical Engineering' }],
+  creator: 'NirnoyDx',
+  publisher: 'NirnoyDx',
   category: 'medical',
   keywords: [
-    'NirnoyMed',
-    'নির্ণয়মেড',
+    'NirnoyDx',
+    'নির্ণয়ডিএক্স',
     'নির্ণয়',
     'prescription verifier Bangladesh',
     'medicine verification Bangladesh',
     'pharmacy strip checker',
+    'nearby pharmacy stock radar Bangladesh',
     'DGDA medicine price Bangladesh',
     'MedEx Bangladesh medicine directory',
     'generic medicine finder Bangladesh',
@@ -68,7 +69,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'NirnoyMed',
+    title: 'NirnoyDx',
   },
   formatDetection: {
     telephone: false,
@@ -77,7 +78,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: 'website',
-    siteName: 'NirnoyMed',
+    siteName: 'NirnoyDx',
     title: SEO_TITLE,
     description: SEO_DESCRIPTION,
     url: '/',
@@ -115,8 +116,8 @@ const STRUCTURED_DATA_JSON_LD = {
     {
       '@type': 'WebApplication',
       '@id': `${APP_BASE_URL}/#webapp`,
-      name: 'NirnoyMed',
-      alternateName: 'NirnoyMed — Prescription & Medicine Verifier Bangladesh',
+      name: 'NirnoyDx',
+      alternateName: 'NirnoyDx — Prescription & Medicine Verifier Bangladesh',
       url: APP_BASE_URL,
       applicationCategory: 'HealthApplication',
       operatingSystem: 'All',
@@ -133,6 +134,7 @@ const STRUCTURED_DATA_JSON_LD = {
       },
       featureList: [
         'Prescription vs. dispensed pharmacy strip verification',
+        'Live nearby pharmacy stock radar and 1-tap pharmacist counter mode',
         '21,480+ Bangladesh DGDA brand & generic medicine price directory',
         'Bilingual Bangla and English clinical safety explanations',
         'Patient & family profile contraindication and allergy checks',
@@ -142,7 +144,7 @@ const STRUCTURED_DATA_JSON_LD = {
     {
       '@type': 'MedicalOrganization',
       '@id': `${APP_BASE_URL}/#organization`,
-      name: 'NirnoyMed',
+      name: 'NirnoyDx',
       url: APP_BASE_URL,
       areaServed: {
         '@type': 'Country',
@@ -155,18 +157,18 @@ const STRUCTURED_DATA_JSON_LD = {
       mainEntity: [
         {
           '@type': 'Question',
-          name: 'How does NirnoyMed verify dispensed medicines against a prescription?',
+          name: 'How does NirnoyDx verify dispensed medicines against a prescription?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Upload photos of your doctor’s prescription and the medicine strips dispensed by the pharmacy. NirnoyMed cross-checks the active generic ingredients, dosage strength, and patient safety profile against 21,480+ indexed Bangladesh medicines.',
+            text: 'Upload photos of your doctor’s prescription and the medicine strips dispensed by the pharmacy. NirnoyDx cross-checks the active generic ingredients, dosage strength, and patient safety profile against 21,480+ indexed Bangladesh medicines.',
           },
         },
         {
           '@type': 'Question',
-          name: 'Can I check official DGDA medicine prices and generic alternatives in Bangladesh?',
+          name: 'Can I check official DGDA medicine prices and nearby pharmacy stock in Bangladesh?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. The NirnoyMed Medicine Directory lets you search over 21,480 brand-name medicines and 1,800+ generics in Bangladesh to view unit prices, indications, precautions, and verified same-generic alternatives.',
+            text: 'Yes. The NirnoyDx Medicine Directory lets you search over 21,480 brand-name medicines and 1,800+ generics in Bangladesh to view unit prices, alternatives, and live nearby partner pharmacy stock.',
           },
         },
       ],

@@ -1,0 +1,2390 @@
+import type {
+  ChiefComplaintEntry,
+  ClinicalCaseSheet,
+  ClinicalTriageRequestPayload,
+  ClinicalTriageResponsePayload,
+  DifferentialDiagnosisItem,
+  ExtractedEntityBadge,
+  HPIStructured,
+  MaritalStatusOption,
+  MemberBackgroundVault,
+  MemberProfile,
+  ProfileAutoUpdatePayload,
+  SpecialistDoctorItem,
+  SpecialtyKey,
+  TapChipQuestion,
+  TriageAnswerSubmission,
+  TriageOutputStructured,
+} from '@/types/clinical-case-sheet';
+import type { PatientProfile } from '@/types/medical';
+
+export const CORE_COMORBIDITY_CHIPS: {
+  value: string;
+  labelEn: string;
+  labelBn: string;
+}[] = [
+  {
+    value: 'Gastric/PUD',
+    labelEn: 'Gastric/PUD',
+    labelBn: 'গ্যাস্ট্রিক / আলসার (PUD)',
+  },
+  {
+    value: 'Hypertension (HTN)',
+    labelEn: 'Hypertension (HTN)',
+    labelBn: 'উচ্চ রক্তচাপ (HTN)',
+  },
+  {
+    value: 'Type-2 Diabetes (DM)',
+    labelEn: 'Type-2 Diabetes (DM)',
+    labelBn: 'ডায়াবেটিস (DM)',
+  },
+  {
+    value: 'Asthma/COPD',
+    labelEn: 'Asthma/COPD',
+    labelBn: 'অ্যাজমা / শ্বাসকষ্ট (COPD)',
+  },
+  {
+    value: 'Kidney Disease (CKD)',
+    labelEn: 'Kidney Disease (CKD)',
+    labelBn: 'কিডনি রোগ (CKD)',
+  },
+  {
+    value: 'Ischemic Heart Disease (IHD)',
+    labelEn: 'Ischemic Heart Disease (IHD)',
+    labelBn: 'হৃদরোগ (IHD)',
+  },
+  {
+    value: 'Tuberculosis (TB)',
+    labelEn: 'Tuberculosis (TB)',
+    labelBn: 'যক্ষ্মা (TB)',
+  },
+  {
+    value: 'Liver Disease',
+    labelEn: 'Liver Disease',
+    labelBn: 'লিভার রোগ',
+  },
+];
+
+export const CORE_ALLERGY_CHIPS: {
+  value: string;
+  labelEn: string;
+  labelBn: string;
+}[] = [
+  { value: 'Penicillin', labelEn: 'Penicillin', labelBn: 'পেনিসিলিন' },
+  { value: 'Sulfa', labelEn: 'Sulfa', labelBn: 'সালফা ড্রাগ' },
+  {
+    value: 'Aspirin/NSAIDs',
+    labelEn: 'Aspirin/NSAIDs',
+    labelBn: 'ব্যথার ঔষধ (Aspirin/NSAIDs)',
+  },
+];
+
+export const COMMON_REGULAR_MEDICATIONS: string[] = [
+  'Bizoran 5/20',
+  'Comet 500',
+  'Sergel 20',
+  'Monas 10',
+  'Bislol 2.5',
+  'Amaryl 2',
+  'Maxpro 20',
+];
+
+export function createDefaultBackgroundVault(
+  city = 'Rajshahi'
+): MemberBackgroundVault {
+  return {
+    occupation: '',
+    maritalStatus: '',
+    address: '',
+    city: city || 'Rajshahi',
+    pastSurgicalHistory: [],
+    personalHabits: [],
+    familyHistory: [],
+    socioeconomicWater: {
+      waterSupply: '',
+      housing: '',
+      economicStatus: '',
+    },
+    immunizationNotes: '',
+    femaleHistory: {
+      lmpDate: '',
+      cycleRegularity: '',
+      flowDurationDays: '',
+      ageOfMenarche: '',
+      ageOfLastChild: '',
+    },
+  };
+}
+
+export function createEmptyHpiStructured(): HPIStructured {
+  return {
+    painAnalysis: null,
+    fever: { present: null },
+    vomiting: { present: null },
+    constitutionalRedFlags: { weightLoss: null, anorexia: null },
+    visceralHabits: {},
+    episodeSelfMedication: [],
+    pertinentPositives: [],
+    pertinentNegatives: [],
+  };
+}
+
+function normalizeCanonicalConditionTag(tag: string): string {
+  const t = tag.trim();
+  const lower = t.toLowerCase();
+  if (lower === 'gastric' || lower === 'gastric/ulcer' || lower === 'pud') {
+    return 'Gastric/PUD';
+  }
+  if (lower === 'hypertension' || lower === 'high bp' || lower === 'htn') {
+    return 'Hypertension (HTN)';
+  }
+  if (
+    lower === 'diabetes' ||
+    lower === 'type-2 diabetes' ||
+    lower === 'dm'
+  ) {
+    return 'Type-2 Diabetes (DM)';
+  }
+  if (lower === 'asthma' || lower === 'copd') {
+    return 'Asthma/COPD';
+  }
+  if (
+    lower === 'ckd stage 2' ||
+    lower === 'kidney issue' ||
+    lower === 'kidney care' ||
+    lower === 'ckd'
+  ) {
+    return 'Kidney Disease (CKD)';
+  }
+  if (lower === 'heart disease' || lower === 'ihd') {
+    return 'Ischemic Heart Disease (IHD)';
+  }
+  if (lower === 'tb' || lower === 'tuberculosis') {
+    return 'Tuberculosis (TB)';
+  }
+  return t;
+}
+
+/**
+ * Normalizes any legacy `PatientProfile` or partial `MemberProfile` into a complete Tier 1 `MemberProfile`
+ * while keeping legacy fields (`gender`, `chronicConditions`, `healthNotes`, `pregnancyOrLactation`) synced.
+ */
+export function normalizeToMemberProfile(
+  raw?: Partial<PatientProfile> & Partial<MemberProfile>
+): MemberProfile {
+  const sex: 'Male' | 'Female' | 'Other' =
+    raw?.sex === 'Male' || raw?.sex === 'Female' || raw?.sex === 'Other'
+      ? raw.sex
+      : raw?.gender === 'Male' ||
+          raw?.gender === 'Female' ||
+          raw?.gender === 'Other'
+        ? raw.gender
+        : 'Female';
+
+  const isPregnant =
+    sex === 'Female'
+      ? Boolean(
+          raw?.isPregnantOrBreastfeeding ??
+            raw?.pregnancyOrLactation ??
+            raw?.isPregnantOrLactating ??
+            false
+        )
+      : false;
+
+  const rawConditions = Array.isArray(raw?.conditions)
+    ? raw.conditions
+    : Array.isArray(raw?.chronicConditions)
+      ? raw.chronicConditions
+      : [];
+  const dedupedConditions = Array.from(
+    new Set(rawConditions.map(normalizeCanonicalConditionTag).filter(Boolean))
+  );
+
+  const dedupedAllergies = Array.from(
+    new Set((raw?.allergies || []).map((a) => a.trim()).filter(Boolean))
+  );
+
+  const dedupedRegularMeds = Array.from(
+    new Set(
+      (raw?.regularMedications || []).map((m) => m.trim()).filter(Boolean)
+    )
+  );
+
+  const baselineLabNotes = (
+    raw?.baselineLabNotes ??
+    raw?.healthNotes ??
+    ''
+  ).trim();
+
+  const defaultVault = createDefaultBackgroundVault(
+    raw?.backgroundVault?.city || 'Rajshahi'
+  );
+  const incomingVault = raw?.backgroundVault;
+
+  const mergedVault: MemberBackgroundVault = {
+    occupation: incomingVault?.occupation?.trim() || defaultVault.occupation,
+    maritalStatus:
+      incomingVault?.maritalStatus !== undefined
+        ? incomingVault.maritalStatus
+        : defaultVault.maritalStatus,
+    address: incomingVault?.address?.trim() || defaultVault.address,
+    city: incomingVault?.city?.trim() || defaultVault.city,
+    pastSurgicalHistory: Array.from(
+      new Set(
+        (incomingVault?.pastSurgicalHistory || [])
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    ),
+    personalHabits: Array.from(
+      new Set(
+        (incomingVault?.personalHabits || [])
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    ),
+    familyHistory: Array.from(
+      new Set(
+        (incomingVault?.familyHistory || [])
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    ),
+    socioeconomicWater: {
+      waterSupply: incomingVault?.socioeconomicWater?.waterSupply || '',
+      housing: incomingVault?.socioeconomicWater?.housing || '',
+      economicStatus: incomingVault?.socioeconomicWater?.economicStatus || '',
+    },
+    immunizationNotes: incomingVault?.immunizationNotes?.trim() || '',
+    femaleHistory: {
+      lmpDate: incomingVault?.femaleHistory?.lmpDate || '',
+      cycleRegularity: incomingVault?.femaleHistory?.cycleRegularity || '',
+      flowDurationDays: incomingVault?.femaleHistory?.flowDurationDays || '',
+      ageOfMenarche: incomingVault?.femaleHistory?.ageOfMenarche || '',
+      ageOfLastChild: incomingVault?.femaleHistory?.ageOfLastChild || '',
+    },
+  };
+
+  return {
+    id: raw?.id || 'general_patient',
+    name: (raw?.name || 'Ayesha').trim(),
+    relation: raw?.relation || 'Self',
+    age: typeof raw?.age === 'number' && raw.age >= 0 ? raw.age : 31,
+    sex,
+    gender: sex,
+    weightKg: raw?.weightKg ?? 60,
+    isPregnantOrBreastfeeding: isPregnant,
+    pregnancyOrLactation: isPregnant,
+    isPregnantOrLactating: isPregnant,
+    conditions: dedupedConditions,
+    chronicConditions: dedupedConditions,
+    allergies: dedupedAllergies,
+    regularMedications: dedupedRegularMeds,
+    baselineLabNotes,
+    healthNotes: baselineLabNotes,
+    backgroundVault: mergedVault,
+  };
+}
+
+/**
+ * Merges newly discovered permanent patient facts (`targetTier: 'PROFILE'`) into the MemberProfile
+ * and returns a list of human-readable labels describing what was auto-saved.
+ */
+export function mergeProfileAutoUpdates(
+  profile: MemberProfile,
+  updates?: ProfileAutoUpdatePayload | null
+): {
+  updatedProfile: MemberProfile;
+  updatedFieldsLabels: string[];
+} {
+  const current = normalizeToMemberProfile(profile);
+  if (!updates) {
+    return { updatedProfile: current, updatedFieldsLabels: [] };
+  }
+
+  const labels: string[] = [];
+  const nextConditions = [...current.conditions];
+  if (Array.isArray(updates.conditionsToAdd)) {
+    for (const rawC of updates.conditionsToAdd) {
+      if (!rawC || rawC === 'None') continue;
+      const canon = normalizeCanonicalConditionTag(rawC);
+      if (canon && !nextConditions.includes(canon)) {
+        nextConditions.push(canon);
+        labels.push(`Condition: ${canon}`);
+      }
+    }
+  }
+
+  const nextAllergies = [...current.allergies];
+  if (Array.isArray(updates.allergiesToAdd)) {
+    for (const rawA of updates.allergiesToAdd) {
+      if (!rawA || rawA === 'None') continue;
+      if (!nextAllergies.includes(rawA.trim())) {
+        nextAllergies.push(rawA.trim());
+        labels.push(`Allergy: ${rawA.trim()}`);
+      }
+    }
+  }
+
+  const nextRegularMeds = [...current.regularMedications];
+  if (Array.isArray(updates.regularMedicationsToAdd)) {
+    for (const rawM of updates.regularMedicationsToAdd) {
+      if (!rawM || rawM === 'None') continue;
+      if (!nextRegularMeds.includes(rawM.trim())) {
+        nextRegularMeds.push(rawM.trim());
+        labels.push(`Regular Med: ${rawM.trim()}`);
+      }
+    }
+  }
+
+  let nextLabNotes = current.baselineLabNotes;
+  if (
+    updates.baselineLabNotesToAppend &&
+    updates.baselineLabNotesToAppend.trim() &&
+    !nextLabNotes.includes(updates.baselineLabNotesToAppend.trim())
+  ) {
+    nextLabNotes = nextLabNotes
+      ? `${nextLabNotes}; ${updates.baselineLabNotesToAppend.trim()}`
+      : updates.baselineLabNotesToAppend.trim();
+    labels.push(`Lab Note: ${updates.baselineLabNotesToAppend.trim()}`);
+  }
+
+  let nextPregnant = current.isPregnantOrBreastfeeding;
+  if (
+    current.sex === 'Female' &&
+    typeof updates.isPregnantOrBreastfeeding === 'boolean' &&
+    updates.isPregnantOrBreastfeeding !== current.isPregnantOrBreastfeeding
+  ) {
+    nextPregnant = updates.isPregnantOrBreastfeeding;
+    labels.push(
+      nextPregnant ? 'Pregnant / Breastfeeding: Yes' : 'Pregnant: No'
+    );
+  }
+
+  const nextVault: MemberBackgroundVault = {
+    ...current.backgroundVault,
+    socioeconomicWater: { ...current.backgroundVault.socioeconomicWater },
+    femaleHistory: { ...current.backgroundVault.femaleHistory },
+    pastSurgicalHistory: [...current.backgroundVault.pastSurgicalHistory],
+    personalHabits: [...current.backgroundVault.personalHabits],
+    familyHistory: [...current.backgroundVault.familyHistory],
+  };
+
+  if (
+    updates.occupation &&
+    updates.occupation.trim() &&
+    updates.occupation.trim() !== nextVault.occupation
+  ) {
+    nextVault.occupation = updates.occupation.trim();
+    labels.push(`Occupation: ${nextVault.occupation}`);
+  }
+
+  if (
+    updates.maritalStatus &&
+    updates.maritalStatus !== nextVault.maritalStatus
+  ) {
+    nextVault.maritalStatus = updates.maritalStatus as MaritalStatusOption;
+    labels.push(`Marital Status: ${nextVault.maritalStatus}`);
+  }
+
+  if (
+    updates.address &&
+    updates.address.trim() &&
+    updates.address.trim() !== nextVault.address
+  ) {
+    nextVault.address = updates.address.trim();
+    labels.push(`Address: ${nextVault.address}`);
+  }
+
+  if (
+    updates.city &&
+    updates.city.trim() &&
+    updates.city.trim() !== nextVault.city
+  ) {
+    nextVault.city = updates.city.trim();
+    labels.push(`City: ${nextVault.city}`);
+  }
+
+  if (Array.isArray(updates.pastSurgicalHistoryToAdd)) {
+    for (const s of updates.pastSurgicalHistoryToAdd) {
+      if (!s) continue;
+      if (!nextVault.pastSurgicalHistory.includes(s)) {
+        nextVault.pastSurgicalHistory.push(s);
+        labels.push(`Past Surgery: ${s}`);
+      }
+    }
+  }
+
+  if (Array.isArray(updates.personalHabitsToAdd)) {
+    for (const h of updates.personalHabitsToAdd) {
+      if (!h) continue;
+      if (!nextVault.personalHabits.includes(h)) {
+        nextVault.personalHabits.push(h);
+        labels.push(`Personal Habit: ${h}`);
+      }
+    }
+  }
+
+  if (Array.isArray(updates.familyHistoryToAdd)) {
+    for (const f of updates.familyHistoryToAdd) {
+      if (!f) continue;
+      if (!nextVault.familyHistory.includes(f)) {
+        nextVault.familyHistory.push(f);
+        labels.push(`Family History: ${f}`);
+      }
+    }
+  }
+
+  if (
+    updates.waterSupply &&
+    updates.waterSupply !== nextVault.socioeconomicWater.waterSupply
+  ) {
+    nextVault.socioeconomicWater.waterSupply = updates.waterSupply;
+    labels.push(`Water Source: ${updates.waterSupply}`);
+  }
+
+  if (
+    updates.immunizationNotes &&
+    updates.immunizationNotes !== nextVault.immunizationNotes
+  ) {
+    nextVault.immunizationNotes = updates.immunizationNotes;
+    labels.push(`Immunization: ${updates.immunizationNotes}`);
+  }
+
+  if (current.sex === 'Female') {
+    if (
+      updates.lmpDate &&
+      updates.lmpDate !== nextVault.femaleHistory.lmpDate
+    ) {
+      nextVault.femaleHistory.lmpDate = updates.lmpDate;
+      labels.push(`L.M.P: ${updates.lmpDate}`);
+    }
+    if (
+      updates.cycleRegularity &&
+      updates.cycleRegularity !== nextVault.femaleHistory.cycleRegularity
+    ) {
+      nextVault.femaleHistory.cycleRegularity = updates.cycleRegularity;
+      labels.push(`Cycle: ${updates.cycleRegularity}`);
+    }
+    if (
+      updates.flowDurationDays &&
+      updates.flowDurationDays !== nextVault.femaleHistory.flowDurationDays
+    ) {
+      nextVault.femaleHistory.flowDurationDays = updates.flowDurationDays;
+      labels.push(`Flow: ${updates.flowDurationDays}`);
+    }
+    if (
+      updates.ageOfLastChild &&
+      updates.ageOfLastChild !== nextVault.femaleHistory.ageOfLastChild
+    ) {
+      nextVault.femaleHistory.ageOfLastChild = updates.ageOfLastChild;
+      labels.push(`Last Child Age: ${updates.ageOfLastChild}`);
+    }
+  }
+
+  const updatedProfile = normalizeToMemberProfile({
+    ...current,
+    isPregnantOrBreastfeeding: nextPregnant,
+    conditions: nextConditions,
+    allergies: nextAllergies,
+    regularMedications: nextRegularMeds,
+    baselineLabNotes: nextLabNotes,
+    backgroundVault: nextVault,
+  });
+
+  return { updatedProfile, updatedFieldsLabels: labels };
+}
+
+/**
+ * Generates a deterministic or random Share Code formatted like `'CS-8492A'`
+ */
+export function generateShareCode(seedText?: string): string {
+  if (seedText) {
+    let hash = 0;
+    for (let i = 0; i < seedText.length; i++) {
+      hash = (hash * 31 + seedText.charCodeAt(i)) >>> 0;
+    }
+    const digits = String(1000 + (hash % 9000));
+    const letter = String.fromCharCode(65 + (hash % 26));
+    return `CS-${digits}${letter}`;
+  }
+  const ts = Date.now();
+  const digits = String(1000 + (ts % 9000));
+  const letter = String.fromCharCode(65 + ((ts >> 4) % 26));
+  return `CS-${digits}${letter}`;
+}
+
+/**
+ * Round 0 Silent Entity Extraction:
+ * Parses Bangla, Banglish, and English symptom statements into structured HPI slots,
+ * Chief Complaints, and ExtractedEntityBadges so the user is NEVER asked a question
+ * they already answered in their initial statement.
+ */
+export function extractSilentEntitiesRound0(
+  statement: string,
+  profile: MemberProfile
+): {
+  chiefComplaints: ChiefComplaintEntry[];
+  hpiStructured: HPIStructured;
+  extractedBadges: ExtractedEntityBadge[];
+  answeredFields: string[];
+  profileAutoUpdates: ProfileAutoUpdatePayload;
+} {
+  const text = (statement || '').trim();
+  const lower = text.toLowerCase();
+  const hpi = createEmptyHpiStructured();
+  const badges: ExtractedEntityBadge[] = [];
+  const answeredFields = new Set<string>();
+  const profileUpdates: ProfileAutoUpdatePayload = {};
+
+  // 1. Duration extraction (Bangla & English numbers + units)
+  let extractedDuration = '1 day';
+  const durationMatch =
+    text.match(
+      /(\d+(?:\.\d+)?|[০-৯]+)\s*(hour|hours|hr|hrs|ঘণ্টা|ঘন্টা|দিন|day|days|week|weeks|সপ্তাহ|মাস|month|months|minute|minutes|মিনিট)/i
+    ) ||
+    (lower.includes('since morning') || lower.includes('সকাল থেকে')
+      ? ['since morning', '6', 'hours']
+      : null);
+
+  if (durationMatch) {
+    const rawNum = durationMatch[1]
+      .replace(/০/g, '0')
+      .replace(/১/g, '1')
+      .replace(/২/g, '2')
+      .replace(/৩/g, '3')
+      .replace(/৪/g, '4')
+      .replace(/৫/g, '5')
+      .replace(/৬/g, '6')
+      .replace(/৭/g, '7')
+      .replace(/৮/g, '8')
+      .replace(/৯/g, '9');
+    const rawUnit = durationMatch[2].toLowerCase();
+    const unitEn =
+      rawUnit.includes('ঘণ্টা') ||
+      rawUnit.includes('ঘন্টা') ||
+      rawUnit.startsWith('hr') ||
+      rawUnit.startsWith('hour')
+        ? Number(rawNum) === 1
+          ? 'hour'
+          : 'hours'
+        : rawUnit.includes('দিন') || rawUnit.startsWith('day')
+          ? Number(rawNum) === 1
+            ? 'day'
+            : 'days'
+          : rawUnit.includes('সপ্তাহ') || rawUnit.startsWith('week')
+            ? Number(rawNum) === 1
+              ? 'week'
+              : 'weeks'
+            : rawUnit.includes('মিনিট') || rawUnit.startsWith('min')
+              ? 'minutes'
+              : 'months';
+    extractedDuration = `${rawNum} ${unitEn}`;
+    badges.push({
+      labelEn: 'Duration',
+      labelBn: 'সময়কাল',
+      value: extractedDuration,
+      tier: 'HPI',
+    });
+  }
+
+  // 2. Pain detection & SOCRATES extraction
+  const hasPain =
+    /pain|ache|burning|cramp|heaviness|tightness|ব্যথা|জ্বালাপোড়া|চাপ|কামড়ানো|বেদনা/i.test(
+      text
+    );
+
+  if (hasPain) {
+    hpi.painAnalysis = {
+      present: true,
+    };
+
+    // Site detection
+    if (
+      /right upper|upper right|right hypochondrium|পেটের ডান দিকে|ডান পাশে উপরের পেটে|ডান পেটে/i.test(
+        text
+      )
+    ) {
+      hpi.painAnalysis.site = 'Right hypochondrium (Upper right abdomen)';
+      answeredFields.add('pain.site');
+      badges.push({
+        labelEn: 'Pain Site',
+        labelBn: 'ব্যথার স্থান',
+        value: 'Right Hypochondrium',
+        tier: 'HPI',
+      });
+    } else if (
+      /epigastric|upper stomach|upper abdomen|বুক ও পেটের মাঝখানে|পেটের উপরিভাগে/i.test(
+        text
+      )
+    ) {
+      hpi.painAnalysis.site = 'Epigastric region (Upper central abdomen)';
+      answeredFields.add('pain.site');
+      badges.push({
+        labelEn: 'Pain Site',
+        labelBn: 'ব্যথার স্থান',
+        value: 'Epigastric',
+        tier: 'HPI',
+      });
+    } else if (/chest|বুক|বুকে/i.test(text)) {
+      hpi.painAnalysis.site = 'Central / Retrosternal chest';
+      answeredFields.add('pain.site');
+      badges.push({
+        labelEn: 'Pain Site',
+        labelBn: 'ব্যথার স্থান',
+        value: 'Central Chest',
+        tier: 'HPI',
+      });
+    } else if (/lower abdomen|pelvic|তলপেট|তলপেটে/i.test(text)) {
+      hpi.painAnalysis.site = 'Lower abdomen / Suprapubic';
+      answeredFields.add('pain.site');
+      badges.push({
+        labelEn: 'Pain Site',
+        labelBn: 'ব্যথার স্থান',
+        value: 'Lower Abdomen',
+        tier: 'HPI',
+      });
+    } else if (/stomach|abdomen|পেট|পেটে/i.test(text)) {
+      // General stomach mentioned, still ask exact quadrant if not specified
+      hpi.painAnalysis.site = undefined;
+    }
+
+    // Severity detection
+    if (/severe|unbearable|acute|crushing|প্রচন্ড|প্রচণ্ড|তীব্র|অসহ্য/i.test(text)) {
+      hpi.painAnalysis.severity = 'Severe (8/10)';
+      hpi.painAnalysis.onset = 'Sudden acute onset';
+      answeredFields.add('pain.severity');
+      answeredFields.add('pain.onset');
+      badges.push({
+        labelEn: 'Severity',
+        labelBn: 'তীব্রতা',
+        value: 'Severe (7-10)',
+        tier: 'HPI',
+      });
+    } else if (/mild|হালকা|মৃদু/i.test(text)) {
+      hpi.painAnalysis.severity = 'Mild (3/10)';
+      answeredFields.add('pain.severity');
+    }
+
+    // Character detection
+    if (/colicky|cramping|কামড়ানো|থেমে থেমে/i.test(text)) {
+      hpi.painAnalysis.character = 'Colicky / Cramping';
+      answeredFields.add('pain.character');
+    } else if (/burning|জ্বালাপোড়া/i.test(text)) {
+      hpi.painAnalysis.character = 'Burning';
+      answeredFields.add('pain.character');
+    } else if (/crushing|tightness|চাপ/i.test(text)) {
+      hpi.painAnalysis.character = 'Crushing / Heavy pressure';
+      answeredFields.add('pain.character');
+    }
+
+    // Radiation detection
+    if (
+      /left arm|jaw|বাম হাতে|চোয়ালে/i.test(text)
+    ) {
+      hpi.painAnalysis.radiation = 'Radiating to left arm and jaw';
+      answeredFields.add('pain.radiation');
+      badges.push({
+        labelEn: 'Radiation',
+        labelBn: 'ছড়িয়ে পড়া',
+        value: 'Left Arm / Jaw',
+        tier: 'HPI',
+      });
+    } else if (
+      /back|right shoulder|পিঠে|ডান কাঁধে/i.test(text)
+    ) {
+      hpi.painAnalysis.radiation = 'Radiating to back and right shoulder';
+      answeredFields.add('pain.radiation');
+      badges.push({
+        labelEn: 'Radiation',
+        labelBn: 'ছড়িয়ে পড়া',
+        value: 'Back / Right Shoulder',
+        tier: 'HPI',
+      });
+    }
+
+    // Aggravating/Relieving
+    if (/fatty|oily|rich food|তেল|চর্বি|পোলাও|মাংস/i.test(text)) {
+      hpi.painAnalysis.aggravatingFactors = 'Aggravated by fatty/heavy meal';
+      answeredFields.add('pain.aggravating');
+      badges.push({
+        labelEn: 'Trigger',
+        labelBn: 'উদ্দীপক',
+        value: 'Fatty Meal',
+        tier: 'HPI',
+      });
+    } else if (/empty stomach|খালি পেটে/i.test(text)) {
+      hpi.painAnalysis.aggravatingFactors = 'Worse on empty stomach';
+      answeredFields.add('pain.aggravating');
+    }
+  }
+
+  // 3. Vomiting extraction
+  if (/vomit|vomited|vomiting|nausea|বমি/i.test(text)) {
+    if (/no vomit|বমি নেই|বমি হয়নি/i.test(text)) {
+      hpi.vomiting = { present: false };
+      hpi.pertinentNegatives.push('no vomiting');
+      answeredFields.add('vomiting');
+    } else {
+      hpi.vomiting.present = true;
+      if (/green|greenish|bilious|bile|সবুজ|পিত্ত/i.test(text)) {
+        hpi.vomiting.contentAndColor = 'Bilious / Greenish-yellow fluid';
+        hpi.vomiting.projectile = 'Non-projectile';
+        answeredFields.add('vomiting.details');
+        badges.push({
+          labelEn: 'Vomiting',
+          labelBn: 'বমির ধরন',
+          value: 'Bilious (Greenish)',
+          tier: 'HPI',
+        });
+      } else if (/blood|coffee|রক্ত|কালচে/i.test(text)) {
+        hpi.vomiting.contentAndColor = 'Blood-stained / Coffee-ground (Hematemesis)';
+        answeredFields.add('vomiting.details');
+        badges.push({
+          labelEn: 'Vomiting',
+          labelBn: 'বমির ধরন',
+          value: 'Hematemesis (Blood)',
+          tier: 'HPI',
+        });
+      }
+    }
+  }
+
+  // 4. Fever extraction
+  if (/no fever|afebrile|জ্বর নেই/i.test(text)) {
+    hpi.fever = { present: false };
+    hpi.pertinentNegatives.push('no fever or chills');
+    answeredFields.add('fever');
+  } else if (/fever|temperature|জ্বর|কাঁপুনি/i.test(text)) {
+    const hasChills = /chill|rigor|কাঁপুনি/i.test(text);
+    hpi.fever = {
+      present: true,
+      tempDetails: hasChills ? 'High-grade with chills/rigors' : 'Present',
+      chillsOrRigors: hasChills,
+    };
+    answeredFields.add('fever');
+    badges.push({
+      labelEn: 'Fever',
+      labelBn: 'জ্বর',
+      value: hasChills ? 'Fever with chills' : 'Present',
+      tier: 'HPI',
+    });
+  }
+
+  // 5. Self-medication extraction
+  const detectedSelfMeds: string[] = [];
+  if (/napa|paracetamol|ace|নাপা|প্যারাসিটামল/i.test(text)) {
+    detectedSelfMeds.push('Napa / Paracetamol 500mg');
+  }
+  if (/sergel|maxpro|seclo|omeprazole|esomeprazole|সারজেল|সেকলো|ম্যাক্সপ্রো/i.test(text)) {
+    detectedSelfMeds.push('Sergel / PPI 20mg');
+  }
+  if (/torad|rolac|ketorolac|nsaid|টোরাদ|রোলাক/i.test(text)) {
+    detectedSelfMeds.push('Torad / Ketorolac 10mg');
+  }
+  if (detectedSelfMeds.length > 0) {
+    hpi.episodeSelfMedication = detectedSelfMeds;
+    answeredFields.add('episodeSelfMedication');
+    badges.push({
+      labelEn: 'Taken Meds',
+      labelBn: 'গৃহীত ঔষধ',
+      value: detectedSelfMeds.join(', '),
+      tier: 'HPI',
+    });
+  }
+
+  // 6. Visceral habits extraction
+  if (/diarrhea|loose motion|watery stool|পাতলা পায়খানা|ডায়রিয়া/i.test(text)) {
+    hpi.visceralHabits.bowelHabit = 'Acute watery diarrhea';
+    answeredFields.add('visceral.bowel');
+    badges.push({
+      labelEn: 'Bowel',
+      labelBn: 'পায়খানা',
+      value: 'Watery Diarrhea',
+      tier: 'HPI',
+    });
+  } else if (/black stool|tarry stool|melena|কালো পায়খানা/i.test(text)) {
+    hpi.visceralHabits.bowelHabit = 'Black tarry stool (Melena)';
+    answeredFields.add('visceral.bowel');
+  }
+  if (/burning urination|dysuria|প্রস্রাবে জ্বালাপোড়া/i.test(text)) {
+    hpi.visceralHabits.bladderHabit = 'Burning micturition (Dysuria)';
+    answeredFields.add('visceral.bladder');
+    badges.push({
+      labelEn: 'Bladder',
+      labelBn: 'প্রস্রাব',
+      value: 'Dysuria (Burning)',
+      tier: 'HPI',
+    });
+  }
+
+  // Build Chief Complaints array
+  const chiefComplaints: ChiefComplaintEntry[] = [];
+  if (hpi.painAnalysis?.present) {
+    chiefComplaints.push({
+      symptom: hpi.painAnalysis.site
+        ? `${hpi.painAnalysis.severity ? 'Severe ' : ''}pain in ${hpi.painAnalysis.site.toLowerCase()}`
+        : 'Acute pain / discomfort',
+      duration: extractedDuration,
+    });
+  }
+  if (hpi.vomiting.present) {
+    chiefComplaints.push({
+      symptom: hpi.vomiting.contentAndColor
+        ? `Vomiting (${hpi.vomiting.contentAndColor.toLowerCase()})`
+        : 'Nausea and vomiting',
+      duration: extractedDuration,
+    });
+  }
+  if (hpi.fever.present) {
+    chiefComplaints.push({
+      symptom: hpi.fever.chillsOrRigors
+        ? 'High-grade fever with chills and rigors'
+        : 'Fever',
+      duration: extractedDuration,
+    });
+  }
+  if (hpi.visceralHabits.bowelHabit === 'Acute watery diarrhea') {
+    chiefComplaints.push({
+      symptom: 'Acute watery diarrhea',
+      duration: extractedDuration,
+    });
+  }
+  if (hpi.visceralHabits.bladderHabit === 'Burning micturition (Dysuria)') {
+    chiefComplaints.push({
+      symptom: 'Burning micturition (Dysuria)',
+      duration: extractedDuration,
+    });
+  }
+
+  if (chiefComplaints.length === 0 && text) {
+    chiefComplaints.push({
+      symptom: text.length > 90 ? `${text.slice(0, 87)}...` : text,
+      duration: extractedDuration,
+    });
+  }
+
+  // Add active profile context badges so user sees their profile was calibrated
+  if (profile.conditions.length > 0) {
+    badges.push({
+      labelEn: 'Known History',
+      labelBn: 'পূর্বের রোগ',
+      value: profile.conditions.slice(0, 2).join(', '),
+      tier: 'PROFILE',
+    });
+  }
+
+  return {
+    chiefComplaints,
+    hpiStructured: hpi,
+    extractedBadges: badges,
+    answeredFields: Array.from(answeredFields),
+    profileAutoUpdates: profileUpdates,
+  };
+}
+
+/**
+ * Checks whether the clinical presentation is an immediate life-threatening emergency
+ * requiring Round 0 Short-Circuit (`isComplete = true`, `urgency = 'RED'`).
+ */
+export function detectRedFlagShortCircuit(
+  statement: string,
+  hpi: HPIStructured,
+  profile: MemberProfile
+): boolean {
+  const s = (statement || '').toLowerCase();
+
+  // 1. Central crushing chest pain / radiation to jaw or left arm / sweating
+  if (
+    (/chest|বুক/i.test(s) &&
+      /left arm|jaw|sweat|crushing|বাম হাত|চোয়াল|ঘাম|তীব্র চাপ/i.test(s)) ||
+    (hpi.painAnalysis?.site?.toLowerCase().includes('chest') &&
+      hpi.painAnalysis?.radiation?.toLowerCase().includes('left arm'))
+  ) {
+    return true;
+  }
+
+  // 2. Acute severe shortness of breath / cyanosis / inability to speak
+  if (
+    /severe shortness of breath|cannot breathe|gasping|লিপ নীল|প্রচন্ড শ্বাসকষ্ট|দম বন্ধ/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+
+  // 3. Stroke / Sudden hemiparesis / slurred speech / facial droop
+  if (
+    /slurred speech|hemiparesis|one side weak|paralysis|কথা জড়িয়ে|এক পাশ অবশ|মুখ বেঁকে/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+
+  // 4. Massive hematemesis / melena
+  if (
+    /vomiting blood|hematemesis|black tarry stool|রক্ত বমি|কালো পায়খানা/i.test(
+      s
+    ) ||
+    hpi.vomiting.contentAndColor?.includes('Hematemesis') ||
+    hpi.visceralHabits.bowelHabit?.includes('Melena')
+  ) {
+    return true;
+  }
+
+  // 5. Obstetric emergency (bleeding/severe pain in pregnancy/eclampsia)
+  if (
+    profile.isPregnantOrBreastfeeding &&
+    /bleeding|convulsion|seizure|blurred vision|রক্তপাত|খিঁচুনি/i.test(s)
+  ) {
+    return true;
+  }
+
+  // 6. Altered consciousness / syncope
+  if (/unconscious|fainted|unresponsive|অজ্ঞান|সংজ্ঞাহীন/i.test(s)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Applies user answers from Tap-Chip Micro-Rounds into `hpiStructured` and `ProfileAutoUpdatePayload`.
+ */
+export function applyRoundAnswersToState(
+  currentHpi: HPIStructured,
+  currentAnsweredFields: string[],
+  roundAnswers: TriageAnswerSubmission[] = []
+): {
+  updatedHpi: HPIStructured;
+  updatedAnsweredFields: string[];
+  profileAutoUpdates: ProfileAutoUpdatePayload;
+} {
+  const hpi: HPIStructured = {
+    ...currentHpi,
+    painAnalysis: currentHpi.painAnalysis
+      ? { ...currentHpi.painAnalysis }
+      : null,
+    fever: { ...currentHpi.fever },
+    vomiting: { ...currentHpi.vomiting },
+    constitutionalRedFlags: { ...currentHpi.constitutionalRedFlags },
+    visceralHabits: { ...currentHpi.visceralHabits },
+    episodeSelfMedication: [...currentHpi.episodeSelfMedication],
+    pertinentPositives: [...currentHpi.pertinentPositives],
+    pertinentNegatives: [...currentHpi.pertinentNegatives],
+  };
+
+  const answeredSet = new Set(currentAnsweredFields);
+  const profileUpdates: ProfileAutoUpdatePayload = {
+    conditionsToAdd: [],
+    pastSurgicalHistoryToAdd: [],
+    personalHabitsToAdd: [],
+    familyHistoryToAdd: [],
+  };
+
+  for (const ans of roundAnswers) {
+    answeredSet.add(ans.targetField);
+    const values = [
+      ...(ans.selectedValues || []),
+      ...(ans.customText?.trim() ? [ans.customText.trim()] : []),
+    ].filter(Boolean);
+    if (values.length === 0) continue;
+    const joined = values.join(', ');
+
+    if (ans.targetTier === 'HPI') {
+      switch (ans.targetField) {
+        case 'pain.site':
+          hpi.painAnalysis = hpi.painAnalysis || { present: true };
+          hpi.painAnalysis.site = joined;
+          break;
+        case 'pain.characterAndRadiation':
+          hpi.painAnalysis = hpi.painAnalysis || { present: true };
+          hpi.painAnalysis.character = joined;
+          if (/back|shoulder|arm|jaw|groin/i.test(joined)) {
+            hpi.painAnalysis.radiation = joined;
+          } else if (/no radiation|ছড়ায় না/i.test(joined)) {
+            hpi.painAnalysis.radiation = 'No radiation';
+          }
+          break;
+        case 'pain.aggravating':
+          hpi.painAnalysis = hpi.painAnalysis || { present: true };
+          hpi.painAnalysis.aggravatingFactors = joined;
+          break;
+        case 'pain.severity':
+          hpi.painAnalysis = hpi.painAnalysis || { present: true };
+          hpi.painAnalysis.severity = joined;
+          break;
+        case 'fever':
+          if (/no fever|জ্বর নেই|none/i.test(joined)) {
+            hpi.fever = { present: false, chillsOrRigors: false };
+            if (!hpi.pertinentNegatives.includes('no fever or chills')) {
+              hpi.pertinentNegatives.push('no fever or chills');
+            }
+          } else {
+            hpi.fever = {
+              present: true,
+              tempDetails: joined,
+              chillsOrRigors: /chill|rigor|কাঁপুনি/i.test(joined),
+            };
+            hpi.pertinentPositives.push(`fever (${joined})`);
+          }
+          break;
+        case 'vomiting.details':
+          if (/no vomiting|বমি নেই|none/i.test(joined)) {
+            hpi.vomiting = { present: false };
+            if (!hpi.pertinentNegatives.includes('no vomiting')) {
+              hpi.pertinentNegatives.push('no vomiting');
+            }
+          } else {
+            hpi.vomiting = {
+              present: true,
+              projectile: /projectile|ছিটকে/i.test(joined)
+                ? 'Projectile'
+                : 'Non-projectile',
+              contentAndColor: joined,
+            };
+          }
+          break;
+        case 'visceral.habits':
+          if (/normal|স্বাভাবিক/i.test(joined)) {
+            hpi.visceralHabits = {
+              bowelHabit: 'Normal',
+              bladderHabit: 'Normal',
+            };
+          } else {
+            if (/diarrhea|constipation|melena|stool|পায়খানা/i.test(joined)) {
+              hpi.visceralHabits.bowelHabit = joined;
+            }
+            if (/dysuria|urine|frequency|প্রস্রাব/i.test(joined)) {
+              hpi.visceralHabits.bladderHabit = joined;
+            }
+            if (!hpi.visceralHabits.bowelHabit) {
+              hpi.visceralHabits.bowelHabit = joined;
+            }
+          }
+          break;
+        case 'constitutional.redFlags':
+          if (/none|no weight loss|স্বাভাবিক/i.test(joined)) {
+            hpi.constitutionalRedFlags = {
+              weightLoss: false,
+              anorexia: false,
+            };
+            if (
+              !hpi.pertinentNegatives.includes('no weight loss or anorexia')
+            ) {
+              hpi.pertinentNegatives.push('no weight loss or anorexia');
+            }
+          } else {
+            hpi.constitutionalRedFlags = {
+              weightLoss: /weight|ওজন/i.test(joined),
+              anorexia: /appetite|anorexia|রুচি/i.test(joined),
+            };
+            hpi.pertinentPositives.push(joined);
+          }
+          break;
+        case 'episodeSelfMedication':
+          if (/none|কোনো ঔষধ খাইনি/i.test(joined)) {
+            hpi.episodeSelfMedication = ['None taken yet'];
+          } else {
+            hpi.episodeSelfMedication = Array.from(
+              new Set([...hpi.episodeSelfMedication, ...values])
+            );
+          }
+          break;
+        default:
+          hpi.pertinentPositives.push(joined);
+          break;
+      }
+    } else if (ans.targetTier === 'PROFILE') {
+      switch (ans.targetField) {
+        case 'profile.comorbidities':
+          profileUpdates.conditionsToAdd?.push(
+            ...values.filter((v) => v !== 'None')
+          );
+          break;
+        case 'profile.lmpAndPregnancy':
+          profileUpdates.lmpDate = joined;
+          if (/missed|overdue|pregnant|গর্ভবতী/i.test(joined)) {
+            profileUpdates.isPregnantOrBreastfeeding = true;
+          }
+          break;
+        case 'profile.menstrualDetails':
+          profileUpdates.cycleRegularity = joined;
+          break;
+        case 'profile.pastSurgicalHistory':
+          profileUpdates.pastSurgicalHistoryToAdd?.push(...values);
+          break;
+        case 'profile.personalHabits':
+          profileUpdates.personalHabitsToAdd?.push(...values);
+          break;
+        case 'profile.waterSupply':
+          profileUpdates.waterSupply = joined;
+          break;
+        case 'profile.familyHistory':
+          profileUpdates.familyHistoryToAdd?.push(...values);
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  return {
+    updatedHpi: hpi,
+    updatedAnsweredFields: Array.from(answeredSet),
+    profileAutoUpdates: profileUpdates,
+  };
+}
+
+/**
+ * Conditional Clinical Branching Matrix:
+ * Selects 2 to 3 high-yield Tap-Chip Questions for the current round (Rounds 1 to 3)
+ * strictly skipping any slot already answered in the initial statement, previous rounds, or MemberProfile.
+ */
+export function buildNextMicroRoundQuestions(
+  currentRound: number,
+  statement: string,
+  hpi: HPIStructured,
+  profile: MemberProfile,
+  answeredFields: string[]
+): TapChipQuestion[] {
+  if (currentRound > 3) return [];
+  const answered = new Set(answeredFields);
+  const candidateQuestions: TapChipQuestion[] = [];
+  const lower = (statement || '').toLowerCase();
+
+  const isAbdominalOrGi =
+    Boolean(hpi.painAnalysis?.present) ||
+    Boolean(hpi.vomiting.present) ||
+    /stomach|abdomen|belly|epigastric|hypochondrium|gastric|vomit|diarrhea|পেট|বমি|গ্যাস্ট্রিক|পায়খানা/i.test(
+      lower
+    );
+
+  const isChestOrResp =
+    /chest|breath|cough|asthma|heart|বুক|শ্বাস|কাশি/i.test(lower) ||
+    Boolean(hpi.painAnalysis?.site?.toLowerCase().includes('chest'));
+
+  // A. Pain Deep-Dive (SOCRATES)
+  if (hpi.painAnalysis?.present) {
+    if (!hpi.painAnalysis.site && !answered.has('pain.site')) {
+      candidateQuestions.push({
+        id: 'q_pain_site',
+        questionEn: 'Where exactly is the pain located?',
+        questionBn: 'ব্যথাটি ঠিক কোন জায়গায় হচ্ছে?',
+        targetField: 'pain.site',
+        targetTier: 'HPI',
+        options: [
+          {
+            labelEn: 'Upper right abdomen (RHC)',
+            labelBn: 'পেটের ডান পাশে উপরে',
+            value: 'Right hypochondrium (Upper right abdomen)',
+          },
+          {
+            labelEn: 'Upper middle stomach (Epigastric)',
+            labelBn: 'বুক ও পেটের মাঝখানে',
+            value: 'Epigastric (Upper central abdomen)',
+          },
+          {
+            labelEn: 'Lower abdomen / Pelvic',
+            labelBn: 'তলপেটে',
+            value: 'Lower abdomen / Pelvic',
+          },
+          {
+            labelEn: 'Central chest',
+            labelBn: 'বুকের মাঝখানে',
+            value: 'Central chest',
+          },
+        ],
+        allowCustomText: true,
+      });
+    }
+
+    if (
+      (!hpi.painAnalysis.character || !hpi.painAnalysis.radiation) &&
+      !answered.has('pain.characterAndRadiation')
+    ) {
+      candidateQuestions.push({
+        id: 'q_pain_character_radiation',
+        questionEn: 'What does the pain feel like, and does it spread anywhere?',
+        questionBn: 'ব্যথার ধরন কেমন এবং এটি কি শরীরের অন্য কোথাও ছড়িয়ে পড়ে?',
+        targetField: 'pain.characterAndRadiation',
+        targetTier: 'HPI',
+        multiSelect: true,
+        options: [
+          {
+            labelEn: 'Colicky / Cramping waves',
+            labelBn: 'থেমে থেমে কামড়ানো ব্যথা',
+            value: 'Colicky cramping pain',
+          },
+          {
+            labelEn: 'Spreads to back / right shoulder',
+            labelBn: 'পিঠে বা ডান কাঁধে ছড়ায়',
+            value: 'Radiating to back and right shoulder',
+          },
+          {
+            labelEn: 'Burning / Piercing',
+            labelBn: 'জ্বালাপোড়া বা তীব্র খোঁচানো',
+            value: 'Sharp burning pain',
+          },
+          {
+            labelEn: 'Stays in one spot (No radiation)',
+            labelBn: 'এক জায়গায় স্থির থাকে',
+            value: 'Localized, no radiation',
+          },
+        ],
+        allowCustomText: true,
+      });
+    }
+
+    if (
+      !hpi.painAnalysis.aggravatingFactors &&
+      !answered.has('pain.aggravating')
+    ) {
+      candidateQuestions.push({
+        id: 'q_pain_aggravating',
+        questionEn: 'What makes the pain worse or better?',
+        questionBn: 'কিসে ব্যথা বাড়ে বা কমে?',
+        targetField: 'pain.aggravating',
+        targetTier: 'HPI',
+        options: [
+          {
+            labelEn: 'Worse after fatty / oily food',
+            labelBn: 'তেল-চর্বিযুক্ত খাবারের পরে বাড়ে',
+            value: 'Worse after fatty or heavy meals',
+          },
+          {
+            labelEn: 'Worse on empty stomach',
+            labelBn: 'খালি পেটে বাড়ে',
+            value: 'Worse on empty stomach',
+          },
+          {
+            labelEn: 'Better when leaning forward',
+            labelBn: 'সামনে ঝুঁকে বসলে কিছুটা কমে',
+            value: 'Partially relieved by leaning forward',
+          },
+          {
+            labelEn: 'No clear trigger',
+            labelBn: 'নির্দিষ্ট কোনো কারণ নেই',
+            value: 'No specific aggravating factor',
+          },
+        ],
+        allowCustomText: true,
+      });
+    }
+  }
+
+  // B. Associated Systemic & GI Symptoms
+  if (hpi.fever.present === null && !answered.has('fever')) {
+    candidateQuestions.push({
+      id: 'q_fever_check',
+      questionEn: 'Is there any fever, chills, or shivering?',
+      questionBn: 'সাথে কি জ্বর বা কাঁপুনি আছে?',
+      targetField: 'fever',
+      targetTier: 'HPI',
+      options: [
+        {
+          labelEn: 'No fever',
+          labelBn: 'জ্বর নেই',
+          value: 'No fever',
+        },
+        {
+          labelEn: 'Mild / low-grade fever',
+          labelBn: 'হালকা জ্বর (৯৯–১০০°F)',
+          value: 'Low-grade fever (99-100°F)',
+        },
+        {
+          labelEn: 'High fever with chills/rigors',
+          labelBn: 'কাঁপুনি দিয়ে তীব্র জ্বর',
+          value: 'High-grade fever with chills and rigors',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  if (
+    isAbdominalOrGi &&
+    !hpi.vomiting.contentAndColor &&
+    hpi.vomiting.present !== false &&
+    !answered.has('vomiting.details')
+  ) {
+    candidateQuestions.push({
+      id: 'q_vomiting_breakdown',
+      questionEn: 'Is there vomiting? If so, what did it look like?',
+      questionBn: 'বমি হয়েছে কি? হলে বমির রং বা ধরন কেমন ছিল?',
+      targetField: 'vomiting.details',
+      targetTier: 'HPI',
+      options: [
+        {
+          labelEn: 'Greenish-yellow / bitter (Bilious)',
+          labelBn: 'সবুজ বা হলদে তিক্ত পানি (পিত্ত)',
+          value: 'Non-projectile bilious greenish-yellow fluid',
+        },
+        {
+          labelEn: 'Undigested food / acidic water',
+          labelBn: 'হজম না হওয়া খাবার বা টক পানি',
+          value: 'Non-projectile undigested food and acidic fluid',
+        },
+        {
+          labelEn: 'Forceful (Projectile) vomiting',
+          labelBn: 'প্রচন্ড বেগে ছিটকে বমি',
+          value: 'Projectile vomiting',
+        },
+        {
+          labelEn: 'No vomiting',
+          labelBn: 'বমি হয়নি',
+          value: 'No vomiting',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  if (
+    isAbdominalOrGi &&
+    !hpi.visceralHabits.bowelHabit &&
+    !hpi.visceralHabits.bladderHabit &&
+    !answered.has('visceral.habits')
+  ) {
+    candidateQuestions.push({
+      id: 'q_visceral_habits',
+      questionEn: 'How are bowel (stool) and urine habits right now?',
+      questionBn: 'পায়খানা ও প্রস্রাব কি স্বাভাবিক আছে?',
+      targetField: 'visceral.habits',
+      targetTier: 'HPI',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'Both normal',
+          labelBn: 'পায়খানা ও প্রস্রাব স্বাভাবিক',
+          value: 'Normal bowel and bladder habits',
+        },
+        {
+          labelEn: 'Dark / high-colored urine or pale stool',
+          labelBn: 'প্রস্রাব গাঢ় হলুদ বা সাদাটে পায়খানা',
+          value: 'Dark high-colored urine',
+        },
+        {
+          labelEn: 'Burning urination (Dysuria)',
+          labelBn: 'প্রস্রাবে জ্বালাপোড়া',
+          value: 'Burning micturition (Dysuria)',
+        },
+        {
+          labelEn: 'Loose watery stool / Constipation',
+          labelBn: 'পাতলা পায়খানা বা কোষ্ঠকাঠিন্য',
+          value: 'Altered bowel habit (Loose motion / Constipation)',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Current Episode Self-Medication (Always check once if not already stated)
+  if (
+    hpi.episodeSelfMedication.length === 0 &&
+    !answered.has('episodeSelfMedication')
+  ) {
+    candidateQuestions.push({
+      id: 'q_episode_self_med',
+      questionEn: 'Have any medicines already been taken for this episode?',
+      questionBn: 'এই সমস্যার জন্য ইতিমধ্যে কি কোনো ঔষধ খাওয়া হয়েছে?',
+      targetField: 'episodeSelfMedication',
+      targetTier: 'HPI',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'None taken yet',
+          labelBn: 'কোনো ঔষধ খাওয়া হয়নি',
+          value: 'None taken yet',
+        },
+        {
+          labelEn: 'Gastric med (Sergel / Maxpro / Seclo)',
+          labelBn: 'গ্যাস্ট্রিকের ঔষধ (Sergel / Seclo)',
+          value: 'Tab/Cap. PPI (Sergel/Seclo 20mg)',
+        },
+        {
+          labelEn: 'Napa / Paracetamol',
+          labelBn: 'নাপা / প্যারাসিটামল',
+          value: 'Tab. Napa (Paracetamol 500mg)',
+        },
+        {
+          labelEn: 'Painkiller (Torad / Rolac / NSAID)',
+          labelBn: 'ব্যথার ঔষধ (Torad / Rolac)',
+          value: 'NSAID Painkiller (Ketorolac/Diclofenac)',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // C. High-Priority Comorbidity Verification (if missing in profile)
+  const hasCoreComorbiditiesRecorded =
+    profile.conditions.some((c) =>
+      /diabetes|dm|hypertension|htn|heart|ihd/i.test(c)
+    ) || answered.has('profile.comorbidities');
+
+  if (
+    !hasCoreComorbiditiesRecorded &&
+    (isChestOrResp || isAbdominalOrGi || profile.age >= 40)
+  ) {
+    candidateQuestions.push({
+      id: 'q_profile_comorbidities',
+      questionEn: `Does ${profile.name} have any of these long-term conditions? (Auto-saves to profile)`,
+      questionBn: `${profile.name}-এর কি নিচের কোনো দীর্ঘমেয়াদী রোগ আছে? (প্রোফাইলে সংরক্ষিত থাকবে)`,
+      targetField: 'profile.comorbidities',
+      targetTier: 'PROFILE',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'Hypertension (High BP)',
+          labelBn: 'উচ্চ রক্তচাপ (HTN)',
+          value: 'Hypertension (HTN)',
+        },
+        {
+          labelEn: 'Type-2 Diabetes (DM)',
+          labelBn: 'ডায়াবেটিস (DM)',
+          value: 'Type-2 Diabetes (DM)',
+        },
+        {
+          labelEn: 'Gastric / Peptic Ulcer',
+          labelBn: 'গ্যাস্ট্রিক বা আলসার (PUD)',
+          value: 'Gastric/PUD',
+        },
+        {
+          labelEn: 'None of these',
+          labelBn: 'এগুলোর কোনোটিই নেই',
+          value: 'None',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // D. Female Menstrual & Obstetric History (Triggered ONLY if sex === 'Female')
+  if (
+    profile.sex === 'Female' &&
+    profile.age >= 12 &&
+    profile.age <= 52 &&
+    !profile.backgroundVault.femaleHistory.lmpDate &&
+    !answered.has('profile.lmpAndPregnancy')
+  ) {
+    candidateQuestions.push({
+      id: 'q_female_lmp',
+      questionEn: 'When was the Last Menstrual Period (L.M.P), or could she be pregnant?',
+      questionBn: 'সর্বশেষ মাসিক (L.M.P) কবে হয়েছিল বা গর্ভাবস্থার সম্ভাবনা আছে কি?',
+      targetField: 'profile.lmpAndPregnancy',
+      targetTier: 'PROFILE',
+      options: [
+        {
+          labelEn: 'Regular (< 4 weeks ago)',
+          labelBn: 'নিয়মিত (৪ সপ্তাহের মধ্যে হয়েছে)',
+          value: 'Regular (< 4 weeks ago), Not pregnant',
+        },
+        {
+          labelEn: 'Missed / Overdue (> 4 weeks)',
+          labelBn: 'মাসিক পিছিয়েছে (> ৪ সপ্তাহ)',
+          value: 'Missed / Overdue (> 4 weeks)',
+        },
+        {
+          labelEn: 'Pregnant or Breastfeeding',
+          labelBn: 'গর্ভবতী বা স্তন্যদানকারী মা',
+          value: 'Currently Pregnant / Breastfeeding',
+        },
+        {
+          labelEn: 'Post-menopausal',
+          labelBn: 'মেনোপজ (মাসিক বন্ধ)',
+          value: 'Post-menopausal',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // E. Contextual Past Surgical History (Triggered on abdominal/pelvic pain if blank in profile)
+  if (
+    isAbdominalOrGi &&
+    profile.backgroundVault.pastSurgicalHistory.length === 0 &&
+    !answered.has('profile.pastSurgicalHistory')
+  ) {
+    candidateQuestions.push({
+      id: 'q_profile_surgery',
+      questionEn: 'Any previous abdominal or pelvic surgery? (Auto-saves to profile)',
+      questionBn: 'পূর্বে কি পেটে কোনো অপারেশন হয়েছে? (প্রোফাইলে সংরক্ষিত থাকবে)',
+      targetField: 'profile.pastSurgicalHistory',
+      targetTier: 'PROFILE',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'No past surgery',
+          labelBn: 'কোনো অপারেশন হয়নি',
+          value: 'None',
+        },
+        {
+          labelEn: 'Gallbladder (Cholecystectomy)',
+          labelBn: 'পিত্তথলির অপারেশন (Gallbladder)',
+          value: 'Cholecystectomy (Gallbladder)',
+        },
+        {
+          labelEn: 'Appendix (Appendectomy)',
+          labelBn: 'অ্যাপেন্ডিক্স অপারেশন',
+          value: 'Appendectomy',
+        },
+        {
+          labelEn: 'C-Section (LUCS)',
+          labelBn: 'সিজারিয়ান অপারেশন (LUCS)',
+          value: 'LUCS (C-Section)',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // E2. Personal Habits (if still need questions)
+  if (
+    profile.backgroundVault.personalHabits.length === 0 &&
+    !answered.has('profile.personalHabits')
+  ) {
+    candidateQuestions.push({
+      id: 'q_profile_habits',
+      questionEn: 'Any personal habits like smoking or betel leaf (Paan/Jorda)?',
+      questionBn: 'ধূমপান বা পান-জর্দা খাওয়ার অভ্যাস আছে কি?',
+      targetField: 'profile.personalHabits',
+      targetTier: 'PROFILE',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'Non-smoker / None',
+          labelBn: 'কোনোটিই নয় (Non-smoker)',
+          value: 'Non-smoker',
+        },
+        {
+          labelEn: 'Betel leaf (Paan / Jorda)',
+          labelBn: 'পান ও জর্দা',
+          value: 'Betel leaf (Paan/Jorda)',
+        },
+        {
+          labelEn: 'Smoking',
+          labelBn: 'ধূমপান',
+          value: 'Smoking',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Return at most 3 high-yield questions per micro-round
+  return candidateQuestions.slice(0, 3);
+}
+
+/**
+ * Generates standard MBBS Clinical English Prose (`hpiClinicalProse`) ready for a doctor to read in 10 seconds,
+ * explicitly stating both pertinent positives, pertinent negatives, and episode self-medication.
+ */
+export function generateClinicalProseHPI(
+  profile: MemberProfile,
+  chiefComplaints: ChiefComplaintEntry[],
+  hpi: HPIStructured
+): string {
+  const marital = profile.backgroundVault.maritalStatus
+    ? `${profile.backgroundVault.maritalStatus.toLowerCase()} `
+    : '';
+  const sexNoun =
+    profile.sex === 'Female'
+      ? 'female'
+      : profile.sex === 'Male'
+        ? 'male'
+        : 'patient';
+
+  const knownHistory =
+    profile.conditions.length > 0
+      ? `known case of ${profile.conditions.join(', ')}`
+      : 'previously healthy individual';
+
+  const primaryDuration = chiefComplaints[0]?.duration || 'recent onset';
+
+  const sentences: string[] = [];
+
+  if (hpi.painAnalysis?.present) {
+    const site = hpi.painAnalysis.site || 'abdominal/truncal region';
+    const onset = hpi.painAnalysis.onset || 'acute-onset';
+    const severity = hpi.painAnalysis.severity
+      ? hpi.painAnalysis.severity.toLowerCase()
+      : 'moderate-to-severe';
+    const char = hpi.painAnalysis.character
+      ? hpi.painAnalysis.character.toLowerCase()
+      : 'aching';
+    const rad = hpi.painAnalysis.radiation
+      ? `, ${hpi.painAnalysis.radiation.toLowerCase()}`
+      : '';
+    const agg = hpi.painAnalysis.aggravatingFactors
+      ? `, ${hpi.painAnalysis.aggravatingFactors.toLowerCase()}`
+      : '';
+
+    sentences.push(
+      `The patient, a ${profile.age}-year-old ${marital}${sexNoun} (${knownHistory}), was reasonably well until ${primaryDuration} ago when they developed ${onset} ${severity} ${char} pain in the ${site.toLowerCase()}${rad}${agg}.`
+    );
+  } else {
+    const ccText = chiefComplaints
+      .map((c) => `${c.symptom.toLowerCase()} for ${c.duration}`)
+      .join(' and ');
+    sentences.push(
+      `The patient, a ${profile.age}-year-old ${marital}${sexNoun} (${knownHistory}), presented with ${ccText || 'acute clinical symptoms'}.`
+    );
+  }
+
+  if (hpi.vomiting.present) {
+    const proj = hpi.vomiting.projectile || 'Non-projectile';
+    const content =
+      hpi.vomiting.contentAndColor || 'gastric contents';
+    sentences.push(
+      `The episode is associated with ${proj.toLowerCase()} vomiting (${content.toLowerCase()}).`
+    );
+  }
+
+  if (hpi.fever.present) {
+    sentences.push(
+      `There is a history of ${hpi.fever.tempDetails ? hpi.fever.tempDetails.toLowerCase() : 'fever'}${hpi.fever.chillsOrRigors ? ' accompanied by chills and rigors' : ''}.`
+    );
+  }
+
+  // Pertinent negatives sentence
+  const negatives: string[] = [];
+  if (hpi.fever.present === false) negatives.push('fever, chills');
+  if (hpi.vomiting.present === false) negatives.push('vomiting');
+  if (
+    !hpi.vomiting.contentAndColor?.toLowerCase().includes('blood') &&
+    !hpi.vomiting.contentAndColor?.toLowerCase().includes('hematemesis')
+  ) {
+    negatives.push('hematemesis');
+  }
+  if (!hpi.visceralHabits.bowelHabit?.toLowerCase().includes('melena')) {
+    negatives.push('melena');
+  }
+  if (hpi.constitutionalRedFlags.weightLoss !== true) {
+    negatives.push('unintentional weight loss, or anorexia');
+  }
+
+  if (negatives.length > 0) {
+    sentences.push(`No history of ${negatives.join(', ')}.`);
+  }
+
+  // Visceral habits sentence
+  const bowel = hpi.visceralHabits.bowelHabit || 'normal';
+  const bladder = hpi.visceralHabits.bladderHabit || 'normal';
+  if (bowel.toLowerCase() === 'normal' && bladder.toLowerCase() === 'normal') {
+    sentences.push('Bowel and bladder habits are normal.');
+  } else {
+    sentences.push(
+      `Bowel habit: ${bowel}; Bladder habit: ${bladder}.`
+    );
+  }
+
+  // Episode self-medication sentence
+  if (hpi.episodeSelfMedication.length > 0) {
+    const meds = hpi.episodeSelfMedication.join(', ');
+    if (/none/i.test(meds)) {
+      sentences.push(
+        'No self-medication or analgesic has been taken for this current episode.'
+      );
+    } else {
+      sentences.push(
+        `Took ${meds} for the current episode prior to evaluation.`
+      );
+    }
+  }
+
+  return sentences.join(' ');
+}
+
+/**
+ * Generates Output A (Triage Urgency, Differentials, Safety Notes, Filtered Workup, Specialty Key)
+ * and Output B (`ClinicalCaseSheet`).
+ */
+export function generateTriageAndCaseSheet(
+  profile: MemberProfile,
+  statement: string,
+  chiefComplaints: ChiefComplaintEntry[],
+  hpi: HPIStructured,
+  forceRedFlag = false
+): ClinicalCaseSheet {
+  const lower = [
+    statement,
+    hpi.painAnalysis?.site,
+    hpi.painAnalysis?.character,
+    hpi.painAnalysis?.radiation,
+    hpi.vomiting.contentAndColor,
+    hpi.visceralHabits.bowelHabit,
+    hpi.visceralHabits.bladderHabit,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  const isRed =
+    forceRedFlag || detectRedFlagShortCircuit(statement, hpi, profile);
+
+  const isBiliaryOrGallbladder =
+    /right hypochondrium|upper right|ডান|bilious|সবুজ|gallbladder|fatty/i.test(
+      lower
+    );
+  const isChestCardiac = /chest|বুক|left arm|jaw|angina|coronary/i.test(lower);
+  const isUrinaryOrRenal =
+    /dysuria|burning micturition|প্রস্রাবে জ্বালাপোড়া|loin|flank/i.test(lower);
+  const isGyne =
+    profile.sex === 'Female' &&
+    (/lower abdomen|pelvic|তলপেট|menstrual|missed|bleeding|মাসিক/i.test(
+      lower
+    ) ||
+      profile.backgroundVault.femaleHistory.lmpDate
+        ?.toLowerCase()
+        .includes('missed'));
+
+  let urgency: 'RED' | 'AMBER' | 'GREEN' = isRed ? 'RED' : 'AMBER';
+  let urgencyHeadlineEn = isRed
+    ? 'Emergency Room Evaluation Now'
+    : 'Consult Specialist Within 24 Hours';
+  let urgencyHeadlineBn = isRed
+    ? 'জরুরি ভিত্তিতে হাসপাতালের জরুরি বিভাগে যান'
+    : 'আগামী ২৪ ঘণ্টার মধ্যে বিশেষজ্ঞ ডাক্তারের পরামর্শ নিন';
+
+  let recommendedSpecialtyKey: SpecialtyKey = 'INTERNAL_MEDICINE';
+  let recommendedSpecialtyTitleEn = 'Internal Medicine Specialist';
+  let recommendedSpecialtyTitleBn = 'মেডিসিন বিশেষজ্ঞ';
+  let differentials: DifferentialDiagnosisItem[] = [];
+  let candidateWorkup: string[] = [];
+
+  if (isChestCardiac) {
+    urgency = 'RED';
+    urgencyHeadlineEn = 'Emergency Cardiac Evaluation Immediately';
+    urgencyHeadlineBn =
+      'জরুরি ভিত্তিতে হৃদরোগ বা হাসপাতালের জরুরি বিভাগে যান';
+    recommendedSpecialtyKey = 'CARDIOLOGY';
+    recommendedSpecialtyTitleEn = 'Cardiologist / Emergency Department';
+    recommendedSpecialtyTitleBn = 'হৃদরোগ বিশেষজ্ঞ / জরুরি বিভাগ';
+    differentials = [
+      {
+        conditionNameEn: 'Acute Coronary Syndrome (ACS) / Myocardial Ischemia',
+        conditionNameBn: 'হৃদযন্ত্রের রক্তপ্রবাহজনিত জটিলতা (ACS)',
+        likelihood: 'High',
+        explanationEn:
+          'Central chest pain or tightness with radiation or autonomic symptoms requires immediate 12-lead ECG and Troponin-I to rule out cardiac ischemia.',
+        explanationBn:
+          'বুকের মাঝখানে চাপ বা ব্যথা বাম হাতে/চোয়ালে ছড়ালে সাথে সাথে ইসিজি (ECG) এবং ট্রপোনিন-আই পরীক্ষা করে হার্টের ঝুঁকি যাচাই করা আবশ্যক।',
+        matchingFeatures: [
+          hpi.painAnalysis?.site || 'Central chest discomfort',
+          hpi.painAnalysis?.radiation || 'High-risk profile',
+        ],
+      },
+      {
+        conditionNameEn: 'Severe Gastroesophageal Reflux / Esophageal Spasm',
+        conditionNameBn: 'তীব্র গ্যাস্ট্রো-ইসোফেজিয়াল রিফ্লাক্স (GERD)',
+        likelihood: 'Moderate',
+        explanationEn:
+          'Acid reflux can closely mimic retrosternal chest pain, especially after meals, but cardiac causes must be excluded first.',
+        explanationBn:
+          'তীব্র গ্যাস্ট্রিক বা এসিড রিফ্লাক্সের কারণেও বুকে জ্বালাপোড়া ও চাপ হতে পারে, তবে আগে হার্টের পরীক্ষা নিশ্চিত করা জরুরি।',
+        matchingFeatures: ['Retrosternal pain', 'Epigastric overlap'],
+      },
+    ];
+    candidateWorkup = [
+      '12-Lead ECG (Stat)',
+      'High-Sensitivity Troponin-I',
+      'CBC & Random Blood Sugar (RBS)',
+      'Serum Electrolytes & Creatinine',
+    ];
+  } else if (isBiliaryOrGallbladder) {
+    urgency =
+      hpi.fever.present && hpi.fever.chillsOrRigors ? 'RED' : 'AMBER';
+    urgencyHeadlineEn =
+      urgency === 'RED'
+        ? 'Urgent Hospital Evaluation (Suspected Acute Cholecystitis)'
+        : 'Consult Gastroenterologist / Hepatobiliary Surgeon Within 24h';
+    urgencyHeadlineBn =
+      urgency === 'RED'
+        ? 'জরুরি ভিত্তিতে হাসপাতালে যান (পিত্তথলির তীব্র প্রদাহের ঝুঁকি)'
+        : 'আগামী ২৪ ঘণ্টার মধ্যে গ্যাস্ট্রোএন্টারোলজি বা হেপাটোবিলিয়ারি বিশেষজ্ঞ দেখান';
+    recommendedSpecialtyKey = 'GASTROENTEROLOGY';
+    recommendedSpecialtyTitleEn =
+      'Gastroenterology / Hepatobiliary Surgery';
+    recommendedSpecialtyTitleBn =
+      'গ্যাস্ট্রোএন্টারোলজি / হেপাটোবিলিয়ারি সার্জারি বিশেষজ্ঞ';
+    differentials = [
+      {
+        conditionNameEn: 'Acute Biliary Colic / Acute Cholecystitis',
+        conditionNameBn: 'পিত্তথলির পাথর বা প্রদাহ (Acute Cholecystitis / Biliary Colic)',
+        likelihood: 'High',
+        explanationEn:
+          'Sudden severe right upper abdominal (RHC) colicky pain radiating to the back/shoulder with bilious greenish vomiting strongly points toward gallbladder or biliary tract obstruction.',
+        explanationBn:
+          'পেটের ডান দিকে উপরের অংশে তীব্র ব্যথা এবং সবুজ পিত্ত বমি পিত্তথলির পাথর বা প্রদাহের (Cholecystitis) প্রধান লক্ষণ।',
+        matchingFeatures: [
+          hpi.painAnalysis?.site || 'Right hypochondrium pain',
+          hpi.vomiting.contentAndColor || 'Bilious vomiting',
+          ...(hpi.painAnalysis?.radiation ? [hpi.painAnalysis.radiation] : []),
+        ],
+      },
+      {
+        conditionNameEn: 'Acute Duodenal Ulcer / Severe Acid Peptic Disease',
+        conditionNameBn: 'তীব্র পেপটিক আলসার বা ডিওডেনাইটিস',
+        likelihood: 'Moderate',
+        explanationEn:
+          'Upper abdominal pain with nausea/vomiting that does not respond to oral PPIs can indicate acute duodenal inflammation.',
+        explanationBn:
+          'পেটের উপরিভাগে তীব্র ব্যথা ও বমি যা সাধারণ গ্যাস্ট্রিকের ঔষধে কমে না, তা পেপটিক আলসারের লক্ষণ হতে পারে।',
+        matchingFeatures: [
+          'Upper abdominal pain',
+          ...(hpi.episodeSelfMedication.length > 0
+            ? [`Minimal relief after ${hpi.episodeSelfMedication[0]}`]
+            : []),
+        ],
+      },
+      {
+        conditionNameEn: 'Acute Pancreatitis',
+        conditionNameBn: 'অগ্ন্যাশয়ের প্রদাহ (Acute Pancreatitis)',
+        likelihood: 'Possible',
+        explanationEn:
+          'Important differential when upper abdominal pain radiates to the back and is accompanied by repeated bilious vomiting.',
+        explanationBn:
+          'পেটের উপরের ব্যথা পিঠে ছড়ালে এবং বারবার বমি হলে অগ্ন্যাশয়ের প্রদাহ (Pancreatitis) পরীক্ষা করে দেখা প্রয়োজন।',
+        matchingFeatures: ['Severe upper abdominal pain', 'Repeated vomiting'],
+      },
+    ];
+    candidateWorkup = [
+      'USG of Whole Abdomen (Focusing on Hepatobiliary System / Gallbladder)',
+      'CBC with ESR',
+      'Liver Function Tests (S. Bilirubin, ALT, AST, ALP)',
+      'Serum Amylase & Serum Lipase',
+    ];
+  } else if (isGyne) {
+    recommendedSpecialtyKey = 'GYNECOLOGY';
+    recommendedSpecialtyTitleEn = 'Gynecologist & Obstetrician';
+    recommendedSpecialtyTitleBn = 'স্ত্রীরোগ ও প্রসূতিবিদ্যা বিশেষজ্ঞ (Gynecologist)';
+    differentials = [
+      {
+        conditionNameEn:
+          'Pelvic Inflammatory / Ovarian or Early Pregnancy Complication',
+        conditionNameBn: 'জরায়ু/ডিম্বাশয়ের জটিলতা বা প্রারম্ভিক গর্ভকালীন সমস্যা',
+        likelihood: 'High',
+        explanationEn:
+          'Lower abdominal/pelvic pain in reproductive-age females requires pelvic ultrasound and β-hCG evaluation, especially if menstruation is delayed.',
+        explanationBn:
+          'তলপেটে ব্যথা এবং মাসিক সংক্রান্ত তথ্যের ভিত্তিতে পেলভিক আলট্রাসনোগ্রাম করে ডিম্বাশয় বা গর্ভকালীন জটিলতা যাচাই করা জরুরি।',
+        matchingFeatures: [
+          hpi.painAnalysis?.site || 'Lower abdominal pain',
+          profile.backgroundVault.femaleHistory.lmpDate || 'Female reproductive age',
+        ],
+      },
+      {
+        conditionNameEn: 'Acute Urinary Tract Infection (UTI)',
+        conditionNameBn: 'প্রস্রাবের সংক্রমণ (UTI)',
+        likelihood: 'Moderate',
+        explanationEn:
+          'Suprapubic pain with urinary frequency or burning is frequently caused by lower urinary tract infection.',
+        explanationBn:
+          'তলপেটে ব্যথা ও প্রস্রাবে জ্বালাপোড়া প্রস্রাবের ইনফেকশনের (UTI) সাধারণ লক্ষণ।',
+        matchingFeatures: ['Suprapubic discomfort'],
+      },
+    ];
+    candidateWorkup = [
+      'USG of Lower Abdomen & Pelvis',
+      'Urine R/M/E & Culture/Sensitivity',
+      'Urine for Pregnancy Test / Serum β-hCG (if L.M.P delayed)',
+      'CBC with Hemoglobin',
+    ];
+  } else if (isUrinaryOrRenal) {
+    recommendedSpecialtyKey = 'NEPHROLOGY';
+    recommendedSpecialtyTitleEn = 'Nephrologist / Internal Medicine';
+    recommendedSpecialtyTitleBn = 'কিডনি ও মেডিসিন বিশেষজ্ঞ';
+    differentials = [
+      {
+        conditionNameEn: 'Acute Urinary Tract Infection (UTI) / Pyelonephritis',
+        conditionNameBn: 'প্রস্রাবের সংক্রমণ (UTI)',
+        likelihood: 'High',
+        explanationEn:
+          'Burning micturition with fever or flank/lower abdominal discomfort strongly suggests urinary tract infection.',
+        explanationBn:
+          'প্রস্রাবে জ্বালাপোড়া এবং জ্বর বা তলপেটে ব্যথা প্রস্রাবের ইনফেকশন নির্দেশ করে।',
+        matchingFeatures: [
+          hpi.visceralHabits.bladderHabit || 'Dysuria',
+          ...(hpi.fever.present ? ['Fever'] : []),
+        ],
+      },
+      {
+        conditionNameEn: 'Nephrolithiasis (Renal Calculus)',
+        conditionNameBn: 'কিডনি বা মূত্রনালীর পাথর',
+        likelihood: 'Possible',
+        explanationEn:
+          'Colicky loin-to-groin pain with urinary symptoms can arise from a passing ureteric stone.',
+        explanationBn:
+          'কোমর থেকে তলপেটে ব্যথা এবং প্রস্রাবের সমস্যা কিডনির পাথরের কারণে হতে পারে।',
+        matchingFeatures: ['Urinary symptoms'],
+      },
+    ];
+    candidateWorkup = [
+      'Urine R/M/E & C/S',
+      'CBC with ESR',
+      'Serum Creatinine',
+      'USG of KUB Region',
+    ];
+  } else {
+    recommendedSpecialtyKey = 'INTERNAL_MEDICINE';
+    recommendedSpecialtyTitleEn = 'Internal Medicine Specialist';
+    recommendedSpecialtyTitleBn = 'মেডিসিন বিশেষজ্ঞ';
+    differentials = [
+      {
+        conditionNameEn: 'Acute Acid Peptic Disease / Gastritis or Viral Syndrome',
+        conditionNameBn: 'অ্যাকিউট গ্যাস্ট্রাইটিস বা ভাইরাল সংক্রমণ',
+        likelihood: 'High',
+        explanationEn:
+          'Matches the reported symptom timeline and clinical history; targeted physical exam and baseline workup will confirm.',
+        explanationBn:
+          'উল্লেখিত লক্ষণ এবং সময়কালের সাথে সামঞ্জস্যপূর্ণ; চিকিৎসকের সরাসরি পরীক্ষা ও প্রাথমিক ল্যাব টেস্টের মাধ্যমে নিশ্চিত হওয়া যাবে।',
+        matchingFeatures: chiefComplaints.map((c) => c.symptom),
+      },
+      {
+        conditionNameEn: 'Enteric / Hepatobiliary or Metabolic Disturbance',
+        conditionNameBn: 'পরিপাকতন্ত্র বা বিপাকীয় তারতম্য',
+        likelihood: 'Moderate',
+        explanationEn:
+          'Should be evaluated in light of existing comorbidities and ongoing medications.',
+        explanationBn:
+          'রোগীর পূর্বের রোগ এবং নিয়মিত ঔষধের প্রেক্ষাপটে মূল্যায়ন করা প্রয়োজন।',
+        matchingFeatures:
+          profile.conditions.length > 0
+            ? profile.conditions.slice(0, 2)
+            : ['Clinical correlation advised'],
+      },
+    ];
+    candidateWorkup = [
+      'CBC with ESR',
+      'USG of Whole Abdomen',
+      'Random Blood Sugar (RBS)',
+      'Serum Creatinine & ALT (SGPT)',
+    ];
+  }
+
+  // Filter out tests already recorded in baselineLabNotes
+  const labNotesLower = (profile.baselineLabNotes || '').toLowerCase();
+  const filteredWorkup = candidateWorkup.filter((test) => {
+    if (
+      /creatinine/i.test(test) &&
+      /creatinine\s*\d/i.test(labNotesLower)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  // Build Personalized Pre-Consultation Safety Warnings
+  const safetyEn: string[] = [];
+  const safetyBn: string[] = [];
+
+  const hasNsaidRisk =
+    profile.conditions.some((c) =>
+      /gastric|pud|kidney|ckd|asthma/i.test(c)
+    ) ||
+    profile.allergies.some((a) => /nsaid|aspirin/i.test(a)) ||
+    /creatinine/i.test(labNotesLower) ||
+    isBiliaryOrGallbladder;
+
+  if (hasNsaidRisk) {
+    safetyEn.push(
+      'Do NOT take over-the-counter NSAID painkillers (such as Torad/Ketorolac, Rolac, Voltalin/Diclofenac, or Naproxen) as they can worsen gastric ulceration or kidney function.'
+    );
+    safetyBn.push(
+      'ডাক্তারের পরামর্শ ছাড়া ব্যথার ঔষধ (যেমন Torad/Ketorolac, Rolac, Voltalin বা Naproxen) খাবেন না—এতে গ্যাস্ট্রিক আলসার বা কিডনির ঝুঁকি বাড়তে পারে।'
+    );
+  }
+
+  if (isBiliaryOrGallbladder) {
+    safetyEn.push(
+      'Stay fasting (empty stomach / NPO, only small sips of plain water if needed) so an emergency Abdominal Ultrasound (USG) of the gallbladder can be performed accurately.'
+    );
+    safetyBn.push(
+      'আপাতত ভারী বা তেল-চর্বিযুক্ত খাবার বন্ধ রাখুন (খালি পেটে থাকুন), যাতে প্রয়োজনে সাথে সাথে পেটের আলট্রাসনোগ্রাম (USG) নির্ভুলভাবে করা যায়।'
+    );
+  }
+
+  if (profile.isPregnantOrBreastfeeding) {
+    safetyEn.push(
+      'Pregnancy/Lactation Safety Active: Inform the physician immediately before taking any antiemetic, antibiotic, or analgesic.'
+    );
+    safetyBn.push(
+      'গর্ভাবস্থা/স্তন্যদান সতর্কতা: যেকোনো বমির ঔষধ, অ্যান্টিবায়োটিক বা ব্যথার ঔষধ গ্রহণের পূর্বে অবশ্যই ডাক্তারকে জানান।'
+    );
+  }
+
+  if (safetyEn.length === 0) {
+    safetyEn.push(
+      'Maintain oral hydration and bring your current medicine strips and this Doctor Case Sheet to the consultation.'
+    );
+    safetyBn.push(
+      'পর্যাপ্ত পানি পান করুন এবং ডাক্তারের কাছে যাওয়ার সময় বর্তমান ঔষধের পাতা ও এই কেস শিটটি সাথে নিন।'
+    );
+  }
+
+  const hpiProse = generateClinicalProseHPI(profile, chiefComplaints, hpi);
+  const nowIso = new Date().toISOString();
+  const id = `cs-${Date.now()}`;
+  const shareCode = generateShareCode(`${profile.id}-${statement}-${nowIso}`);
+
+  const triageOutput: TriageOutputStructured = {
+    urgency,
+    urgencyHeadlineEn,
+    urgencyHeadlineBn,
+    differentialDiagnoses: differentials,
+    recommendedSpecialtyKey,
+    recommendedSpecialtyTitleEn,
+    recommendedSpecialtyTitleBn,
+    preConsultationSafetyNotesEn: safetyEn,
+    preConsultationSafetyNotesBn: safetyBn,
+    suggestedPreliminaryWorkup: filteredWorkup,
+  };
+
+  return {
+    id,
+    shareCode,
+    memberId: profile.id,
+    memberName: profile.name,
+    examinedAt: nowIso,
+    chiefComplaints,
+    hpiStructured: hpi,
+    hpiClinicalProse: hpiProse,
+    triageOutput,
+  };
+}
+
+/**
+ * Deterministic multi-turn orchestrator for `POST /api/clinical-triage`
+ * (used as the baseline and fallback for the Gemini API route, and directly unit-tested).
+ */
+export function runDeterministicAdaptiveTriageStep(
+  req: ClinicalTriageRequestPayload
+): ClinicalTriageResponsePayload {
+  const memberProfile = normalizeToMemberProfile(req.memberProfile);
+  const currentRound = typeof req.currentRound === 'number' ? req.currentRound : 0;
+
+  // Start from either Round 0 extraction or accumulated state
+  const round0 = extractSilentEntitiesRound0(
+    req.initialStatement,
+    memberProfile
+  );
+
+  const baseChiefComplaints =
+    req.accumulatedState?.chiefComplaints &&
+    req.accumulatedState.chiefComplaints.length > 0
+      ? req.accumulatedState.chiefComplaints
+      : round0.chiefComplaints;
+
+  const baseHpi = req.accumulatedState?.hpiStructured || round0.hpiStructured;
+  const baseAnswered =
+    req.accumulatedState?.answeredFields || round0.answeredFields;
+
+  // Apply any answers submitted from the latest round
+  const applied = applyRoundAnswersToState(
+    baseHpi,
+    baseAnswered,
+    req.roundAnswers || []
+  );
+
+  // Merge profile auto-updates into a working copy of memberProfile
+  const mergedProfileResult = mergeProfileAutoUpdates(
+    memberProfile,
+    applied.profileAutoUpdates
+  );
+  const workingProfile = mergedProfileResult.updatedProfile;
+
+  // Check Red-Flag Short-Circuit on Round 0 or later
+  const isRedFlag = detectRedFlagShortCircuit(
+    req.initialStatement,
+    applied.updatedHpi,
+    workingProfile
+  );
+
+  const nextRoundNumber = currentRound + 1;
+  const candidateQuestions =
+    isRedFlag || req.forceComplete || currentRound >= 3
+      ? []
+      : buildNextMicroRoundQuestions(
+          nextRoundNumber,
+          req.initialStatement,
+          applied.updatedHpi,
+          workingProfile,
+          applied.updatedAnsweredFields
+        );
+
+  const isComplete =
+    Boolean(isRedFlag) ||
+    Boolean(req.forceComplete) ||
+    currentRound >= 3 ||
+    candidateQuestions.length === 0;
+
+  const caseSheet = isComplete
+    ? generateTriageAndCaseSheet(
+        workingProfile,
+        req.initialStatement,
+        baseChiefComplaints,
+        applied.updatedHpi,
+        isRedFlag
+      )
+    : null;
+
+  return {
+    isComplete,
+    currentRound: isComplete ? currentRound : nextRoundNumber,
+    redFlagShortCircuit: isRedFlag,
+    extractedEntityBadges: round0.extractedBadges,
+    chiefComplaints: baseChiefComplaints,
+    hpiStructured: applied.updatedHpi,
+    answeredFields: applied.updatedAnsweredFields,
+    nextQuestions: isComplete ? [] : candidateQuestions,
+    profileAutoUpdates: applied.profileAutoUpdates,
+    caseSheet,
+    modelUsed: 'nirnoydx-clinical-matrix-v2',
+  };
+}
+
+/**
+ * Verified Bangladeshi Specialist Directory (Rajshahi, Dhaka, Chattogram)
+ * Backing `GET /api/specialists` when Supabase `public.specialist_directory` is empty or offline.
+ */
+export const VERIFIED_BD_SPECIALISTS: SpecialistDoctorItem[] = [
+  {
+    id: 'spec-rmch-gastro-1',
+    nameEn: 'Prof. Dr. Md. Shafiqul Islam',
+    nameBn: 'অধ্যাপক ডা. মো. শফিকুল ইসলাম',
+    qualifications: 'MBBS, FCPS (Medicine), MD (Gastroenterology)',
+    specialtyKey: 'GASTROENTEROLOGY',
+    specialtyTitleEn: 'Gastroenterology, Liver & Pancreas Specialist',
+    specialtyTitleBn: 'পরিপাকতন্ত্র, লিভার ও প্যানক্রিয়াস বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor & Head, Dept. of Gastroenterology · Rajshahi Medical College Hospital (RMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক ও বিভাগীয় প্রধান, গ্যাস্ট্রোএন্টারোলজি বিভাগ · রাজশাহী মেডিকেল কলেজ হাসপাতাল (RMCH)',
+    chamberNameAndAddressEn:
+      'Popular Diagnostic Centre, Laxmipur Mor, Rajshahi',
+    chamberNameAndAddressBn:
+      'পপুলার ডায়াগনস্টিক সেন্টার, লক্ষ্মীপুর মোড়, রাজশাহী',
+    city: 'Rajshahi',
+    visitingHoursEn: '4:00 PM – 9:00 PM (Closed Friday)',
+    visitingHoursBn: 'বিকাল ৪:০০ – রাত ৯:০০ (শুক্রবার বন্ধ)',
+    serialPhone: '+8801711882201',
+    consultationFeeBdt: 800,
+  },
+  {
+    id: 'spec-rmch-hpb-1',
+    nameEn: 'Dr. A.K.M. Golam Kibria',
+    nameBn: 'ডা. এ.কে.এম. গোলাম কিবরিয়া',
+    qualifications: 'MBBS, BCS (Health), MS (Hepatobiliary & Laparoscopic Surgery)',
+    specialtyKey: 'HEPATOBILIARY_SURGERY',
+    specialtyTitleEn: 'Hepatobiliary, Gallbladder & Laparoscopic Surgeon',
+    specialtyTitleBn: 'পিত্তথলি, লিভার ও ল্যাপারোস্কোপিক সার্জন',
+    designationAndHospitalEn:
+      'Associate Professor, Dept. of Surgery · Rajshahi Medical College Hospital (RMCH)',
+    designationAndHospitalBn:
+      'সহযোগী অধ্যাপক, সার্জারি বিভাগ · রাজশাহী মেডিকেল কলেজ হাসপাতাল (RMCH)',
+    chamberNameAndAddressEn:
+      'Ibn Sina Diagnostic & Consultation Center, Laxmipur, Rajshahi',
+    chamberNameAndAddressBn:
+      'ইবনে সিনা ডায়াগনস্টিক অ্যান্ড কনসালটেশন সেন্টার, লক্ষ্মীপুর, রাজশাহী',
+    city: 'Rajshahi',
+    visitingHoursEn: '5:00 PM – 8:30 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৫:০০ – রাত ৮:৩০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801712349910',
+    consultationFeeBdt: 700,
+  },
+  {
+    id: 'spec-rmch-med-1',
+    nameEn: 'Prof. Dr. Khalilur Rahman',
+    nameBn: 'অধ্যাপক ডা. খলিলুর রহমান',
+    qualifications: 'MBBS, FCPS (Internal Medicine), FRCP (Edin)',
+    specialtyKey: 'INTERNAL_MEDICINE',
+    specialtyTitleEn: 'Internal Medicine & Complex Diagnosis Specialist',
+    specialtyTitleBn: 'মেডিসিন বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor of Medicine · Rajshahi Medical College Hospital (RMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক, মেডিসিন বিভাগ · রাজশাহী মেডিকেল কলেজ হাসপাতাল (RMCH)',
+    chamberNameAndAddressEn:
+      'Islami Bank Medical College Hospital, Laxmipur, Rajshahi',
+    chamberNameAndAddressBn:
+      'ইসলামী ব্যাংক হাসপাতাল, লক্ষ্মীপুর, রাজশাহী',
+    city: 'Rajshahi',
+    visitingHoursEn: '4:30 PM – 8:30 PM (Closed Friday)',
+    visitingHoursBn: 'বিকাল ৪:৩০ – রাত ৮:৩০ (শুক্রবার বন্ধ)',
+    serialPhone: '+8801715004412',
+    consultationFeeBdt: 800,
+  },
+  {
+    id: 'spec-rmch-cardio-1',
+    nameEn: 'Prof. Dr. Md. Rais Uddin',
+    nameBn: 'অধ্যাপক ডা. মো. রইস উদ্দিন',
+    qualifications: 'MBBS, MD (Cardiology), FACC',
+    specialtyKey: 'CARDIOLOGY',
+    specialtyTitleEn: 'Clinical & Interventional Cardiologist',
+    specialtyTitleBn: 'হৃদরোগ ও উচ্চ রক্তচাপ বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor, Dept. of Cardiology · Rajshahi Medical College Hospital (RMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক, কার্ডিওলজি বিভাগ · রাজশাহী মেডিকেল কলেজ হাসপাতাল (RMCH)',
+    chamberNameAndAddressEn:
+      'Labaid Diagnostics, Laxmipur, Rajshahi',
+    chamberNameAndAddressBn:
+      'ল্যাবএইড ডায়াগনস্টিকস, লক্ষ্মীপুর, রাজশাহী',
+    city: 'Rajshahi',
+    visitingHoursEn: '5:00 PM – 9:00 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৫:০০ – রাত ৯:০০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801766551109',
+    consultationFeeBdt: 800,
+  },
+  {
+    id: 'spec-rmch-gyne-1',
+    nameEn: 'Prof. Dr. Rokeya Khatun',
+    nameBn: 'অধ্যাপক ডা. রোকেয়া খাতুন',
+    qualifications: 'MBBS, FCPS (Obs & Gynae), DGO',
+    specialtyKey: 'GYNECOLOGY',
+    specialtyTitleEn: 'Gynecologist, Obstetrician & High-Risk Pregnancy Specialist',
+    specialtyTitleBn: 'স্ত্রীরোগ ও প্রসূতিবিদ্যা বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor, Dept. of Obs & Gynae · Rajshahi Medical College Hospital (RMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক, গাইনি ও অবস বিভাগ · রাজশাহী মেডিকেল কলেজ হাসপাতাল (RMCH)',
+    chamberNameAndAddressEn:
+      'Popular Diagnostic Centre, Laxmipur, Rajshahi',
+    chamberNameAndAddressBn:
+      'পপুলার ডায়াগনস্টিক সেন্টার, লক্ষ্মীপুর, রাজশাহী',
+    city: 'Rajshahi',
+    visitingHoursEn: '4:00 PM – 8:00 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৪:০০ – রাত ৮:০০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801711903321',
+    consultationFeeBdt: 700,
+  },
+  {
+    id: 'spec-rmch-nephro-1',
+    nameEn: 'Dr. Md. Monirul Islam',
+    nameBn: 'ডা. মো. মনিরুল ইসলাম',
+    qualifications: 'MBBS, MD (Nephrology)',
+    specialtyKey: 'NEPHROLOGY',
+    specialtyTitleEn: 'Kidney Diseases, Dialysis & Hypertension Specialist',
+    specialtyTitleBn: 'কিডনি রোগ ও মেডিসিন বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Associate Professor, Dept. of Nephrology · Rajshahi Medical College Hospital (RMCH)',
+    designationAndHospitalBn:
+      'সহযোগী অধ্যাপক, নেফ্রোলজি বিভাগ · রাজশাহী মেডিকেল কলেজ হাসপাতাল (RMCH)',
+    chamberNameAndAddressEn:
+      'Royal Diagnostic & Hospital, Laxmipur, Rajshahi',
+    chamberNameAndAddressBn:
+      'রয়্যাল ডায়াগনস্টিক অ্যান্ড হাসপাতাল, লক্ষ্মীপুর, রাজশাহী',
+    city: 'Rajshahi',
+    visitingHoursEn: '5:00 PM – 8:30 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৫:০০ – রাত ৮:৩০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801713445590',
+    consultationFeeBdt: 700,
+  },
+  {
+    id: 'spec-dmch-gastro-1',
+    nameEn: 'Prof. Dr. Mahmud Hasan',
+    nameBn: 'অধ্যাপক ডা. মাহমুদ হাসান',
+    qualifications: 'MBBS, FCPS (Medicine), MD (Gastroenterology)',
+    specialtyKey: 'GASTROENTEROLOGY',
+    specialtyTitleEn: 'Gastroenterology & Hepatobiliary Specialist',
+    specialtyTitleBn: 'গ্যাস্ট্রোএন্টারোলজি ও লিভার বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor, Dept. of Gastroenterology · Dhaka Medical College Hospital (DMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক, গ্যাস্ট্রোএন্টারোলজি বিভাগ · ঢাকা মেডিকেল কলেজ হাসপাতাল (DMCH)',
+    chamberNameAndAddressEn:
+      'Popular Diagnostic Centre, Dhanmondi Road 2, Dhaka',
+    chamberNameAndAddressBn:
+      'পপুলার ডায়াগনস্টিক সেন্টার, ধানমন্ডি রোড ২, ঢাকা',
+    city: 'Dhaka',
+    visitingHoursEn: '5:30 PM – 9:30 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৫:৩০ – রাত ৯:৩০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8809613787801',
+    consultationFeeBdt: 1000,
+  },
+  {
+    id: 'spec-dmch-med-1',
+    nameEn: 'Prof. Dr. Titu Miah',
+    nameBn: 'অধ্যাপক ডা. টিটু মিঞা',
+    qualifications: 'MBBS, FCPS (Internal Medicine)',
+    specialtyKey: 'INTERNAL_MEDICINE',
+    specialtyTitleEn: 'Internal Medicine & Rheumatology Specialist',
+    specialtyTitleBn: 'মেডিসিন বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor of Medicine · Dhaka Medical College Hospital (DMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক, মেডিসিন বিভাগ · ঢাকা মেডিকেল কলেজ হাসপাতাল (DMCH)',
+    chamberNameAndAddressEn:
+      'Labaid Specialized Hospital, Dhanmondi Road 4, Dhaka',
+    chamberNameAndAddressBn:
+      'ল্যাবএইড স্পেশালাইজড হাসপাতাল, ধানমন্ডি রোড ৪, ঢাকা',
+    city: 'Dhaka',
+    visitingHoursEn: '6:00 PM – 9:00 PM (Closed Friday)',
+    visitingHoursBn: 'সন্ধ্যা ৬:০০ – রাত ৯:০০ (শুক্রবার বন্ধ)',
+    serialPhone: '+8801713330088',
+    consultationFeeBdt: 1000,
+  },
+  {
+    id: 'spec-dmch-cardio-1',
+    nameEn: 'Prof. Dr. Abdul Wadud Chowdhury',
+    nameBn: 'অধ্যাপক ডা. আব্দুল ওয়াদুদ চৌধুরী',
+    qualifications: 'MBBS, FCPS (Medicine), MD (Cardiology)',
+    specialtyKey: 'CARDIOLOGY',
+    specialtyTitleEn: 'Senior Interventional Cardiologist',
+    specialtyTitleBn: 'হৃদরোগ বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Head of Cardiology · Dhaka Medical College Hospital (DMCH)',
+    designationAndHospitalBn:
+      'বিভাগীয় প্রধান, কার্ডিওলজি · ঢাকা মেডিকেল কলেজ হাসপাতাল (DMCH)',
+    chamberNameAndAddressEn:
+      'Green Life Hospital, Green Road, Dhanmondi, Dhaka',
+    chamberNameAndAddressBn:
+      'গ্রিন লাইফ হাসপাতাল, গ্রিন রোড, ধানমন্ডি, ঢাকা',
+    city: 'Dhaka',
+    visitingHoursEn: '5:00 PM – 8:30 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৫:০০ – রাত ৮:৩০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801714091122',
+    consultationFeeBdt: 1000,
+  },
+];
+
+export function filterSpecialistsByKeyAndCity(
+  specialtyKey?: string,
+  city?: string,
+  sourceList: SpecialistDoctorItem[] = VERIFIED_BD_SPECIALISTS
+): SpecialistDoctorItem[] {
+  const cleanCity = (city || 'Rajshahi').trim().toLowerCase();
+  const cleanKey = (specialtyKey || 'INTERNAL_MEDICINE').trim().toUpperCase();
+
+  // For biliary/gallbladder complaints, include both GASTROENTEROLOGY and HEPATOBILIARY_SURGERY
+  const matchingSpecialtyKeys = new Set<string>([cleanKey]);
+  if (cleanKey === 'GASTROENTEROLOGY' || cleanKey === 'HEPATOBILIARY_SURGERY') {
+    matchingSpecialtyKeys.add('GASTROENTEROLOGY');
+    matchingSpecialtyKeys.add('HEPATOBILIARY_SURGERY');
+  }
+
+  const exactCityAndSpecialty = sourceList.filter(
+    (doc) =>
+      doc.city.toLowerCase() === cleanCity &&
+      matchingSpecialtyKeys.has(doc.specialtyKey)
+  );
+  if (exactCityAndSpecialty.length > 0) {
+    return exactCityAndSpecialty;
+  }
+
+  const sameSpecialtyAnyCity = sourceList.filter((doc) =>
+    matchingSpecialtyKeys.has(doc.specialtyKey)
+  );
+  if (sameSpecialtyAnyCity.length > 0) {
+    return sameSpecialtyAnyCity;
+  }
+
+  const sameCityInternalMed = sourceList.filter(
+    (doc) => doc.city.toLowerCase() === cleanCity
+  );
+  return sameCityInternalMed.length > 0
+    ? sameCityInternalMed
+    : sourceList.slice(0, 3);
+}

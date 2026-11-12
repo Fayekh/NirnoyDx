@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Search,
   ChevronRight,
@@ -11,12 +12,17 @@ import {
   AlertCircle,
   Sparkles,
   WifiOff,
+  Radio,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   GlassContainer,
   ProfileSelectorPill,
 } from '@/components/ui/liquid-glass';
+import {
+  PharmacyRadarDrawer,
+  type RadarTargetMedicine,
+} from '@/components/PharmacyRadarDrawer';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import {
   cacheMedicinesBatch,
@@ -41,6 +47,7 @@ const CATEGORIES: {
 ];
 
 export default function MedicinesDatabasePage() {
+  const router = useRouter();
   const {
     profiles,
     activeProfile,
@@ -65,6 +72,8 @@ export default function MedicinesDatabasePage() {
   const [selectedMed, setSelectedMed] = useState<MedicineExplorerItem | null>(
     null
   );
+  const [radarMedicine, setRadarMedicine] =
+    useState<RadarTargetMedicine | null>(null);
 
   const loadFromOfflineVault = useCallback(
     async (query: string, category: string) => {
@@ -167,7 +176,11 @@ export default function MedicinesDatabasePage() {
           <div className="pt-1">
             <span className="inline-flex items-center gap-2 rounded-full bg-[#EAF0EC] border border-[#133829]/15 px-3.5 py-1.5 text-xs font-semibold text-[#133829]">
               <WifiOff className="w-3.5 h-3.5 shrink-0" />
-              <span>Offline Mode · Using cached BD medicine vault</span>
+              <span>
+                {language === 'bn'
+                  ? 'অফলাইন · সংরক্ষিত ঔষধের তালিকা দেখানো হচ্ছে'
+                  : 'Offline · Showing saved medicines'}
+              </span>
             </span>
           </div>
         )}
@@ -342,7 +355,7 @@ export default function MedicinesDatabasePage() {
                   typeof med.unitPrice === 'number' ? med.unitPrice : 5.0;
                 const staggerIndex = idx % 36;
                 return (
-                  <motion.button
+                  <motion.div
                     key={`${med.brandId}-${idx}`}
                     initial={{ opacity: 0, y: 14, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -351,42 +364,72 @@ export default function MedicinesDatabasePage() {
                       delay: Math.min(staggerIndex * 0.025, 0.38),
                       ease: [0.22, 1, 0.36, 1],
                     }}
-                    type="button"
                     onClick={() => setSelectedMed(med)}
-                    className="card-hover-slick group w-full text-left bg-white rounded-2xl p-5 border border-[#E4EAE6] flex items-center justify-between gap-4 cursor-pointer"
+                    className="card-hover-slick group w-full text-left bg-white rounded-2xl p-5 border border-[#E4EAE6] flex flex-col justify-between gap-3.5 cursor-pointer"
                   >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[16px] font-bold text-[#111815] truncate">
-                          {sanitizeClinicalText(med.brandName, 70)}
-                        </span>
-                        {med.strength && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#EAF0EC] text-[#133829] text-[11px] font-semibold tabular-nums">
-                            {sanitizeClinicalText(med.strength, 40)}
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[16px] font-bold text-[#111815] truncate">
+                            {sanitizeClinicalText(med.brandName, 70)}
                           </span>
-                        )}
+                          {med.strength && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#EAF0EC] text-[#133829] text-[11px] font-semibold tabular-nums">
+                              {sanitizeClinicalText(med.strength, 40)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[13px] text-[#5C6862] truncate">
+                          {sanitizeClinicalText(med.genericName, 80)} ·{' '}
+                          {sanitizeClinicalText(med.dosageForm, 40)}
+                        </p>
+                        <p className="text-[12px] text-[#75827B] truncate">
+                          {sanitizeClinicalText(med.manufacturer, 70)}
+                        </p>
                       </div>
-                      <p className="text-[13px] text-[#5C6862] truncate">
-                        {sanitizeClinicalText(med.genericName, 80)} ·{' '}
-                        {sanitizeClinicalText(med.dosageForm, 40)}
-                      </p>
-                      <p className="text-[12px] text-[#75827B] truncate">
-                        {sanitizeClinicalText(med.manufacturer, 70)}
-                      </p>
+
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <div className="text-right">
+                          <span className="text-[15px] font-bold text-[#133829] tabular-nums block">
+                            ৳{price.toFixed(2)}
+                          </span>
+                          <span className="text-[11px] text-[#64706A]">
+                            {language === 'bn' ? 'প্রতি ইউনিট' : 'per unit'}
+                          </span>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-[#75827B] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#133829]" />
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right">
-                        <span className="text-[15px] font-bold text-[#133829] tabular-nums block">
-                          ৳{price.toFixed(2)}
+                    <div className="flex items-center justify-between pt-2.5 border-t border-[#EFF3F0]">
+                      <span className="text-[11px] text-[#64706A]">
+                        {language === 'bn'
+                          ? 'বিস্তারিত ও বিকল্প দেখুন'
+                          : 'Tap for details & alternatives'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRadarMedicine({
+                            brandId: med.brandId,
+                            brandName: med.brandName,
+                            genericName: med.genericName,
+                            strength: med.strength,
+                            dosageForm: med.dosageForm,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        <Radio className="w-3 h-3" />
+                        <span>
+                          {language === 'bn'
+                            ? 'স্টক রাডার'
+                            : 'Check Nearby Stock'}
                         </span>
-                        <span className="text-[11px] text-[#64706A]">
-                          {language === 'bn' ? 'প্রতি ইউনিট' : 'per unit'}
-                        </span>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-[#75827B] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#133829]" />
+                      </button>
                     </div>
-                  </motion.button>
+                  </motion.div>
                 );
               })}
             </motion.div>
@@ -509,6 +552,30 @@ export default function MedicinesDatabasePage() {
                 </div>
               </div>
 
+              {/* 1-Tap Nearby Pharmacy Stock Radar CTA inside Detail Sheet */}
+              <button
+                type="button"
+                onClick={() => {
+                  const medToCheck: RadarTargetMedicine = {
+                    brandId: selectedMed.brandId,
+                    brandName: selectedMed.brandName,
+                    genericName: selectedMed.genericName,
+                    strength: selectedMed.strength,
+                    dosageForm: selectedMed.dosageForm,
+                  };
+                  setSelectedMed(null);
+                  setRadarMedicine(medToCheck);
+                }}
+                className="w-full py-3.5 px-4 rounded-xl bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white border border-[#133829]/15 text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Radio className="w-4 h-4" />
+                <span>
+                  {language === 'bn'
+                    ? 'নিকটস্থ ফার্মেসিতে লাইভ স্টক যাচাই করুন'
+                    : 'Check Nearby Pharmacy Stock (Live Radar)'}
+                </span>
+              </button>
+
               {/* Clinical Details (Side-by-Side 2-Column Grid on Desktop) */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
                 <div className="bg-[#F4F6F4] rounded-xl p-4 space-y-1">
@@ -606,6 +673,15 @@ export default function MedicinesDatabasePage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Nearby Pharmacy Stock Radar Drawer */}
+      <PharmacyRadarDrawer
+        isOpen={Boolean(radarMedicine)}
+        onClose={() => setRadarMedicine(null)}
+        medicine={radarMedicine}
+        language={language}
+        onOpenPartnerMode={() => router.push('/profiles?mode=partner')}
+      />
     </GlassContainer>
   );
 }

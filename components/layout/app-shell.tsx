@@ -225,7 +225,7 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
 
           <span className="text-xl tracking-tight leading-none whitespace-nowrap">
             <strong className="font-bold text-[#111815]">Nirnoy</strong>
-            <span className="font-normal text-[#133829]">Med</span>
+            <span className="font-normal text-[#133829]">Dx</span>
           </span>
         </Link>
 

@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 
 export const alt =
-  'NirnoyMed — Prescription & Pharmacy Medicine Verifier for Bangladesh';
+  'NirnoyDx — Prescription & Pharmacy Medicine Verifier for Bangladesh';
 export const size = {
   width: 1200,
   height: 630,
@@ -67,7 +67,7 @@ export default function OpenGraphImage() {
               }}
             >
               <span style={{ fontWeight: 700, color: '#111815' }}>Nirnoy</span>
-              <span style={{ fontWeight: 400, color: '#133829' }}>Med</span>
+              <span style={{ fontWeight: 400, color: '#133829' }}>Dx</span>
             </div>
           </div>
 

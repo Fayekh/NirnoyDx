@@ -1,11 +1,19 @@
 import type { VerificationResponse } from '@/types/kurenix';
 import type { ClinicalAuditResponse, DispensingAuditItem } from '@/types/medical';
+import type {
+  ClinicalCaseSheet,
+  MemberProfile,
+} from '@/types/clinical-case-sheet';
 
-export const OFFLINE_DB_NAME = 'kurenix_offline_db';
-export const OFFLINE_DB_VERSION = 1;
+export const OFFLINE_DB_NAME = 'nirnoydx_offline_db';
+export const LEGACY_OFFLINE_DB_NAME = 'kurenix_offline_db';
+export const OFFLINE_DB_VERSION = 2;
 export const MEDICINES_STORE_NAME = 'medicines_store';
 export const VERDICTS_STORE_NAME = 'verdicts_store';
+export const PROFILES_STORE_NAME = 'profiles';
+export const CASE_SHEETS_STORE_NAME = 'case_sheets_store';
 const MAX_OFFLINE_VERDICTS = 50;
+const MAX_OFFLINE_CASE_SHEETS = 50;
 
 export interface OfflineVerdictRecord {
   id: string;
@@ -1311,6 +1319,16 @@ function openOfflineDatabase(): Promise<IDBDatabase | null> {
             keyPath: 'id',
           });
         }
+        if (!db.objectStoreNames.contains(PROFILES_STORE_NAME)) {
+          db.createObjectStore(PROFILES_STORE_NAME, {
+            keyPath: 'id',
+          });
+        }
+        if (!db.objectStoreNames.contains(CASE_SHEETS_STORE_NAME)) {
+          db.createObjectStore(CASE_SHEETS_STORE_NAME, {
+            keyPath: 'id',
+          });
+        }
       };
 
       request.onsuccess = () => {
@@ -1604,3 +1622,190 @@ export async function clearOfflineVerdicts(): Promise<void> {
     }
   });
 }
+
+const memoryProfilesMap = new Map<string, MemberProfile>();
+const memoryCaseSheetsMap = new Map<string, ClinicalCaseSheet>();
+
+/**
+ * Tier 1: Saves persistent MemberProfiles into `nirnoydx_offline_db` -> `profiles` store.
+ */
+export async function saveOfflineMemberProfiles(
+  profiles: MemberProfile[]
+): Promise<void> {
+  if (!Array.isArray(profiles)) return;
+  memoryProfilesMap.clear();
+  for (const p of profiles) {
+    if (p && p.id) {
+      memoryProfilesMap.set(p.id, p);
+    }
+  }
+
+  const db = await openOfflineDatabase();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(PROFILES_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(PROFILES_STORE_NAME);
+      store.clear();
+      for (const p of profiles) {
+        if (p && p.id) {
+          store.put(p);
+        }
+      }
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+/**
+ * Tier 1: Loads persistent MemberProfiles from `nirnoydx_offline_db` -> `profiles` store.
+ */
+export async function getOfflineMemberProfiles(): Promise<MemberProfile[]> {
+  const db = await openOfflineDatabase();
+  let dbProfiles: MemberProfile[] = [];
+
+  if (db) {
+    dbProfiles = await new Promise<MemberProfile[]>((resolve) => {
+      try {
+        const tx = db.transaction(PROFILES_STORE_NAME, 'readonly');
+        const store = tx.objectStore(PROFILES_STORE_NAME);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          const rows = Array.isArray(req.result)
+            ? (req.result as MemberProfile[])
+            : [];
+          db.close();
+          resolve(rows);
+        };
+        req.onerror = () => {
+          db.close();
+          resolve([]);
+        };
+      } catch {
+        db.close();
+        resolve([]);
+      }
+    });
+  }
+
+  if (dbProfiles.length > 0) {
+    return dbProfiles;
+  }
+  return Array.from(memoryProfilesMap.values());
+}
+
+/**
+ * Tier 2: Saves an episode-specific `ClinicalCaseSheet` into `case_sheets_store` (capped at 50).
+ */
+export async function saveOfflineCaseSheet(
+  sheet: ClinicalCaseSheet
+): Promise<void> {
+  if (!sheet || !sheet.id) return;
+  memoryCaseSheetsMap.set(sheet.id, sheet);
+
+  const db = await openOfflineDatabase();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(CASE_SHEETS_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(CASE_SHEETS_STORE_NAME);
+      store.put(sheet);
+
+      const getAllReq = store.getAll();
+      getAllReq.onsuccess = () => {
+        const all = Array.isArray(getAllReq.result)
+          ? (getAllReq.result as ClinicalCaseSheet[])
+          : [];
+        if (all.length > MAX_OFFLINE_CASE_SHEETS) {
+          all.sort(
+            (a, b) =>
+              new Date(b.examinedAt).getTime() -
+              new Date(a.examinedAt).getTime()
+          );
+          for (const old of all.slice(MAX_OFFLINE_CASE_SHEETS)) {
+            store.delete(old.id);
+          }
+        }
+      };
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+/**
+ * Tier 2: Retrieves saved `ClinicalCaseSheet` records sorted newest-first.
+ */
+export async function getOfflineCaseSheets(
+  memberId?: string
+): Promise<ClinicalCaseSheet[]> {
+  const db = await openOfflineDatabase();
+  let dbSheets: ClinicalCaseSheet[] = [];
+
+  if (db) {
+    dbSheets = await new Promise<ClinicalCaseSheet[]>((resolve) => {
+      try {
+        const tx = db.transaction(CASE_SHEETS_STORE_NAME, 'readonly');
+        const store = tx.objectStore(CASE_SHEETS_STORE_NAME);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          const rows = Array.isArray(req.result)
+            ? (req.result as ClinicalCaseSheet[])
+            : [];
+          db.close();
+          resolve(rows);
+        };
+        req.onerror = () => {
+          db.close();
+          resolve([]);
+        };
+      } catch {
+        db.close();
+        resolve([]);
+      }
+    });
+  }
+
+  const combined = new Map<string, ClinicalCaseSheet>();
+  for (const mem of memoryCaseSheetsMap.values()) {
+    combined.set(mem.id, mem);
+  }
+  for (const row of dbSheets) {
+    if (row && row.id) {
+      combined.set(row.id, row);
+    }
+  }
+
+  const all = Array.from(combined.values()).sort(
+    (a, b) =>
+      new Date(b.examinedAt).getTime() - new Date(a.examinedAt).getTime()
+  );
+
+  if (memberId) {
+    return all.filter((s) => s.memberId === memberId);
+  }
+  return all;
+}
+

@@ -8,11 +8,28 @@ import React, {
   useCallback,
 } from 'react';
 import type { PatientProfile, ScanHistoryItem } from '@/types/medical';
+import type {
+  ClinicalCaseSheet,
+  MemberProfile,
+  ProfileAutoUpdatePayload,
+} from '@/types/clinical-case-sheet';
+import {
+  normalizeToMemberProfile,
+  mergeProfileAutoUpdates,
+  createDefaultBackgroundVault,
+} from '@/lib/clinical-triage-engine';
+import {
+  saveOfflineMemberProfiles,
+  getOfflineMemberProfiles,
+  saveOfflineCaseSheet,
+  getOfflineCaseSheets,
+} from '@/lib/offline-cache';
 
 export const FAMILY_PROFILES_STORAGE_KEY = 'kurenix_family_profiles_v3';
 export const ACTIVE_PROFILE_ID_STORAGE_KEY = 'kurenix_active_profile_id_v3';
 export const LANGUAGE_STORAGE_KEY = 'kurenix_language_v2';
 export const SCAN_HISTORY_ITEMS_KEY = 'kurenix_scan_history_items_v2';
+export const CASE_SHEETS_STORAGE_KEY = 'nirnoydx_case_sheets_v1';
 
 export const DEFAULT_FAMILY_PROFILES: PatientProfile[] = [];
 
@@ -22,12 +39,41 @@ export const GENERAL_PATIENT_PROFILE: PatientProfile = {
   relation: 'Self',
   age: 30,
   gender: 'Other',
+  sex: 'Other',
+  isPregnantOrBreastfeeding: false,
+  pregnancyOrLactation: false,
   chronicConditions: [],
+  conditions: [],
   allergies: [],
+  regularMedications: [],
   healthNotes: '',
+  baselineLabNotes: '',
+  backgroundVault: createDefaultBackgroundVault('Rajshahi'),
 };
 
 export type PageWashTone = 'none' | 'green' | 'amber' | 'rose';
+
+function syncPatientAndMemberProfile(raw: Partial<PatientProfile>): PatientProfile {
+  const member = normalizeToMemberProfile(raw);
+  return {
+    ...raw,
+    id: member.id,
+    name: member.name,
+    relation: raw.relation || 'Self',
+    age: member.age,
+    gender: member.sex,
+    sex: member.sex,
+    pregnancyOrLactation: member.isPregnantOrBreastfeeding,
+    isPregnantOrBreastfeeding: member.isPregnantOrBreastfeeding,
+    chronicConditions: member.conditions,
+    conditions: member.conditions,
+    allergies: member.allergies,
+    regularMedications: member.regularMedications,
+    healthNotes: member.baselineLabNotes,
+    baselineLabNotes: member.baselineLabNotes,
+    backgroundVault: member.backgroundVault,
+  };
+}
 
 interface PatientStoreContextValue {
   language: 'bn' | 'en';
@@ -35,10 +81,18 @@ interface PatientStoreContextValue {
   profiles: PatientProfile[];
   setProfiles: React.Dispatch<React.SetStateAction<PatientProfile[]>>;
   activeProfile: PatientProfile;
+  activeMemberProfile: MemberProfile;
   activeProfileId: string;
   setActiveProfileId: (id: string) => void;
   upsertProfile: (profile: PatientProfile) => void;
   deleteProfile: (id: string) => void;
+  autoEnrichProfile: (
+    profileId: string,
+    updates?: ProfileAutoUpdatePayload
+  ) => string[];
+  updateMemberCity: (city: string) => void;
+  caseSheets: ClinicalCaseSheet[];
+  saveCaseSheet: (sheet: ClinicalCaseSheet) => void;
   scanHistory: ScanHistoryItem[];
   saveScanToHistory: (item: ScanHistoryItem) => void;
   clearScanHistory: () => void;
@@ -59,6 +113,7 @@ export function PatientStoreProvider({
   const [profiles, setProfiles] = useState<PatientProfile[]>([]);
   const [activeProfileId, setActiveProfileIdState] = useState<string>('');
   const [scanHistory, setScanHistory] = useState<ScanHistoryItem[]>([]);
+  const [caseSheets, setCaseSheets] = useState<ClinicalCaseSheet[]>([]);
   const [pageWash, setPageWash] = useState<PageWashTone>('none');
   const [hydrated, setHydrated] = useState(false);
 
@@ -70,15 +125,24 @@ export function PatientStoreProvider({
           setLanguageState(savedLang);
         }
 
+        let loadedProfiles: PatientProfile[] = [];
         const rawProfiles = window.localStorage.getItem(
           FAMILY_PROFILES_STORAGE_KEY
         );
         if (rawProfiles) {
           const parsed = JSON.parse(rawProfiles) as PatientProfile[];
           if (Array.isArray(parsed)) {
-            setProfiles(parsed);
+            loadedProfiles = parsed.map(syncPatientAndMemberProfile);
+            setProfiles(loadedProfiles);
           }
         }
+
+        // Also check IndexedDB profiles store for any offline-persisted profiles
+        void getOfflineMemberProfiles().then((idbProfiles) => {
+          if (idbProfiles.length > 0 && loadedProfiles.length === 0) {
+            setProfiles(idbProfiles.map(syncPatientAndMemberProfile));
+          }
+        });
 
         const savedActiveId = window.localStorage.getItem(
           ACTIVE_PROFILE_ID_STORAGE_KEY
@@ -94,6 +158,30 @@ export function PatientStoreProvider({
             setScanHistory(parsedHistory);
           }
         }
+
+        const rawCaseSheets = window.localStorage.getItem(
+          CASE_SHEETS_STORAGE_KEY
+        );
+        if (rawCaseSheets) {
+          const parsedSheets = JSON.parse(rawCaseSheets) as ClinicalCaseSheet[];
+          if (Array.isArray(parsedSheets)) {
+            setCaseSheets(parsedSheets);
+          }
+        }
+
+        void getOfflineCaseSheets().then((idbSheets) => {
+          if (idbSheets.length > 0) {
+            setCaseSheets((prev) => {
+              const map = new Map<string, ClinicalCaseSheet>();
+              for (const s of [...idbSheets, ...prev]) {
+                map.set(s.id, s);
+              }
+              return Array.from(map.values()).sort((a, b) =>
+                b.examinedAt.localeCompare(a.examinedAt)
+              );
+            });
+          }
+        });
       } catch {
         // Ignore storage errors
       } finally {
@@ -109,6 +197,9 @@ export function PatientStoreProvider({
       window.localStorage.setItem(
         FAMILY_PROFILES_STORAGE_KEY,
         JSON.stringify(profiles)
+      );
+      void saveOfflineMemberProfiles(
+        profiles.map((p) => normalizeToMemberProfile(p))
       );
     } catch {
       // Ignore quota errors
@@ -134,17 +225,105 @@ export function PatientStoreProvider({
   }, []);
 
   const upsertProfile = useCallback((profile: PatientProfile) => {
+    const synced = syncPatientAndMemberProfile(profile);
     setProfiles((prev) => {
-      const exists = prev.some((p) => p.id === profile.id);
+      const exists = prev.some((p) => p.id === synced.id);
       if (exists) {
-        return prev.map((p) => (p.id === profile.id ? profile : p));
+        return prev.map((p) => (p.id === synced.id ? synced : p));
       }
-      return [...prev, profile];
+      return [...prev, synced];
     });
   }, []);
 
   const deleteProfile = useCallback((id: string) => {
     setProfiles((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
+  const autoEnrichProfile = useCallback(
+    (profileId: string, updates?: ProfileAutoUpdatePayload): string[] => {
+      if (!updates) return [];
+      let addedFieldsOut: string[] = [];
+
+      setProfiles((prev) => {
+        const target =
+          prev.find((p) => p.id === profileId) ||
+          prev[0] ||
+          GENERAL_PATIENT_PROFILE;
+        const normalizedTarget = normalizeToMemberProfile(target);
+        const { updatedProfile, updatedFieldsLabels } = mergeProfileAutoUpdates(
+          normalizedTarget,
+          updates
+        );
+        addedFieldsOut = updatedFieldsLabels;
+        if (updatedFieldsLabels.length === 0) return prev;
+
+        const syncedUpdated = syncPatientAndMemberProfile({
+          ...target,
+          ...updatedProfile,
+        });
+
+        if (prev.length === 0) {
+          return [syncedUpdated];
+        }
+        const exists = prev.some((p) => p.id === syncedUpdated.id);
+        if (exists) {
+          return prev.map((p) =>
+            p.id === syncedUpdated.id ? syncedUpdated : p
+          );
+        }
+        return [...prev, syncedUpdated];
+      });
+
+      return addedFieldsOut;
+    },
+    []
+  );
+
+  const updateMemberCity = useCallback(
+    (city: string) => {
+      setProfiles((prev) => {
+        if (prev.length === 0) {
+          const seeded = syncPatientAndMemberProfile({
+            ...GENERAL_PATIENT_PROFILE,
+            backgroundVault: {
+              ...createDefaultBackgroundVault(city),
+              city,
+            },
+          });
+          return [seeded];
+        }
+        const targetId = activeProfileId || prev[0].id;
+        return prev.map((p) => {
+          if (p.id !== targetId) return p;
+          const member = normalizeToMemberProfile(p);
+          return syncPatientAndMemberProfile({
+            ...p,
+            backgroundVault: {
+              ...member.backgroundVault,
+              city,
+            },
+          });
+        });
+      });
+    },
+    [activeProfileId]
+  );
+
+  const saveCaseSheet = useCallback((sheet: ClinicalCaseSheet) => {
+    setCaseSheets((prev) => {
+      const filtered = prev.filter((s) => s.id !== sheet.id);
+      const next = [sheet, ...filtered].slice(0, 50);
+      try {
+        window.localStorage.setItem(
+          CASE_SHEETS_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore
+      }
+      void saveOfflineCaseSheet(sheet);
+      return next;
+    });
   }, []);
 
   const saveScanToHistory = useCallback((item: ScanHistoryItem) => {
@@ -171,10 +350,13 @@ export function PatientStoreProvider({
     }
   }, []);
 
-  const activeProfile =
+  const rawActiveProfile =
     profiles.find((p) => p.id === activeProfileId) ||
     profiles[0] ||
     GENERAL_PATIENT_PROFILE;
+
+  const activeProfile = syncPatientAndMemberProfile(rawActiveProfile);
+  const activeMemberProfile = normalizeToMemberProfile(activeProfile);
 
   return (
     <PatientStoreContext.Provider
@@ -184,10 +366,15 @@ export function PatientStoreProvider({
         profiles,
         setProfiles,
         activeProfile,
+        activeMemberProfile,
         activeProfileId: profiles.length > 0 ? activeProfile.id : '',
         setActiveProfileId,
         upsertProfile,
         deleteProfile,
+        autoEnrichProfile,
+        updateMemberCity,
+        caseSheets,
+        saveCaseSheet,
         scanHistory,
         saveScanToHistory,
         clearScanHistory,

@@ -1,15 +1,23 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  ChevronRight,
+  Check,
+  CheckCircle2,
   Clock,
   FilePlus,
-  X,
-  AlertTriangle,
+  FileText,
+  FlaskConical,
+  MapPin,
+  Phone,
+  Printer,
+  ShieldAlert,
+  Sparkles,
   Stethoscope,
+  X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -17,273 +25,114 @@ import {
   ProfileSelectorPill,
 } from '@/components/ui/liquid-glass';
 import { VoiceSymptomBar } from '@/components/intake/voice-symptom-bar';
+import { DoctorCaseSheetModal } from '@/components/triage/DoctorCaseSheetModal';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import { compressMedicalImages } from '@/lib/media-preprocessor';
 import {
   sanitizeClinicalText,
   translateClinicalTag,
 } from '@/lib/medex-normalizer';
-import { CompressedMedicalImage } from '@/types/medical';
+import {
+  createEmptyHpiStructured,
+  filterSpecialistsByKeyAndCity,
+  generateTriageAndCaseSheet,
+  runDeterministicAdaptiveTriageStep,
+} from '@/lib/clinical-triage-engine';
+import type {
+  ChiefComplaintEntry,
+  ClinicalCaseSheet,
+  ClinicalTriageResponsePayload,
+  ExtractedEntityBadge,
+  HPIStructured,
+  SpecialistDoctorItem,
+  TapChipQuestion,
+  TriageAnswerSubmission,
+} from '@/types/clinical-case-sheet';
+import type { CompressedMedicalImage } from '@/types/medical';
 import { cn } from '@/lib/utils';
 
 interface SymptomChip {
   id: string;
   labelEn: string;
   labelBn: string;
+  samplePhraseEn: string;
+  samplePhraseBn: string;
 }
 
 const SYMPTOM_CHIPS: SymptomChip[] = [
-  { id: 'fever', labelEn: 'Fever', labelBn: 'জ্বর' },
-  { id: 'cough', labelEn: 'Cough', labelBn: 'কাশি' },
-  { id: 'stomach', labelEn: 'Stomach pain', labelBn: 'পেট ব্যথা' },
-  { id: 'headache', labelEn: 'Headache', labelBn: 'মাথাব্যথা' },
-  { id: 'dizziness', labelEn: 'Dizziness', labelBn: 'মাথা ঘোরা' },
-  { id: 'chest', labelEn: 'Chest tightness', labelBn: 'বুক চাপ' },
-  { id: 'nausea', labelEn: 'Nausea', labelBn: 'বমি ভাব' },
-  { id: 'weakness', labelEn: 'Weakness', labelBn: 'দুর্বলতা' },
+  {
+    id: 'ruq_pain',
+    labelEn: 'Right upper belly pain',
+    labelBn: 'পেটের ডান দিকে ব্যথা',
+    samplePhraseEn:
+      'Severe pain in the right upper abdomen for 1 hour with bilious greenish vomiting',
+    samplePhraseBn: '১ ঘণ্টা ধরে পেটের ডান দিকে তীব্র ব্যথা, সবুজ পিত্ত বমি',
+  },
+  {
+    id: 'fever',
+    labelEn: 'Fever',
+    labelBn: 'জ্বর',
+    samplePhraseEn: 'High fever for 3 days with body ache',
+    samplePhraseBn: '৩ দিন ধরে জ্বর এবং শরীরে ব্যথা',
+  },
+  {
+    id: 'stomach',
+    labelEn: 'Stomach burning / gas',
+    labelBn: 'পেট জ্বালাপোড়া / গ্যাস',
+    samplePhraseEn: 'Burning pain in upper stomach worse when empty',
+    samplePhraseBn: 'খালি পেটে উপরিভাগে জ্বালাপোড়া ও ব্যথা',
+  },
+  {
+    id: 'cough',
+    labelEn: 'Cough & cold',
+    labelBn: 'কাশি ও সর্দি',
+    samplePhraseEn: 'Cough for 4 days with throat irritation',
+    samplePhraseBn: '৪ দিন ধরে কাশি ও গলা ব্যথা',
+  },
+  {
+    id: 'headache',
+    labelEn: 'Headache',
+    labelBn: 'মাথাব্যথা',
+    samplePhraseEn: 'Throbbing headache since morning',
+    samplePhraseBn: 'সকাল থেকে তীব্র মাথাব্যথা',
+  },
+  {
+    id: 'dizziness',
+    labelEn: 'Dizziness',
+    labelBn: 'মাথা ঘোরা',
+    samplePhraseEn: 'Dizziness and weakness when standing up',
+    samplePhraseBn: 'দাঁড়ালে মাথা ঘোরা এবং দুর্বলতা',
+  },
+  {
+    id: 'chest',
+    labelEn: 'Chest tightness',
+    labelBn: 'বুক চাপ',
+    samplePhraseEn: 'Central chest tightness and discomfort',
+    samplePhraseBn: 'বুকের মাঝখানে চাপ ও অস্বস্তি',
+  },
+  {
+    id: 'vomiting',
+    labelEn: 'Vomiting / Nausea',
+    labelBn: 'বমি ভাব',
+    samplePhraseEn: 'Nausea and vomiting after meals',
+    samplePhraseBn: 'খাবারের পর বমি ভাব ও বমি',
+  },
 ];
 
-interface TriageLabItem {
-  testName: string;
-  valueText: string;
-  status: 'NORMAL' | 'HIGH' | 'LOW' | 'CRITICAL';
-  noteBn: string;
-  noteEn: string;
-}
-
-interface TriageResultData {
-  urgency: 'SEE_DOCTOR_SOON' | 'EMERGENCY' | 'SELF_CARE';
-  headlineEn: string;
-  headlineBn: string;
-  subheadlineEn: string;
-  subheadlineBn: string;
-  specialistEn: string;
-  specialistBn: string;
-  causes: {
-    nameEn: string;
-    nameBn: string;
-    likelihood: 'Common' | 'Possible' | 'Less likely';
-    likelihoodBn: string;
-    noteEn: string;
-    noteBn: string;
-  }[];
-  labFindings?: TriageLabItem[];
-  questionsEn: string[];
-  questionsBn: string[];
-}
-
-function buildContextualTriageResult(
-  selectedIds: string[],
-  freeText: string,
-  profileAge: number,
-  chronicConditions: string[],
-  healthNotes?: string
-): TriageResultData {
-  const combined = `${selectedIds.join(' ')} ${freeText}`.toLowerCase();
-  const notesLower = (healthNotes || '').toLowerCase();
-  const hasChest =
-    combined.includes('chest') ||
-    combined.includes('বুক') ||
-    combined.includes('শ্বাস');
-  const hasStomach =
-    combined.includes('stomach') ||
-    combined.includes('পেট') ||
-    combined.includes('গ্যাস');
-  const hasFever =
-    combined.includes('fever') ||
-    combined.includes('জ্বর') ||
-    combined.includes('cough') ||
-    combined.includes('কাশি');
-
-  const isHighRiskProfile =
-    profileAge >= 50 ||
-    chronicConditions.length >= 2 ||
-    /creatinine|kidney|heart|insulin|ক্রিয়েটিনিন|কিডনি/i.test(notesLower);
-
-  if (hasChest) {
-    return {
-      urgency: 'EMERGENCY',
-      headlineEn: 'Seek care immediately',
-      headlineBn: 'দ্রুত জরুরি চিকিৎসা নিন',
-      subheadlineEn: 'Today · Emergency or Cardiology evaluation',
-      subheadlineBn: 'আজই · জরুরি বিভাগ বা হৃদরোগ বিশেষজ্ঞের পরামর্শ নিন',
-      specialistEn: 'Cardiologist / Emergency',
-      specialistBn: 'হৃদরোগ বিশেষজ্ঞ / জরুরি বিভাগ',
-      causes: [
-        {
-          nameEn: 'Acute coronary or cardiac strain',
-          nameBn: 'হৃদযন্ত্রের রক্তপ্রবাহজনিত চাপ',
-          likelihood: 'Possible',
-          likelihoodBn: 'সম্ভাব্য',
-          noteEn:
-            'Important to rule out with an ECG, especially with blood pressure history',
-          noteBn:
-            'ইসিজি (ECG) করে দ্রুত নিশ্চিত হওয়া জরুরি, বিশেষ করে উচ্চ রক্তচাপ থাকলে',
-        },
-        {
-          nameEn: 'Severe gastroesophageal reflux',
-          nameBn: 'তীব্র গ্যাস্ট্রিক বা এসিড রিফ্লাক্স',
-          likelihood: 'Common',
-          likelihoodBn: 'সাধারণ',
-          noteEn: 'Can mimic chest tightness after meals',
-          noteBn: 'খাবারের পর বুক জ্বালাপোড়া বা চাপ সৃষ্টি করতে পারে',
-        },
-      ],
-      questionsEn: [
-        'Do I need a 12-lead ECG and Troponin test right now?',
-        'Are my current blood pressure medicines adjusted properly?',
-        'What warning signs mean I should go to the emergency room?',
-      ],
-      questionsBn: [
-        'আমার কি এখনই ইসিজি (ECG) এবং ট্রপোনিন পরীক্ষা করা প্রয়োজন?',
-        'আমার বর্তমান রক্তচাপের ঔষধের মাত্রা কি ঠিক আছে?',
-        'কোন লক্ষণগুলো দেখলে সাথে সাথে জরুরি বিভাগে যেতে হবে?',
-      ],
-    };
-  }
-
-  if (hasStomach) {
-    return {
-      urgency: 'SEE_DOCTOR_SOON',
-      headlineEn: 'See a doctor soon',
-      headlineBn: 'দ্রুত ডাক্তারের পরামর্শ নিন',
-      subheadlineEn: 'Within 24–48 hours · Avoid painkillers on empty stomach',
-      subheadlineBn: '২৪–৪৮ ঘণ্টার মধ্যে · খালি পেটে ব্যথার ঔষধ এড়িয়ে চলুন',
-      specialistEn: 'Internal Medicine / Gastroenterology',
-      specialistBn: 'মেডিসিন অথবা পরিপাকতন্ত্র বিশেষজ্ঞ',
-      causes: [
-        {
-          nameEn: 'Acute gastritis or peptic irritation',
-          nameBn: 'অ্যাকিউট গ্যাস্ট্রাইটিস বা এসিডিটি',
-          likelihood: 'Common',
-          likelihoodBn: 'সাধারণ',
-          noteEn:
-            'Upper abdominal burning or cramping triggered by spicy food or NSAIDs',
-          noteBn:
-            'ভাজাপোড়া খাবার বা ব্যথার ঔষধ থেকে পেটের উপরিভাগে ব্যথা হতে পারে',
-        },
-        {
-          nameEn: 'Foodborne enteric infection',
-          nameBn: 'খাদ্যজনিত পেটের সংক্রমণ',
-          likelihood: 'Possible',
-          likelihoodBn: 'সম্ভাব্য',
-          noteEn:
-            'Keep hydrated with oral rehydration salts (ORS) if loose motion occurs',
-          noteBn: 'পানিশূন্যতা রোধে পর্যাপ্ত পানি ও ওরস্যালাইন পান করুন',
-        },
-      ],
-      questionsEn: [
-        'Should I take a proton pump inhibitor before meals?',
-        'Could any of my regular medicines be irritating my stomach?',
-        'Do I need an ultrasound or H. pylori test?',
-      ],
-      questionsBn: [
-        'খাবারের আগে কি গ্যাস্ট্রিকের ঔষধ খাওয়া শুরু করব?',
-        'আমার নিয়মিত কোনো ঔষধের কারণে কি পেটে এই সমস্যা হচ্ছে?',
-        'আলট্রাসনোগ্রাম বা এইচ. পাইলোরি পরীক্ষা করার প্রয়োজন আছে কি?',
-      ],
-    };
-  }
-
-  if (hasFever) {
-    return {
-      urgency: 'SEE_DOCTOR_SOON',
-      headlineEn: 'See a doctor soon',
-      headlineBn: 'দ্রুত ডাক্তারের পরামর্শ নিন',
-      subheadlineEn: 'Within 24–48 hours · Monitor temperature & hydration',
-      subheadlineBn: '২৪–৪৮ ঘণ্টার মধ্যে · জ্বর ও পানিশূন্যতা খেয়াল রাখুন',
-      specialistEn: 'Internal Medicine',
-      specialistBn: 'মেডিসিন বিশেষজ্ঞ',
-      causes: [
-        {
-          nameEn: 'Viral upper respiratory infection',
-          nameBn: 'ভাইরাল জ্বর ও শ্বাসনালীর সংক্রমণ',
-          likelihood: 'Common',
-          likelihoodBn: 'সাধারণ',
-          noteEn:
-            'Matches fever + cough pattern; rest and fluids are essential',
-          noteBn: 'জ্বর ও কাশির লক্ষণের সাথে মিলে যায়; বিশ্রাম ও তরল খাবার জরুরি',
-        },
-        {
-          nameEn: 'Seasonal dengue or mosquito-borne fever',
-          nameBn: 'মৌসুমি ডেঙ্গু বা ভাইরাসজনিত জ্বর',
-          likelihood: 'Possible',
-          likelihoodBn: 'সম্ভাব্য',
-          noteEn:
-            'Avoid aspirin/ibuprofen; only use Paracetamol until platelet count is known',
-          noteBn:
-            'ব্যথার ঔষধ (NSAIDs) খাবেন না; ডাক্তারের পরামর্শে শুধুমাত্র প্যারাসিটামল নিন',
-        },
-        {
-          nameEn: 'Secondary bacterial bronchitis',
-          nameBn: 'ব্যাকটেরিয়াজনিত ব্রঙ্কাইটিস',
-          likelihood: 'Less likely',
-          likelihoodBn: 'কম সম্ভাব্য',
-          noteEn:
-            'Consider if fever persists beyond 4 days with productive cough',
-          noteBn: 'জ্বর ৪ দিনের বেশি থাকলে এবং কফ হলে ডাক্তার দেখানো জরুরি',
-        },
-      ],
-      questionsEn: [
-        'Should I do a CBC and Dengue NS1 antigen test?',
-        'Is Paracetamol safe at my current dosage schedule?',
-        'What symptoms mean I should come back immediately?',
-      ],
-      questionsBn: [
-        'আমার কি সিবিসি (CBC) এবং ডেঙ্গু NS1 পরীক্ষা করা উচিত?',
-        'জ্বরের জন্য প্যারাসিটামল কতটুকু মাত্রায় খাওয়া নিরাপদ?',
-        'কোন লক্ষণগুলো দেখা দিলে দ্রুত হাসপাতালে যেতে হবে?',
-      ],
-    };
-  }
-
-  return {
-    urgency: isHighRiskProfile ? 'SEE_DOCTOR_SOON' : 'SEE_DOCTOR_SOON',
-    headlineEn: 'See a doctor soon',
-    headlineBn: 'দ্রুত ডাক্তারের পরামর্শ নিন',
-    subheadlineEn: 'Within 24–48 hours · Track your symptoms closely',
-    subheadlineBn: '২৪–৪৮ ঘণ্টার মধ্যে · লক্ষণগুলো খেয়াল রাখুন',
-    specialistEn: 'Internal Medicine',
-    specialistBn: 'মেডিসিন বিশেষজ্ঞ',
-    causes: [
-      {
-        nameEn: 'Systemic viral or metabolic fatigue',
-        nameBn: 'ভাইরাল সংক্রমণ বা শারীরিক দুর্বলতা',
-        likelihood: 'Common',
-        likelihoodBn: 'সাধারণ',
-        noteEn: 'Matches reported symptoms and patient profile history',
-        noteBn: 'উল্লেখিত লক্ষণ এবং রোগীর স্বাস্থ্য তথ্যের সাথে সামঞ্জস্যপূর্ণ',
-      },
-      {
-        nameEn: 'Blood pressure or glucose fluctuation',
-        nameBn: 'রক্তচাপ বা রক্তের সুগার ওঠানামা',
-        likelihood: 'Possible',
-        likelihoodBn: 'সম্ভাব্য',
-        noteEn:
-          'Check BP and fasting blood glucose if dizziness or headache persists',
-        noteBn: 'মাথা ঘোরা বা দুর্বলতা থাকলে রক্তচাপ এবং ডায়াবেটিস পরীক্ষা করুন',
-      },
-    ],
-    questionsEn: [
-      'Do I need a basic blood panel (CBC, Creatinine, RBS)?',
-      'Should any of my current medicines be adjusted?',
-      'What symptoms mean I should come back sooner?',
-    ],
-    questionsBn: [
-      'আমার কি সাধারণ রক্ত পরীক্ষা (CBC, Creatinine, RBS) করা প্রয়োজন?',
-      'বর্তমান ঔষধের মাত্রায় কোনো পরিবর্তন আনতে হবে কি?',
-      'কোন লক্ষণ দেখা দিলে দ্রুত পুনরায় যোগাযোগ করব?',
-    ],
-  };
-}
+const BD_CITIES = ['Rajshahi', 'Dhaka', 'Chattogram', 'Sylhet', 'Khulna'];
 
 export default function TriagePage() {
   const {
     profiles,
     activeProfile,
+    activeMemberProfile,
     setActiveProfileId,
-    language,
+    upsertProfile,
+    autoEnrichProfile,
+    updateMemberCity,
+    saveCaseSheet,
     saveScanToHistory,
+    language,
     setPageWash,
   } = usePatientStore();
 
@@ -294,25 +143,114 @@ export default function TriagePage() {
     undefined
   );
   const [labImages, setLabImages] = useState<CompressedMedicalImage[]>([]);
-  const [isChecking, setIsChecking] = useState(false);
-  const [triageResult, setTriageResult] = useState<TriageResultData | null>(
+
+  // Adaptive Interview State (Step 3 & Step 4)
+  const [interviewStep, setInterviewStep] = useState<
+    'INTAKE' | 'INTERVIEW' | 'RESULT'
+  >('INTAKE');
+  const [currentRound, setCurrentRound] = useState<number>(0);
+  const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [extractedBadges, setExtractedBadges] = useState<
+    ExtractedEntityBadge[]
+  >([]);
+  const [accumulatedChiefComplaints, setAccumulatedChiefComplaints] = useState<
+    ChiefComplaintEntry[]
+  >([]);
+  const [accumulatedHPI, setAccumulatedHPI] = useState<HPIStructured>(
+    createEmptyHpiStructured
+  );
+  const [accumulatedAnsweredFields, setAccumulatedAnsweredFields] = useState<
+    string[]
+  >([]);
+  const [currentQuestions, setCurrentQuestions] = useState<TapChipQuestion[]>(
+    []
+  );
+  const [selectedAnswersForRound, setSelectedAnswersForRound] = useState<
+    Record<string, string[]>
+  >({});
+  const [customTextForQuestion, setCustomTextForQuestion] = useState<
+    Record<string, string>
+  >({});
+
+  // Step 5: Auto-Save Profile Toast
+  const [profileSavedToast, setProfileSavedToast] = useState<string | null>(
     null
   );
 
-  React.useEffect(() => {
-    if (!triageResult) {
+  // Step 6: Dual Output State (Output A + Output B)
+  const [completedCaseSheet, setCompletedCaseSheet] =
+    useState<ClinicalCaseSheet | null>(null);
+  const [specialists, setSpecialists] = useState<SpecialistDoctorItem[]>([]);
+  const [isLoadingSpecialists, setIsLoadingSpecialists] = useState(false);
+  const [isCaseSheetModalOpen, setIsCaseSheetModalOpen] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeCity = activeMemberProfile.backgroundVault.city || 'Rajshahi';
+
+  // Contextual Top Wash based on completed triage urgency
+  useEffect(() => {
+    if (interviewStep !== 'RESULT' || !completedCaseSheet) {
       setPageWash('none');
       return;
     }
-    setPageWash(triageResult.urgency === 'EMERGENCY' ? 'rose' : 'amber');
-  }, [triageResult, setPageWash]);
+    const urg = completedCaseSheet.triageOutput.urgency;
+    setPageWash(urg === 'RED' ? 'rose' : urg === 'GREEN' ? 'green' : 'amber');
+  }, [interviewStep, completedCaseSheet, setPageWash]);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Fetch specialists whenever completedCaseSheet or activeCity changes
+  const fetchSpecialistsForOutput = useCallback(
+    async (specialtyKey: string, city: string) => {
+      setIsLoadingSpecialists(true);
+      try {
+        const res = await fetch(
+          `/api/specialists?specialtyKey=${encodeURIComponent(specialtyKey)}&city=${encodeURIComponent(city)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.specialists) && data.specialists.length > 0) {
+            setSpecialists(data.specialists);
+            setIsLoadingSpecialists(false);
+            return;
+          }
+        }
+      } catch {
+        // Fallback to local verified Bangladeshi directory
+      }
+      setSpecialists(filterSpecialistsByKeyAndCity(specialtyKey, city));
+      setIsLoadingSpecialists(false);
+    },
+    []
+  );
 
-  const toggleSymptom = (id: string) => {
-    setSelectedSymptoms((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+  useEffect(() => {
+    if (interviewStep === 'RESULT' && completedCaseSheet) {
+      const timer = window.setTimeout(() => {
+        void fetchSpecialistsForOutput(
+          completedCaseSheet.triageOutput.recommendedSpecialtyKey,
+          activeCity
+        );
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    interviewStep,
+    completedCaseSheet,
+    activeCity,
+    fetchSpecialistsForOutput,
+  ]);
+
+  const toggleSymptomChip = (chip: SymptomChip) => {
+    const isAlreadySelected = selectedSymptoms.includes(chip.id);
+    const nextIds = isAlreadySelected
+      ? selectedSymptoms.filter((item) => item !== chip.id)
+      : [...selectedSymptoms, chip.id];
+    setSelectedSymptoms(nextIds);
+
+    if (!isAlreadySelected && !symptomsText.trim()) {
+      setSymptomsText(
+        language === 'bn' ? chip.samplePhraseBn : chip.samplePhraseEn
+      );
+    }
   };
 
   const handleLabFiles = async (files: FileList | null) => {
@@ -321,452 +259,842 @@ export default function TriagePage() {
     setLabImages((prev) => [...prev, ...compressed].slice(0, 12));
   };
 
-  const canCheck =
+  const canStartInterview =
     selectedSymptoms.length > 0 ||
     symptomsText.trim().length > 0 ||
     Boolean(audioBase64) ||
     labImages.length > 0;
 
-  const handleRunCheck = async () => {
-    if (!canCheck || isChecking) return;
-    setIsChecking(true);
-
-    const selectedChipLabels = selectedSymptoms
-      .map((id) => SYMPTOM_CHIPS.find((c) => c.id === id)?.labelEn || id)
+  const buildCombinedInitialStatement = () => {
+    const selectedLabels = selectedSymptoms
+      .map((id) => SYMPTOM_CHIPS.find((c) => c.id === id)?.labelEn || '')
       .filter(Boolean);
-    const combinedSymptomQuery = [
-      ...selectedChipLabels,
-      symptomsText.trim(),
-    ]
-      .filter(Boolean)
-      .join(', ');
+    const parts = [symptomsText.trim(), ...selectedLabels].filter(Boolean);
+    return Array.from(new Set(parts)).join('. ');
+  };
 
-    const localBaseline = buildContextualTriageResult(
-      selectedSymptoms,
-      symptomsText,
-      activeProfile.age,
-      activeProfile.chronicConditions,
-      activeProfile.healthNotes
-    );
+  const processTriageApiResult = (
+    payload: ClinicalTriageResponsePayload,
+    statement: string,
+    forceDone: boolean
+  ) => {
+    setExtractedBadges(payload.extractedEntityBadges || []);
+    setAccumulatedChiefComplaints(payload.chiefComplaints || []);
+    setAccumulatedHPI(payload.hpiStructured);
+    setAccumulatedAnsweredFields(payload.answeredFields || []);
+
+    // Step 5: Auto-save discovered permanent profile facts
+    if (payload.profileAutoUpdates) {
+      const addedFields = autoEnrichProfile(
+        activeMemberProfile.id,
+        payload.profileAutoUpdates
+      );
+      if (addedFields.length > 0) {
+        const memberName = activeMemberProfile.name || 'Patient';
+        setProfileSavedToast(
+          language === 'bn'
+            ? `${memberName}-এর প্রোফাইল আপডেট করা হয়েছে`
+            : `Updated ${memberName}'s medical profile`
+        );
+      }
+    }
+
+    const shouldFinalize =
+      payload.isComplete ||
+      forceDone ||
+      payload.currentRound > 3 ||
+      !payload.nextQuestions ||
+      payload.nextQuestions.length === 0;
+
+    if (shouldFinalize) {
+      const sheet =
+        payload.caseSheet ||
+        generateTriageAndCaseSheet(
+          activeMemberProfile,
+          statement,
+          payload.chiefComplaints,
+          payload.hpiStructured,
+          payload.redFlagShortCircuit
+        );
+
+      setCompletedCaseSheet(sheet);
+      saveCaseSheet(sheet);
+      saveScanToHistory({
+        id: sheet.id,
+        timestamp: sheet.examinedAt,
+        profileId: activeMemberProfile.id,
+        profileName: activeMemberProfile.name,
+        mode: 'CLINICAL_TRIAGE',
+        verdict:
+          sheet.triageOutput.urgency === 'RED'
+            ? 'HIGH_RISK_ALERT'
+            : sheet.triageOutput.urgency === 'GREEN'
+              ? 'ALL_CLEAR'
+              : 'NEEDS_DOCTOR_REVIEW',
+        summaryBn: sheet.triageOutput.urgencyHeadlineBn,
+        summaryEn: sheet.triageOutput.urgencyHeadlineEn,
+        medicineCount: 0,
+      });
+      setInterviewStep('RESULT');
+    } else {
+      setCurrentRound(payload.currentRound);
+      setCurrentQuestions(payload.nextQuestions.slice(0, 3));
+      setSelectedAnswersForRound({});
+      setCustomTextForQuestion({});
+      setInterviewStep('INTERVIEW');
+    }
+  };
+
+  const executeClinicalTriageRound = async (
+    targetRound: number,
+    roundAnswers: TriageAnswerSubmission[],
+    forceComplete: boolean
+  ) => {
+    setIsProcessing(true);
+    const statement = buildCombinedInitialStatement();
+
+    const requestBody = {
+      memberProfile: activeMemberProfile,
+      initialStatement: statement,
+      currentRound: targetRound,
+      forceComplete,
+      accumulatedState:
+        targetRound > 0
+          ? {
+              chiefComplaints: accumulatedChiefComplaints,
+              hpiStructured: accumulatedHPI,
+              answeredFields: accumulatedAnsweredFields,
+            }
+          : undefined,
+      roundAnswers,
+      voiceAudio:
+        targetRound === 0 && audioBase64
+          ? {
+              base64Data: audioBase64,
+              mimeType: audioMimeType || 'audio/webm',
+            }
+          : undefined,
+      language,
+    };
 
     try {
-      const response = await fetch('/api/verify', {
+      const res = await fetch('/api/clinical-triage', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          images: labImages.map((img) => ({
-            id: img.id,
-            base64Data:
-              img.base64Data ||
-              (img.base64DataUrl?.includes(',')
-                ? img.base64DataUrl.split(',')[1]
-                : img.base64DataUrl) ||
-              '',
-            mimeType: img.mimeType,
-          })),
-          voiceAudio: audioBase64
-            ? {
-                base64Data: audioBase64,
-                mimeType: audioMimeType || 'audio/webm',
-              }
-            : undefined,
-          patientProfile: activeProfile,
-          symptomsText:
-            combinedSymptomQuery ||
-            (labImages.length > 0 ? 'Lab report safety check-up' : ''),
-          language,
-        }),
+        body: JSON.stringify(requestBody),
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        const apiTriage = data?.triage;
-        const apiCategories =
-          apiTriage?.possibleConditionCategories ||
-          apiTriage?.likelyCauses ||
-          [];
-        const apiLabs: TriageLabItem[] = Array.isArray(data?.labSummary)
-          ? data.labSummary
-          : [];
-
-        const isApiEmergency =
-          apiTriage?.urgencyLevel === 'URGENT_ER' ||
-          apiTriage?.urgency === 'EMERGENCY' ||
-          data?.overallSafetyVerdict === 'HIGH_RISK_ALERT';
-
-        const finalResult: TriageResultData = {
-          urgency: isApiEmergency ? 'EMERGENCY' : localBaseline.urgency,
-          headlineEn: isApiEmergency
-            ? 'Seek care immediately'
-            : localBaseline.headlineEn,
-          headlineBn: isApiEmergency
-            ? 'দ্রুত জরুরি চিকিৎসা নিন'
-            : localBaseline.headlineBn,
-          subheadlineEn: isApiEmergency
-            ? 'Today · Emergency or specialist evaluation'
-            : localBaseline.subheadlineEn,
-          subheadlineBn: isApiEmergency
-            ? 'আজই · জরুরি বিভাগ বা বিশেষজ্ঞ ডাক্তারের পরামর্শ নিন'
-            : localBaseline.subheadlineBn,
-          specialistEn:
-            apiTriage?.recommendedSpecialistEn ||
-            apiTriage?.recommendedDepartmentEn ||
-            localBaseline.specialistEn,
-          specialistBn:
-            apiTriage?.recommendedSpecialistBn ||
-            apiTriage?.recommendedDepartmentBn ||
-            localBaseline.specialistBn,
-          causes:
-            apiCategories.length > 0
-              ? apiCategories.map((c: any, idx: number) => ({
-                  nameEn: c.nameEn || c.conditionEn || 'Clinical consideration',
-                  nameBn: c.nameBn || c.conditionBn || 'সম্ভাব্য কারণ',
-                  likelihood:
-                    idx === 0
-                      ? 'Common'
-                      : idx === 1
-                        ? 'Possible'
-                        : 'Less likely',
-                  likelihoodBn:
-                    idx === 0
-                      ? 'সাধারণ'
-                      : idx === 1
-                        ? 'সম্ভাব্য'
-                        : 'কম সম্ভাব্য',
-                  noteEn: c.probabilityNoteEn || c.explanationEn || '',
-                  noteBn: c.probabilityNoteBn || c.explanationBn || '',
-                }))
-              : localBaseline.causes,
-          labFindings: apiLabs.length > 0 ? apiLabs : undefined,
-          questionsEn:
-            Array.isArray(data?.questionsForDoctorEn) &&
-            data.questionsForDoctorEn.length > 0
-              ? data.questionsForDoctorEn
-              : localBaseline.questionsEn,
-          questionsBn:
-            Array.isArray(data?.questionsForDoctorBn) &&
-            data.questionsForDoctorBn.length > 0
-              ? data.questionsForDoctorBn
-              : localBaseline.questionsBn,
-        };
-
-        setTriageResult(finalResult);
-        saveScanToHistory({
-          id: `checkup-${Date.now()}`,
-          timestamp: new Date().toISOString(),
-          profileId: activeProfile.id,
-          profileName: activeProfile.name,
-          mode: 'CLINICAL_TRIAGE',
-          verdict:
-            finalResult.urgency === 'EMERGENCY'
-              ? 'HIGH_RISK_ALERT'
-              : 'NEEDS_DOCTOR_REVIEW',
-          summaryBn:
-            combinedSymptomQuery || finalResult.headlineBn || 'স্বাস্থ্য চেকআপ',
-          summaryEn:
-            combinedSymptomQuery || finalResult.headlineEn || 'Health check-up',
-          medicineCount: 0,
-        });
-        setIsChecking(false);
+      if (res.ok) {
+        const data = (await res.json()) as ClinicalTriageResponsePayload;
+        processTriageApiResult(data, statement, forceComplete);
+        setIsProcessing(false);
         return;
       }
     } catch {
-      // Fall back to deterministic contextual check-up if offline
+      // Offline / network fallback
     }
 
-    setTriageResult(localBaseline);
-    saveScanToHistory({
-      id: `checkup-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      profileId: activeProfile.id,
-      profileName: activeProfile.name,
-      mode: 'CLINICAL_TRIAGE',
-      verdict:
-        localBaseline.urgency === 'EMERGENCY'
-          ? 'HIGH_RISK_ALERT'
-          : 'NEEDS_DOCTOR_REVIEW',
-      summaryBn: localBaseline.headlineBn,
-      summaryEn: localBaseline.headlineEn,
-      medicineCount: 0,
+    const fallback = runDeterministicAdaptiveTriageStep(requestBody);
+    processTriageApiResult(fallback, statement, forceComplete);
+    setIsProcessing(false);
+  };
+
+  const handleStartAdaptiveCheckup = async () => {
+    if (!canStartInterview || isProcessing) return;
+    setProfileSavedToast(null);
+    await executeClinicalTriageRound(0, [], false);
+  };
+
+  const toggleQuestionOption = (questionId: string, optionValue: string) => {
+    setSelectedAnswersForRound((prev) => {
+      const existing = prev[questionId] || [];
+      const isSelected = existing.includes(optionValue);
+      return {
+        ...prev,
+        [questionId]: isSelected
+          ? existing.filter((v) => v !== optionValue)
+          : [...existing, optionValue],
+      };
     });
-    setIsChecking(false);
+  };
+
+  const collectRoundAnswers = (): TriageAnswerSubmission[] => {
+    const newEntries: TriageAnswerSubmission[] = [];
+
+    for (const q of currentQuestions) {
+      const picked = selectedAnswersForRound[q.id] || [];
+      const custom = (customTextForQuestion[q.id] || '').trim();
+      if (picked.length > 0 || custom) {
+        newEntries.push({
+          questionId: q.id,
+          targetField: q.targetField,
+          targetTier: q.targetTier,
+          selectedValues: picked,
+          customText: custom || undefined,
+        });
+      }
+    }
+    return newEntries;
+  };
+
+  const handleNextRound = async () => {
+    if (isProcessing) return;
+    const roundAnswers = collectRoundAnswers();
+    await executeClinicalTriageRound(
+      currentRound,
+      roundAnswers,
+      currentRound >= 3
+    );
+  };
+
+  const handleSkipAndGenerateNow = async () => {
+    if (isProcessing) return;
+    const roundAnswers = collectRoundAnswers();
+    await executeClinicalTriageRound(currentRound, roundAnswers, true);
+  };
+
+  const handleResetAll = () => {
+    setInterviewStep('INTAKE');
+    setCompletedCaseSheet(null);
+    setCurrentRound(0);
+    setCurrentQuestions([]);
+    setExtractedBadges([]);
+    setAccumulatedChiefComplaints([]);
+    setAccumulatedHPI(createEmptyHpiStructured());
+    setAccumulatedAnsweredFields([]);
+    setSelectedAnswersForRound({});
+    setCustomTextForQuestion({});
+    setProfileSavedToast(null);
+  };
+
+  const handleUpdateParticularsFromModal = (patch: {
+    occupation?: string;
+    maritalStatus?: 'Unmarried' | 'Married' | 'Widowed' | 'Divorced' | '';
+    address?: string;
+  }) => {
+    upsertProfile({
+      ...activeProfile,
+      backgroundVault: {
+        ...activeMemberProfile.backgroundVault,
+        occupation:
+          patch.occupation !== undefined
+            ? patch.occupation
+            : activeMemberProfile.backgroundVault.occupation,
+        maritalStatus:
+          patch.maritalStatus !== undefined
+            ? patch.maritalStatus
+            : activeMemberProfile.backgroundVault.maritalStatus,
+        address:
+          patch.address !== undefined
+            ? patch.address
+            : activeMemberProfile.backgroundVault.address,
+      },
+    });
   };
 
   return (
     <GlassContainer>
-      <AnimatePresence mode="wait">
-        {triageResult ? (
+      <AnimatePresence>
+        {profileSavedToast && (
           <motion.div
-            key="triage-result"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className="mb-4 px-4 py-2.5 rounded-2xl bg-[#EAF0EC] border border-[#133829]/20 flex items-center justify-between gap-3 text-[12px] font-semibold text-[#133829]"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#157F4B] shrink-0" />
+              <span>{profileSavedToast}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setProfileSavedToast(null)}
+              className="text-[#53645C] hover:text-[#111815] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence mode="wait">
+        {interviewStep === 'RESULT' && completedCaseSheet ? (
+          <motion.div
+            key="triage-result-view"
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-            className="space-y-5 pb-8"
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-5 pb-10"
           >
-            {/* Back Action */}
-            <div className="pt-1">
-              <motion.button
-                whileHover={{ x: -3 }}
-                whileTap={{ scale: 0.96 }}
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+              <button
                 type="button"
-                onClick={() => setTriageResult(null)}
+                onClick={handleResetAll}
                 className="inline-flex items-center gap-2 text-[14px] font-medium text-[#111815] hover:opacity-80 transition-opacity cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>{language === 'bn' ? 'ফিরে যান' : 'Back'}</span>
-              </motion.button>
+                <span>
+                  {language === 'bn' ? 'ফিরে যান' : 'Back'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsCaseSheetModalOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#133829] hover:bg-[#0e2a1f] text-white text-[13px] font-semibold shadow-xs transition-all cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>
+                  {language === 'bn'
+                    ? 'ডাক্তারের কেস শিট'
+                    : 'Doctor Case Sheet'}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[11px] tabular-nums">
+                  {completedCaseSheet.shareCode}
+                </span>
+              </button>
             </div>
 
-            {/* Tablet & Desktop Horizontal Side-by-Side Result Split (5 cols Urgency & Specialist / 7 cols Causes, Labs & Questions) */}
-            <div className="space-y-4 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-7 md:items-start">
-              {/* Left Column: Urgency Hero Card + Dark Forest Green Specialist Card */}
-              <div className="md:col-span-5 space-y-4 md:sticky md:top-6">
-                {/* Urgency Hero Card */}
-                <div className="bg-white rounded-2xl p-6 border border-[#E4EAE6] shadow-2xs space-y-4">
-                  <motion.div
-                    initial={{ scale: 0.8, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ type: 'spring', stiffness: 360, damping: 22 }}
-                    className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-xs"
-                    style={{
-                      backgroundColor:
-                        triageResult.urgency === 'EMERGENCY'
-                          ? '#C53030'
-                          : '#B46914',
-                    }}
+            {extractedBadges.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {extractedBadges.map((badge, i) => (
+                  <span
+                    key={i}
+                    className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[11px] font-semibold border border-[#133829]/15"
                   >
-                    {triageResult.urgency === 'EMERGENCY' ? (
-                      <AlertTriangle className="w-6 h-6" strokeWidth={2.3} />
-                    ) : (
-                      <Clock className="w-6 h-6" strokeWidth={2.3} />
-                    )}
-                  </motion.div>
+                    {language === 'bn' ? badge.labelBn : badge.labelEn}:{' '}
+                    {badge.value}
+                  </span>
+                ))}
+              </div>
+            )}
 
-                  <div className="space-y-1">
-                    <h1 className="text-[28px] leading-[1.15] font-bold tracking-tight text-[#111815]">
-                      {sanitizeClinicalText(
-                        language === 'bn'
-                          ? triageResult.headlineBn
-                          : triageResult.headlineEn,
-                        120
-                      )}
-                    </h1>
-                    <p className="text-[14px] text-[#5C6862]">
-                      {sanitizeClinicalText(
-                        language === 'bn'
-                          ? triageResult.subheadlineBn
-                          : triageResult.subheadlineEn,
-                        160
-                      )}
+            <div className="space-y-5 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-7 md:items-start">
+              <div className="md:col-span-5 space-y-4 md:sticky md:top-6">
+                {(() => {
+                  const urg = completedCaseSheet.triageOutput.urgency;
+                  const accentColor =
+                    urg === 'RED'
+                      ? '#C53030'
+                      : urg === 'GREEN'
+                        ? '#157F4B'
+                        : '#B46914';
+
+                  return (
+                    <div className="bg-white rounded-3xl p-6 border border-[#E4EAE6] shadow-2xs space-y-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div
+                          className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-xs"
+                          style={{ backgroundColor: accentColor }}
+                        >
+                          {urg === 'RED' ? (
+                            <AlertTriangle className="w-6 h-6" />
+                          ) : urg === 'GREEN' ? (
+                            <Check className="w-6 h-6" />
+                          ) : (
+                            <Clock className="w-6 h-6" />
+                          )}
+                        </div>
+                        <span
+                          className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider"
+                          style={{
+                            backgroundColor:
+                              urg === 'RED'
+                                ? '#FDE2E2'
+                                : urg === 'GREEN'
+                                  ? '#DFF5E8'
+                                  : '#FBF0D1',
+                            color: accentColor,
+                          }}
+                        >
+                          {urg === 'RED'
+                            ? language === 'bn'
+                              ? 'জরুরি চিকিৎসা প্রয়োজন'
+                              : 'Emergency Care'
+                            : urg === 'GREEN'
+                              ? language === 'bn'
+                                ? 'সাধারণ পর্যবেক্ষণ'
+                                : 'Routine Care'
+                              : language === 'bn'
+                                ? 'ডাক্তারের পরামর্শ নিন'
+                                : 'See a Doctor Soon'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <h1 className="text-[26px] leading-[1.15] font-bold tracking-tight text-[#111815]">
+                          {sanitizeClinicalText(
+                            language === 'bn'
+                              ? completedCaseSheet.triageOutput
+                                  .urgencyHeadlineBn
+                              : completedCaseSheet.triageOutput
+                                  .urgencyHeadlineEn,
+                            140
+                          )}
+                        </h1>
+                        <p className="text-[13px] text-[#53645C]">
+                          {language === 'bn'
+                            ? `রোগী: ${activeMemberProfile.name} (${activeMemberProfile.age} বছর, ${activeMemberProfile.sex})`
+                            : `Patient: ${activeMemberProfile.name} (${activeMemberProfile.age}y, ${activeMemberProfile.sex})`}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        <div className="h-1.5 rounded-full bg-[#E4EAE6] overflow-hidden">
+                          <div
+                            className="h-full w-full rounded-full"
+                            style={{ backgroundColor: accentColor }}
+                          />
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[#E4EAE6] overflow-hidden">
+                          {urg !== 'GREEN' && (
+                            <div
+                              className="h-full w-full rounded-full"
+                              style={{ backgroundColor: accentColor }}
+                            />
+                          )}
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[#E4EAE6] overflow-hidden">
+                          {urg === 'RED' && (
+                            <div
+                              className="h-full w-full rounded-full"
+                              style={{ backgroundColor: accentColor }}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div className="bg-white rounded-3xl p-5 border border-[#B46914]/35 space-y-3">
+                  <div className="flex items-center gap-2 text-[#B46914]">
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <p className="text-[11px] font-bold uppercase tracking-wider">
+                      {language === 'bn'
+                        ? 'ডাক্তার দেখানোর আগে করণীয়'
+                        : 'Important Safety Advice'}
+                    </p>
+                  </div>
+                  <ul className="space-y-2 text-[13px] text-[#111815] leading-snug">
+                    {(language === 'bn'
+                      ? completedCaseSheet.triageOutput
+                          .preConsultationSafetyNotesBn
+                      : completedCaseSheet.triageOutput
+                          .preConsultationSafetyNotesEn
+                    ).map((note, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#B46914] mt-1.5 shrink-0" />
+                        <span>{note}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="bg-[#133829] text-white rounded-3xl p-5 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-[#DFF5E8]" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-white/75">
+                        {language === 'bn'
+                          ? 'ডাক্তারের জন্য কেস শিট'
+                          : 'Doctor Case Sheet'}
+                      </span>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-bold tabular-nums">
+                      {completedCaseSheet.shareCode}
+                    </span>
+                  </div>
+
+                  <p className="text-[12px] text-white/90 leading-relaxed line-clamp-4 bg-white/10 rounded-2xl p-3 border border-white/10">
+                    {completedCaseSheet.hpiClinicalProse}
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsCaseSheetModalOpen(true)}
+                    className="w-full py-2.5 px-4 rounded-2xl bg-white text-[#133829] text-[13px] font-bold flex items-center justify-center gap-2 hover:bg-[#EAF0EC] transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>
+                      {language === 'bn'
+                        ? 'কেস শিট দেখুন ও প্রিন্ট করুন'
+                        : 'View & Print Case Sheet'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="md:col-span-7 space-y-4">
+                <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E4EAE6] space-y-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A]">
+                      {language === 'bn'
+                        ? 'সম্ভাব্য কারণসমূহ'
+                        : 'Possible causes'}
                     </p>
                   </div>
 
-                  {/* 3-Segment Urgency Bar */}
-                  <div className="grid grid-cols-3 gap-2 pt-1">
-                    <div className="h-1.5 rounded-full bg-[#E4EAE6] overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: '100%' }}
-                        transition={{ duration: 0.4, delay: 0.08 }}
-                        className="h-full rounded-full"
-                        style={{
-                          backgroundColor:
-                            triageResult.urgency === 'EMERGENCY'
-                              ? '#C53030'
-                              : '#B46914',
-                        }}
-                      />
-                    </div>
-                    <div className="h-1.5 rounded-full bg-[#E4EAE6] overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: '100%' }}
-                        transition={{ duration: 0.4, delay: 0.2 }}
-                        className="h-full rounded-full"
-                        style={{
-                          backgroundColor:
-                            triageResult.urgency === 'EMERGENCY'
-                              ? '#C53030'
-                              : '#B46914',
-                        }}
-                      />
-                    </div>
-                    <div className="h-1.5 rounded-full bg-[#E4EAE6] overflow-hidden">
-                      {triageResult.urgency === 'EMERGENCY' && (
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: '100%' }}
-                          transition={{ duration: 0.4, delay: 0.32 }}
-                          className="h-full rounded-full bg-[#C53030]"
-                        />
-                      )}
-                    </div>
+                  <div className="divide-y divide-[#EFF3F0]">
+                    {completedCaseSheet.triageOutput.differentialDiagnoses.map(
+                      (diff, idx) => (
+                        <div
+                          key={idx}
+                          className="py-3.5 first:pt-1 last:pb-1 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-[15px] font-bold text-[#111815]">
+                              {language === 'bn'
+                                ? `${diff.conditionNameBn} (${diff.conditionNameEn})`
+                                : diff.conditionNameEn}
+                            </h3>
+                            <span
+                              className={cn(
+                                'px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0',
+                                diff.likelihood === 'High'
+                                  ? 'bg-[#FBF0D1] text-[#B46914]'
+                                  : 'bg-[#EAF0EC] text-[#133829]'
+                              )}
+                            >
+                              {diff.likelihood}
+                            </span>
+                          </div>
+                          <p className="text-[13px] text-[#53645C] leading-relaxed">
+                            {language === 'bn'
+                              ? diff.explanationBn
+                              : diff.explanationEn}
+                          </p>
+                        </div>
+                      )
+                    )}
                   </div>
                 </div>
 
-                {/* Dark Forest Green Specialist Card */}
-                <motion.div
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.1 }}
-                  className="bg-[#133829] text-white rounded-2xl p-5 flex items-center justify-between gap-4"
-                >
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-white/65">
+                <div className="bg-white rounded-3xl p-5 border border-[#E4EAE6] space-y-3">
+                  <div className="flex items-center gap-2 text-[#133829]">
+                    <FlaskConical className="w-4 h-4" />
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A]">
                       {language === 'bn'
-                        ? 'পরামর্শকৃত বিশেষজ্ঞ'
-                        : 'Recommended specialist'}
-                    </p>
-                    <p className="text-[18px] font-bold mt-0.5">
-                      {sanitizeClinicalText(
-                        language === 'bn'
-                          ? triageResult.specialistBn
-                          : triageResult.specialistEn,
-                        90
-                      )}
+                        ? 'সম্ভাব্য প্রাথমিক পরীক্ষা'
+                        : 'Suggested tests to discuss with your doctor'}
                     </p>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-white/80 shrink-0" />
-                </motion.div>
-              </div>
+                  <div className="flex flex-wrap gap-2">
+                    {completedCaseSheet.triageOutput.suggestedPreliminaryWorkup.map(
+                      (testName, i) => (
+                        <span
+                          key={i}
+                          className="px-3.5 py-1.5 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold border border-[#133829]/15"
+                        >
+                          {testName}
+                        </span>
+                      )
+                    )}
+                  </div>
+                </div>
 
-              {/* Right Column: Lab Findings (if any), Possible Causes Card & Ask Your Doctor Card */}
-              <div className="md:col-span-7 space-y-4">
-                {triageResult.labFindings &&
-                  triageResult.labFindings.length > 0 && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.12 }}
-                      className="bg-white rounded-2xl p-5 border border-[#E4EAE6] space-y-3"
-                    >
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E4EAE6] space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A]">
                         {language === 'bn'
-                          ? 'ল্যাব রিপোর্ট ফলাফল'
-                          : 'Lab report findings'}
+                          ? 'পরামর্শকৃত বিশেষজ্ঞ ডাক্তার'
+                          : 'Recommended specialists'}
                       </p>
-                      <div className="divide-y divide-[#EFF3F0]">
-                        {triageResult.labFindings.map((lab, idx) => {
-                          const isNormal = lab.status === 'NORMAL';
-                          const isCrit = lab.status === 'CRITICAL';
-                          return (
-                            <div
-                              key={idx}
-                              className="py-3 first:pt-1 last:pb-1 space-y-1"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[14px] font-bold text-[#111815]">
-                                  {sanitizeClinicalText(lab.testName, 90)}
-                                </span>
-                                <span
-                                  className={cn(
-                                    'text-[12px] font-semibold px-2.5 py-0.5 rounded-full tabular-nums',
-                                    isNormal
-                                      ? 'bg-[#DFF5E8] text-[#157F4B]'
-                                      : isCrit
-                                        ? 'bg-[#FDE2E2] text-[#C53030]'
-                                        : 'bg-[#FBF0D1] text-[#B46914]'
-                                  )}
-                                >
-                                  {sanitizeClinicalText(lab.valueText, 50)}
-                                </span>
-                              </div>
-                              <p className="text-[13px] text-[#5C6862]">
-                                {sanitizeClinicalText(
-                                  language === 'bn' ? lab.noteBn : lab.noteEn,
-                                  200
-                                )}
-                              </p>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </motion.div>
-                  )}
+                      <h2 className="text-[18px] font-bold text-[#133829] mt-0.5">
+                        {language === 'bn'
+                          ? completedCaseSheet.triageOutput
+                              .recommendedSpecialtyTitleBn
+                          : completedCaseSheet.triageOutput
+                              .recommendedSpecialtyTitleEn}
+                      </h2>
+                    </div>
 
-                {/* Possible Causes Card */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.14 }}
-                  className="bg-white rounded-2xl p-5 border border-[#E4EAE6] space-y-4"
-                >
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
-                    {language === 'bn'
-                      ? 'সম্ভাব্য কারণসমূহ'
-                      : 'Possible causes'}
-                  </p>
-
-                  <div className="divide-y divide-[#EFF3F0]">
-                    {triageResult.causes.map((cause, idx) => (
-                      <div
-                        key={idx}
-                        className="py-3.5 first:pt-1 last:pb-1 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-[15px] font-bold text-[#111815]">
-                            {sanitizeClinicalText(
-                              language === 'bn' ? cause.nameBn : cause.nameEn,
-                              90
-                            )}
-                          </h3>
-                          <span
+                    <div className="flex items-center gap-1 bg-[#F4F6F4] p-1 rounded-full border border-[#E4EAE6]">
+                      <MapPin className="w-3.5 h-3.5 text-[#133829] ml-2" />
+                      {BD_CITIES.slice(0, 3).map((cityOption) => {
+                        const isCurrent =
+                          activeCity.toLowerCase() === cityOption.toLowerCase();
+                        return (
+                          <button
+                            key={cityOption}
+                            type="button"
+                            onClick={() => updateMemberCity(cityOption)}
                             className={cn(
-                              'px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0',
-                              cause.likelihood === 'Common'
-                                ? 'bg-[#FBF0D1] text-[#B46914]'
-                                : 'bg-[#F4F6F4] text-[#53645C]'
+                              'px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer',
+                              isCurrent
+                                ? 'bg-[#133829] text-white'
+                                : 'text-[#53645C] hover:text-[#111815]'
                             )}
                           >
-                            {language === 'bn'
-                              ? cause.likelihoodBn
-                              : cause.likelihood}
-                          </span>
-                        </div>
-                        <p className="text-[13px] text-[#5C6862] leading-relaxed">
-                          {sanitizeClinicalText(
-                            language === 'bn' ? cause.noteBn : cause.noteEn,
-                            200
-                          )}
-                        </p>
-                      </div>
-                    ))}
+                            {cityOption}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </motion.div>
 
-                {/* Ask Your Doctor Card */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.18 }}
-                  className="bg-white rounded-2xl p-5 border border-[#E4EAE6] space-y-3"
-                >
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
-                    {language === 'bn'
-                      ? 'ডাক্তারকে জিজ্ঞাসা করুন'
-                      : 'Ask your doctor'}
-                  </p>
-                  <div className="divide-y divide-[#EFF3F0]">
-                    {(language === 'bn'
-                      ? triageResult.questionsBn
-                      : triageResult.questionsEn
-                    ).map((q, idx) => (
-                      <div
-                        key={idx}
-                        className="py-3 first:pt-1 last:pb-1 flex items-start gap-3"
-                      >
-                        <span className="text-[13px] font-bold text-[#133829] tabular-nums mt-0.5">
-                          {idx + 1}.
-                        </span>
-                        <p className="text-[14px] text-[#111815] leading-snug">
-                          {sanitizeClinicalText(q, 200)}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </motion.div>
+                  {isLoadingSpecialists ? (
+                    <div className="py-6 text-center text-[13px] text-[#53645C]">
+                      {language === 'bn'
+                        ? 'বিশেষজ্ঞ ডাক্তারের তালিকা লোড হচ্ছে...'
+                        : 'Loading specialist chambers...'}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {specialists.map((doc) => (
+                        <div
+                          key={doc.id}
+                          className="p-4 rounded-2xl bg-[#F4F6F4] border border-[#E4EAE6] space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <h3 className="text-[15px] font-bold text-[#111815]">
+                                {language === 'bn' ? doc.nameBn : doc.nameEn}
+                              </h3>
+                              <p className="text-[12px] font-semibold text-[#133829]">
+                                {doc.qualifications}
+                              </p>
+                              <p className="text-[12px] text-[#53645C]">
+                                {language === 'bn'
+                                  ? doc.designationAndHospitalBn
+                                  : doc.designationAndHospitalEn}
+                              </p>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-full bg-white text-[#133829] text-[11px] font-semibold border border-[#E4EAE6]">
+                              {doc.city}
+                            </span>
+                          </div>
+
+                          <div className="text-[12px] text-[#53645C] space-y-0.5 pt-1 border-t border-[#E4EAE6]">
+                            <p>
+                              <strong className="text-[#111815]">
+                                Chamber:{' '}
+                              </strong>
+                              {language === 'bn'
+                                ? doc.chamberNameAndAddressBn
+                                : doc.chamberNameAndAddressEn}
+                            </p>
+                            <p>
+                              <strong className="text-[#111815]">
+                                Visiting Hours:{' '}
+                              </strong>
+                              {language === 'bn'
+                                ? doc.visitingHoursBn
+                                : doc.visitingHoursEn}
+                            </p>
+                          </div>
+
+                          {doc.serialPhone && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <a
+                                href={`tel:${doc.serialPhone}`}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#133829] text-white text-[12px] font-semibold hover:bg-[#0e2a1f] transition-colors tabular-nums"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                <span>
+                                  {language === 'bn'
+                                    ? `সিরিয়াল: ${doc.serialPhone}`
+                                    : `Book Serial: ${doc.serialPhone}`}
+                                </span>
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
+            </div>
+
+            <DoctorCaseSheetModal
+              isOpen={isCaseSheetModalOpen}
+              onClose={() => setIsCaseSheetModalOpen(false)}
+              caseSheet={completedCaseSheet}
+              memberProfile={activeMemberProfile}
+              language={language}
+              onUpdateParticulars={handleUpdateParticularsFromModal}
+              onShareCodeSaved={(updatedSheet) => {
+                setCompletedCaseSheet(updatedSheet);
+                saveCaseSheet(updatedSheet);
+              }}
+            />
+          </motion.div>
+        ) : interviewStep === 'INTERVIEW' ? (
+          <motion.div
+            key="triage-adaptive-interview"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.25 }}
+            className="max-w-3xl mx-auto space-y-5 pb-10 pt-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={handleResetAll}
+                className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#53645C] hover:text-[#111815] cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>
+                  {language === 'bn' ? 'ফিরে যান' : 'Back'}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-bold tabular-nums">
+                  {language === 'bn'
+                    ? `ধাপ ${currentRound} / ৩`
+                    : `Step ${currentRound} of 3`}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSkipAndGenerateNow}
+                  disabled={isProcessing}
+                  className="px-3.5 py-1.5 rounded-full bg-white border border-[#133829] text-[#133829] hover:bg-[#EAF0EC] text-[12px] font-semibold transition-colors cursor-pointer"
+                >
+                  {language === 'bn'
+                    ? 'ফলাফল দেখুন →'
+                    : 'Skip to results →'}
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E4EAE6] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[12px] font-bold text-[#133829]">
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {language === 'bn'
+                      ? 'শনাক্তকৃত লক্ষণসমূহ'
+                      : 'Noted symptoms'}
+                  </span>
+                </div>
+                <span className="text-[11px] text-[#53645C] tabular-nums">
+                  {activeMemberProfile.name} · {activeMemberProfile.age}y ·{' '}
+                  {activeMemberProfile.sex}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {extractedBadges.map((badge, idx) => (
+                  <span
+                    key={idx}
+                    className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold"
+                  >
+                    {language === 'bn' ? badge.labelBn : badge.labelEn}:{' '}
+                    {badge.value}
+                  </span>
+                ))}
+                {activeMemberProfile.conditions.map((cond) => (
+                  <span
+                    key={cond}
+                    className="px-3 py-1 rounded-full bg-[#F4F6F4] text-[#53645C] text-[12px] font-medium border border-[#E4EAE6]"
+                  >
+                    {cond}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {currentQuestions.map((q, qIdx) => {
+                const pickedValues = selectedAnswersForRound[q.id] || [];
+                return (
+                  <div
+                    key={q.id}
+                    className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E4EAE6] shadow-2xs space-y-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <h2 className="text-[16px] sm:text-[17px] font-bold text-[#111815] leading-snug">
+                        <span className="text-[#133829] mr-1.5 tabular-nums">
+                          {qIdx + 1}.
+                        </span>
+                        {language === 'bn' ? q.questionBn : q.questionEn}
+                      </h2>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {q.options.map((opt) => {
+                        const isSelected = pickedValues.includes(opt.value);
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => toggleQuestionOption(q.id, opt.value)}
+                            className={cn(
+                              'px-4 py-2.5 rounded-2xl text-[13px] font-medium border transition-all cursor-pointer select-none',
+                              isSelected
+                                ? 'bg-[#133829] text-white border-[#133829] font-semibold shadow-2xs'
+                                : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6] hover:bg-[#EAF0EC]/70 hover:border-[#133829]/40'
+                            )}
+                          >
+                            {language === 'bn' ? opt.labelBn : opt.labelEn}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {q.allowCustomText && (
+                      <div className="pt-1">
+                        <input
+                          type="text"
+                          value={customTextForQuestion[q.id] || ''}
+                          onChange={(e) =>
+                            setCustomTextForQuestion((prev) => ({
+                              ...prev,
+                              [q.id]: e.target.value,
+                            }))
+                          }
+                          placeholder={
+                            language === 'bn'
+                              ? 'অন্য কিছু হলে এখানে লিখুন (ঐচ্ছিক)...'
+                              : 'Other details (optional)...'
+                          }
+                          className="w-full px-3.5 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815] focus:outline-none focus:border-[#133829]"
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                onClick={handleSkipAndGenerateNow}
+                disabled={isProcessing}
+                className="py-3.5 px-5 rounded-2xl bg-white border border-[#E4EAE6] text-[#133829] font-semibold text-[14px] hover:bg-[#EAF0EC] transition-colors cursor-pointer"
+              >
+                {language === 'bn'
+                  ? 'এখনই ফলাফল দেখুন'
+                  : 'View results now'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleNextRound}
+                disabled={isProcessing}
+                className="py-3.5 px-6 rounded-2xl bg-[#133829] hover:bg-[#0e2a1f] text-white font-semibold text-[14px] inline-flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer"
+              >
+                <span>
+                  {isProcessing
+                    ? language === 'bn'
+                      ? 'বিশ্লেষণ করা হচ্ছে...'
+                      : 'Checking...'
+                    : currentRound >= 3
+                      ? language === 'bn'
+                        ? 'ফলাফল দেখুন'
+                        : 'Finish & view results'
+                      : language === 'bn'
+                        ? 'পরবর্তী'
+                        : 'Continue'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
           </motion.div>
         ) : (
@@ -778,25 +1106,40 @@ export default function TriagePage() {
             transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             className="space-y-6 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-8 md:items-start md:pt-2"
           >
-            {/* Left Column on Tablet & Desktop: Patient Selector, Editorial Heading & Interactive Symptom Chips */}
             <div className="md:col-span-6 space-y-5">
-              <div className="pt-1">
+              <div className="pt-1 flex flex-wrap items-center gap-2">
                 <ProfileSelectorPill
                   profiles={profiles}
                   activeProfile={activeProfile}
                   onSelectProfile={setActiveProfileId}
                   language={language}
                 />
+
+                <div className="bg-white rounded-full px-3 py-1.5 border border-[#E4EAE6] inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#133829]">
+                  <MapPin className="w-3.5 h-3.5 text-[#133829]" />
+                  <select
+                    aria-label="Select City"
+                    value={activeCity}
+                    onChange={(e) => updateMemberCity(e.target.value)}
+                    className="bg-transparent text-[#111815] font-semibold focus:outline-none cursor-pointer"
+                  >
+                    {BD_CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              {/* Editorial Two-Line Heading */}
-              <h1 className="text-[34px] lg:text-[42px] leading-[1.12] font-bold tracking-tight text-[#111815] whitespace-pre-line">
-                {language === 'bn'
-                  ? 'আপনার কেমন\nলাগছে?'
-                  : 'How are\nyou feeling?'}
-              </h1>
+              <div className="space-y-2">
+                <h1 className="text-[34px] lg:text-[42px] leading-[1.12] font-bold tracking-tight text-[#111815] whitespace-pre-line">
+                  {language === 'bn'
+                    ? 'আপনার কেমন\nলাগছে?'
+                    : 'How are\nyou feeling?'}
+                </h1>
+              </div>
 
-              {/* Symptom Quick-Select Pills (Wrapped so all 8 are always visible & clickable) */}
               <div className="space-y-2.5">
                 <p className="text-[12px] font-semibold uppercase tracking-wider text-[#64706A]">
                   {language === 'bn'
@@ -810,7 +1153,7 @@ export default function TriagePage() {
                       <button
                         key={chip.id}
                         type="button"
-                        onClick={() => toggleSymptom(chip.id)}
+                        onClick={() => toggleSymptomChip(chip)}
                         className={cn(
                           'px-4 py-2 rounded-full text-[13px] font-medium whitespace-nowrap border transition-all duration-150 cursor-pointer shrink-0 select-none',
                           active
@@ -825,75 +1168,55 @@ export default function TriagePage() {
                 </div>
               </div>
 
-              {/* Tablet & Desktop Patient Risk Factors Card */}
-              <div className="hidden md:block glass-card p-5 space-y-3">
-                {profiles.length > 0 ? (
-                  <>
-                    <div className="relative z-10 flex items-center gap-2 text-[12px] font-semibold text-[#133829]">
-                      <Stethoscope className="w-4 h-4" />
-                      <span>
-                        {language === 'bn'
-                          ? `${activeProfile.name}-এর স্বাস্থ্য প্রোফাইল বিবেচনায় নেওয়া হবে`
-                          : `Calibrated for ${activeProfile.name} (${activeProfile.age} y)`}
-                      </span>
-                    </div>
-                    <div className="relative z-10 flex flex-wrap gap-1.5">
-                      {activeProfile.chronicConditions.map((cond) => (
-                        <span
-                          key={cond}
-                          className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium"
-                        >
-                          {translateClinicalTag(cond, language)}
-                        </span>
-                      ))}
-                      {activeProfile.allergies.map((allergy) => (
-                        <span
-                          key={allergy}
-                          className="px-3 py-1 rounded-full bg-[#FDE2E2] text-[#C53030] text-[12px] font-medium"
-                        >
-                          {language === 'bn' ? 'অ্যালার্জি: ' : 'Allergy: '}
-                          {translateClinicalTag(allergy, language)}
-                        </span>
-                      ))}
-                    </div>
-                    {activeProfile.healthNotes && (
-                      <p className="relative z-10 text-[12px] text-[#53645C] bg-white/70 rounded-xl px-3.5 py-2 border border-white/60 leading-snug">
-                        {activeProfile.healthNotes}
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <div className="relative z-10 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 text-[12px] font-semibold text-[#133829]">
-                        <Stethoscope className="w-4 h-4" />
-                        <span>
-                          {language === 'bn'
-                            ? 'সাধারণ স্বাস্থ্য মূল্যায়ন'
-                            : 'General symptom check-up'}
-                        </span>
-                      </div>
-                      <a
-                        href="/profiles"
-                        className="text-[12px] font-semibold text-[#133829] hover:underline"
-                      >
-                        {language === 'bn'
-                          ? '+ প্রোফাইল যোগ করুন'
-                          : '+ Add profile'}
-                      </a>
-                    </div>
-                    <p className="text-[12px] text-[#53645C] leading-snug">
+              <div className="bg-white rounded-3xl p-5 border border-[#E4EAE6] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[12px] font-bold text-[#133829]">
+                    <Stethoscope className="w-4 h-4" />
+                    <span>
                       {language === 'bn'
-                        ? 'বয়স ও দীর্ঘমেয়াদী রোগের তথ্যের ভিত্তিতে আরও নিখুঁত পরামর্শ পেতে পরিবারের সদস্য যোগ করুন।'
-                        : 'Add a family member profile to calibrate check-ups for age and existing health conditions.'}
-                    </p>
+                        ? `${activeMemberProfile.name} · ${activeMemberProfile.age} বছর · ${activeMemberProfile.sex}`
+                        : `${activeMemberProfile.name} · ${activeMemberProfile.age}y · ${activeMemberProfile.sex}`}
+                    </span>
                   </div>
-                )}
+                  <a
+                    href="/profiles"
+                    className="text-[12px] font-semibold text-[#133829] hover:underline"
+                  >
+                    {language === 'bn' ? 'প্রোফাইল সম্পাদনা' : 'Edit profile'}
+                  </a>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {activeMemberProfile.conditions.length > 0 ? (
+                    activeMemberProfile.conditions.map((cond) => (
+                      <span
+                        key={cond}
+                        className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium"
+                      >
+                        {translateClinicalTag(cond, language)}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-[12px] text-[#64706A]">
+                      {language === 'bn'
+                        ? 'কোনো দীর্ঘমেয়াদী রোগ উল্লেখ করা নেই'
+                        : 'No chronic conditions listed'}
+                    </span>
+                  )}
+                  {activeMemberProfile.allergies.map((allergy) => (
+                    <span
+                      key={allergy}
+                      className="px-3 py-1 rounded-full bg-[#FDE2E2] text-[#C53030] text-[12px] font-medium"
+                    >
+                      {language === 'bn' ? 'অ্যালার্জি: ' : 'Allergy: '}
+                      {translateClinicalTag(allergy, language)}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* Right Column on Tablet & Desktop (Also Crisp White Card on Mobile): Symptom Description Input, Lab Report Uploader & Check Button */}
-            <div className="md:col-span-6 space-y-4 bg-white p-4 sm:p-6 rounded-2xl border border-[#E4EAE6] shadow-2xs">
+            <div className="md:col-span-6 space-y-4 bg-white p-4 sm:p-6 rounded-3xl border border-[#E4EAE6] shadow-2xs">
               <div className="space-y-2">
                 <label className="block text-[12px] font-semibold uppercase tracking-wider text-[#64706A]">
                   {language === 'bn'
@@ -919,12 +1242,11 @@ export default function TriagePage() {
                 />
               </div>
 
-              {/* Dashed Add Lab Report Box */}
               <div className="space-y-2.5">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-4 px-4 rounded-xl border border-dashed border-[#C8D4CE] bg-[#F6F8F7] hover:bg-[#EAF0EC]/60 hover:border-[#133829]/40 transition-all duration-150 flex items-center justify-center gap-2 text-[14px] font-medium text-[#53645C] cursor-pointer"
+                  className="w-full py-3.5 px-4 rounded-2xl border border-dashed border-[#C8D4CE] bg-[#F4F6F4] hover:bg-[#EAF0EC]/60 hover:border-[#133829]/40 transition-all duration-150 flex items-center justify-center gap-2 text-[13px] font-medium text-[#53645C] cursor-pointer"
                 >
                   <FilePlus className="w-4 h-4 text-[#133829]" />
                   <span>
@@ -939,7 +1261,7 @@ export default function TriagePage() {
                   accept="image/*"
                   multiple
                   onChange={(e) => {
-                    handleLabFiles(e.target.files);
+                    void handleLabFiles(e.target.files);
                     e.target.value = '';
                   }}
                   className="hidden"
@@ -975,40 +1297,30 @@ export default function TriagePage() {
                 )}
               </div>
 
-              {/* Primary Check CTA Button */}
-              <button
-                type="button"
-                disabled={!canCheck || isChecking}
-                onClick={handleRunCheck}
-                className={cn(
-                  'w-full py-4 rounded-xl text-[15px] font-semibold flex items-center justify-center gap-2 transition-all duration-150',
-                  canCheck && !isChecking
-                    ? 'bg-[#133829] text-white hover:bg-[#0f2d21] cursor-pointer shadow-xs'
-                    : 'bg-[#DCE2DF] text-[#53645C] cursor-not-allowed'
-                )}
-              >
-                {isChecking ? (
-                  <motion.span
-                    animate={{
-                      scale: [0.9, 1.14, 0.9],
-                      rotate: [-10, 10, -10],
-                    }}
-                    transition={{
-                      duration: 1.0,
-                      repeat: Infinity,
-                      ease: 'easeInOut',
-                    }}
-                    className="inline-flex py-0.5"
-                  >
-                    <Stethoscope className="w-5 h-5" />
-                  </motion.span>
-                ) : (
-                  <>
-                    <span>{language === 'bn' ? 'যাচাই করুন' : 'Check'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  disabled={!canStartInterview || isProcessing}
+                  onClick={handleStartAdaptiveCheckup}
+                  className={cn(
+                    'w-full py-4 px-5 rounded-2xl text-[15px] font-semibold flex items-center justify-center gap-2 transition-all duration-150',
+                    canStartInterview && !isProcessing
+                      ? 'bg-[#133829] text-white cursor-pointer hover:bg-[#0e2a1f] shadow-xs'
+                      : 'bg-[#DCE2DF] text-[#53645C] cursor-not-allowed'
+                  )}
+                >
+                  <span>
+                    {isProcessing
+                      ? language === 'bn'
+                        ? 'বিশ্লেষণ করা হচ্ছে...'
+                        : 'Checking...'
+                      : language === 'bn'
+                        ? 'লক্ষণ যাচাই করুন'
+                        : 'Check symptoms'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </motion.div>
         )}

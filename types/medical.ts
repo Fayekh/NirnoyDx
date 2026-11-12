@@ -1,12 +1,33 @@
+import type {
+  MemberBackgroundVault,
+  MemberProfile,
+  ClinicalCaseSheet,
+  SpecialtyKey,
+} from '@/types/clinical-case-sheet';
+
+export type {
+  MemberBackgroundVault,
+  MemberProfile,
+  ClinicalCaseSheet,
+  SpecialtyKey,
+};
+
 export type PatientGender = 'Male' | 'Female' | 'Other';
 
 export type ChronicConditionTag =
+  | 'Gastric/PUD'
+  | 'Hypertension (HTN)'
+  | 'Type-2 Diabetes (DM)'
+  | 'Asthma/COPD'
+  | 'Kidney Disease (CKD)'
+  | 'Ischemic Heart Disease (IHD)'
+  | 'Tuberculosis (TB)'
+  | 'Liver Disease'
   | 'Diabetes'
   | 'High BP'
   | 'Kidney Issue'
   | 'Asthma'
   | 'Gastric/Ulcer'
-  | 'Liver Disease'
   | 'Heart Disease'
   | 'Pregnancy'
   | string;
@@ -17,12 +38,18 @@ export interface PatientProfile {
   relation?: string;
   age: number;
   gender: PatientGender;
+  sex?: PatientGender;
   weightKg?: number;
   chronicConditions: ChronicConditionTag[];
+  conditions?: string[];
   allergies: string[];
+  regularMedications?: string[];
+  baselineLabNotes?: string;
   healthNotes?: string;
+  isPregnantOrBreastfeeding?: boolean;
   isPregnantOrLactating?: boolean;
   pregnancyOrLactation?: boolean;
+  backgroundVault?: MemberBackgroundVault;
 }
 
 import type { ImageQualityDiagnostic } from '@/types/kurenix';

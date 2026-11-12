@@ -2,10 +2,10 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'NirnoyMed — Prescription & Medicine Verifier Bangladesh',
-    short_name: 'NirnoyMed',
+    name: 'NirnoyDx — Prescription & Medicine Verifier Bangladesh',
+    short_name: 'NirnoyDx',
     description:
-      'Verify dispensed pharmacy medicine strips against prescriptions, check 21,480+ Bangladesh DGDA drug prices, and run clinical symptom check-ups.',
+      'Verify dispensed pharmacy medicine strips against prescriptions, check live nearby pharmacy stock radar, and view 21,480+ Bangladesh DGDA drug prices.',
     start_url: '/',
     display: 'standalone',
     background_color: '#F6F8F7',

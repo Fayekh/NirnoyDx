@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Check,
   AlertTriangle,
@@ -11,8 +12,13 @@ import {
   Stethoscope,
   Camera,
   Info,
+  Radio,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import {
+  PharmacyRadarDrawer,
+  type RadarTargetMedicine,
+} from '@/components/PharmacyRadarDrawer';
 import { ClinicalAuditResponse, DispensingAuditItem } from '@/types/medical';
 import { sanitizeClinicalText } from '@/lib/medex-normalizer';
 import { cn } from '@/lib/utils';
@@ -28,7 +34,10 @@ export function VerdictDashboard({
   language,
   onReset,
 }: VerdictDashboardProps) {
+  const router = useRouter();
   const [binaryAnswer, setBinaryAnswer] = useState<'YES' | 'NO' | null>(null);
+  const [radarMedicine, setRadarMedicine] =
+    useState<RadarTargetMedicine | null>(null);
 
   const isDanger =
     result.overallSafetyVerdict === 'HIGH_RISK_ALERT' ||
@@ -441,7 +450,11 @@ export function VerdictDashboard({
                   ease: [0.22, 1, 0.36, 1],
                 }}
               >
-                <AuditedMedicineCard item={item} language={language} />
+                <AuditedMedicineCard
+                  item={item}
+                  language={language}
+                  onCheckNearbyStock={(med) => setRadarMedicine(med)}
+                />
               </motion.div>
             ))
           ) : triageCategories.length > 0 ? (
@@ -540,6 +553,15 @@ export function VerdictDashboard({
       >
         {language === 'bn' ? 'নতুন যাচাই করুন' : 'Check another prescription'}
       </motion.button>
+
+      {/* Nearby Pharmacy Stock Radar Drawer */}
+      <PharmacyRadarDrawer
+        isOpen={Boolean(radarMedicine)}
+        onClose={() => setRadarMedicine(null)}
+        medicine={radarMedicine}
+        language={language}
+        onOpenPartnerMode={() => router.push('/profiles?mode=partner')}
+      />
     </motion.div>
   );
 }
@@ -547,9 +569,11 @@ export function VerdictDashboard({
 function AuditedMedicineCard({
   item,
   language,
+  onCheckNearbyStock,
 }: {
   item: DispensingAuditItem;
   language: 'bn' | 'en';
+  onCheckNearbyStock: (med: RadarTargetMedicine) => void;
 }) {
   const isDanger =
     item.verdict === 'WRONG_GENERIC_DANGER' ||
@@ -647,6 +671,17 @@ function AuditedMedicineCard({
   const unitPrice =
     item.resolvedGeneric?.unitPriceBdt ?? item.estimatedUnitPriceBdt;
 
+  const targetBrandName =
+    item.prescribed?.brandName ||
+    item.dispensed?.brandName ||
+    item.resolvedGeneric?.matchedBrandName ||
+    stripTitle;
+  const targetStrength =
+    item.prescribed?.strength ||
+    item.dispensed?.strength ||
+    item.resolvedGeneric?.matchedStrength ||
+    '';
+
   return (
     <div
       className={cn(
@@ -735,20 +770,42 @@ function AuditedMedicineCard({
         </div>
       )}
 
-      {/* Bottom Row: Dosage Schedule & Price */}
-      <div className="flex items-center justify-between pt-2 border-t border-[#EFF3F0] text-[12px]">
+      {/* Bottom Row: Dosage Schedule, Price & Nearby Stock Radar Button */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[#EFF3F0] text-[12px]">
         <div className="flex items-center gap-2">
           <span className="px-2.5 py-1 rounded-full bg-[#EAF0EC] text-[#133829] font-semibold tabular-nums">
             {scheduleCode}
           </span>
           <span className="text-[#64706A]">{mealTiming}</span>
+          {typeof unitPrice === 'number' && unitPrice > 0 ? (
+            <span className="font-semibold text-[#133829] tabular-nums ml-1">
+              · ৳{unitPrice.toFixed(2)}
+            </span>
+          ) : null}
         </div>
 
-        {typeof unitPrice === 'number' && unitPrice > 0 ? (
-          <span className="font-semibold text-[#133829] tabular-nums">
-            ৳{unitPrice.toFixed(2)} / {language === 'bn' ? 'ইউনিট' : 'unit'}
+        <button
+          type="button"
+          onClick={() =>
+            onCheckNearbyStock({
+              brandName: targetBrandName,
+              genericName: genericLabel,
+              strength: targetStrength,
+              dosageForm:
+                item.prescribed?.dosageForm ||
+                item.dispensed?.dosageForm ||
+                'Tablet',
+            })
+          }
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white text-[12px] font-semibold transition-colors cursor-pointer"
+        >
+          <Radio className="w-3.5 h-3.5" />
+          <span>
+            {language === 'bn'
+              ? 'নিকটস্থ ফার্মেসিতে স্টক'
+              : 'Check Nearby Stock'}
           </span>
-        ) : null}
+        </button>
       </div>
     </div>
   );
