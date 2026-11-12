@@ -10,7 +10,19 @@ export type SpecialtyKey =
   | 'ORTHOPEDICS'
   | 'PEDIATRICS'
   | 'DERMATOLOGY'
-  | 'ENT';
+  | 'ENT'
+  | 'UROLOGY'
+  | 'ONCOLOGY';
+
+export type BangladeshDivision =
+  | 'Dhaka'
+  | 'Chattogram'
+  | 'Rajshahi'
+  | 'Khulna'
+  | 'Sylhet'
+  | 'Rangpur'
+  | 'Barishal'
+  | 'Mymensingh';
 
 export type CoreComorbidityChip =
   | 'Gastric/PUD'
@@ -71,6 +83,7 @@ export interface MemberProfile {
   isPregnantOrBreastfeeding: boolean;
   pregnancyOrLactation?: boolean;
   isPregnantOrLactating?: boolean;
+  preferredDivision: BangladeshDivision;
   conditions: string[];
   chronicConditions: string[];
   allergies: string[];
@@ -203,6 +216,7 @@ export interface ProfileAutoUpdatePayload {
   maritalStatus?: MaritalStatusOption;
   address?: string;
   city?: string;
+  preferredDivision?: BangladeshDivision;
   pastSurgicalHistoryToAdd?: string[];
   personalHabitsToAdd?: string[];
   familyHistoryToAdd?: string[];
@@ -258,17 +272,27 @@ export interface SpecialistDoctorItem {
   id: string;
   nameEn: string;
   nameBn: string;
+  doctor_name?: string;
   qualifications: string;
   specialtyKey: SpecialtyKey;
+  specialty_key?: SpecialtyKey;
   specialtyTitleEn: string;
   specialtyTitleBn: string;
+  designation?: string;
+  institute?: string;
   designationAndHospitalEn: string;
   designationAndHospitalBn: string;
+  chamber_name?: string;
+  chamber_address?: string;
   chamberNameAndAddressEn: string;
   chamberNameAndAddressBn: string;
   city: string;
+  division?: string;
+  visiting_hours?: string;
   visitingHoursEn: string;
   visitingHoursBn: string;
+  appointment_phone?: string;
   serialPhone: string;
+  source_url?: string;
   consultationFeeBdt?: number;
 }

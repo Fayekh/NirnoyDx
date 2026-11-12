@@ -1,4 +1,5 @@
 import type {
+  BangladeshDivision,
   MemberBackgroundVault,
   MemberProfile,
   ClinicalCaseSheet,
@@ -6,6 +7,7 @@ import type {
 } from '@/types/clinical-case-sheet';
 
 export type {
+  BangladeshDivision,
   MemberBackgroundVault,
   MemberProfile,
   ClinicalCaseSheet,
@@ -40,6 +42,7 @@ export interface PatientProfile {
   gender: PatientGender;
   sex?: PatientGender;
   weightKg?: number;
+  preferredDivision?: BangladeshDivision;
   chronicConditions: ChronicConditionTag[];
   conditions?: string[];
   allergies: string[];

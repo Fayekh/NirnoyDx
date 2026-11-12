@@ -63,6 +63,7 @@ function syncPatientAndMemberProfile(raw: Partial<PatientProfile>): PatientProfi
     age: member.age,
     gender: member.sex,
     sex: member.sex,
+    preferredDivision: member.preferredDivision,
     pregnancyOrLactation: member.isPregnantOrBreastfeeding,
     isPregnantOrBreastfeeding: member.isPregnantOrBreastfeeding,
     chronicConditions: member.conditions,
@@ -285,6 +286,7 @@ export function PatientStoreProvider({
         if (prev.length === 0) {
           const seeded = syncPatientAndMemberProfile({
             ...GENERAL_PATIENT_PROFILE,
+            preferredDivision: city as PatientProfile['preferredDivision'],
             backgroundVault: {
               ...createDefaultBackgroundVault(city),
               city,
@@ -298,6 +300,7 @@ export function PatientStoreProvider({
           const member = normalizeToMemberProfile(p);
           return syncPatientAndMemberProfile({
             ...p,
+            preferredDivision: city as PatientProfile['preferredDivision'],
             backgroundVault: {
               ...member.backgroundVault,
               city,

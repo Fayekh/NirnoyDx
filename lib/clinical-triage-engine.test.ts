@@ -7,6 +7,8 @@ import {
   detectRedFlagShortCircuit,
   runDeterministicAdaptiveTriageStep,
   filterSpecialistsByKeyAndCity,
+  normalizeBangladeshDivision,
+  parseLiveWebSpecialistsJson,
 } from './clinical-triage-engine';
 
 test('normalizeToMemberProfile and mergeProfileAutoUpdates enrich Tier 1 MemberProfile and backgroundVault', () => {
@@ -232,4 +234,46 @@ test('filterSpecialistsByKeyAndCity returns matching Rajshahi and Dhaka speciali
   const dhakaCardio = filterSpecialistsByKeyAndCity('CARDIOLOGY', 'Dhaka');
   assert.ok(dhakaCardio.length >= 1);
   assert.equal(dhakaCardio[0].city, 'Dhaka');
+});
+
+test('normalizeBangladeshDivision and parseLiveWebSpecialistsJson support all 8 Divisions and strip markdown JSON fences', () => {
+  assert.equal(normalizeBangladeshDivision('Chittagong'), 'Chattogram');
+  assert.equal(normalizeBangladeshDivision('ময়মনসিংহ'), 'Mymensingh');
+  assert.equal(normalizeBangladeshDivision('Barisal'), 'Barishal');
+  assert.equal(normalizeBangladeshDivision('Rangpur'), 'Rangpur');
+  assert.equal(normalizeBangladeshDivision('Khulna'), 'Khulna');
+  assert.equal(normalizeBangladeshDivision('Sylhet'), 'Sylhet');
+
+  const rawGroundedMarkdown = `Here are the top gastroenterologists in Khulna Division:
+\`\`\`json
+[
+  {
+    "doctor_name": "Prof. Dr. S.M. Kamal",
+    "qualifications": "MBBS, FCPS (Medicine), MD (Gastroenterology)",
+    "designation": "Professor & Head, Dept. of Gastroenterology",
+    "institute": "Khulna Medical College & Hospital",
+    "chamber_name": "Popular Diagnostic Centre, Khulna",
+    "chamber_address": "37 KDA Avenue, Moylapota, Khulna",
+    "visiting_hours": "4:00 PM – 8:30 PM (Closed Friday)",
+    "appointment_phone": "+8801711298841",
+    "source_url": "https://www.doctorbangladesh.com/dr-sm-kamal/"
+  }
+]
+\`\`\``;
+
+  const doctors = parseLiveWebSpecialistsJson(
+    rawGroundedMarkdown,
+    'Khulna',
+    'GASTROENTEROLOGY',
+    'Gastroenterology Specialist'
+  );
+
+  assert.equal(doctors.length, 1);
+  assert.equal(doctors[0].doctor_name, 'Prof. Dr. S.M. Kamal');
+  assert.equal(doctors[0].division, 'Khulna');
+  assert.equal(doctors[0].appointment_phone, '+8801711298841');
+  assert.equal(
+    doctors[0].source_url,
+    'https://www.doctorbangladesh.com/dr-sm-kamal/'
+  );
 });

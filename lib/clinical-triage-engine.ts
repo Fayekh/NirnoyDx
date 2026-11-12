@@ -1,4 +1,5 @@
 import type {
+  BangladeshDivision,
   ChiefComplaintEntry,
   ClinicalCaseSheet,
   ClinicalTriageRequestPayload,
@@ -17,6 +18,48 @@ import type {
   TriageOutputStructured,
 } from '@/types/clinical-case-sheet';
 import type { PatientProfile } from '@/types/medical';
+
+export const BANGLADESH_DIVISIONS: BangladeshDivision[] = [
+  'Dhaka',
+  'Chattogram',
+  'Rajshahi',
+  'Khulna',
+  'Sylhet',
+  'Rangpur',
+  'Barishal',
+  'Mymensingh',
+];
+
+export function normalizeBangladeshDivision(
+  rawDivision?: string | null
+): BangladeshDivision {
+  const clean = (rawDivision || '').trim().toLowerCase();
+  if (clean.includes('dhaka') || clean.includes('ঢাকা')) return 'Dhaka';
+  if (
+    clean.includes('chattogram') ||
+    clean.includes('chittagong') ||
+    clean.includes('চট্টগ্রাম')
+  ) {
+    return 'Chattogram';
+  }
+  if (clean.includes('rajshahi') || clean.includes('রাজশাহী')) {
+    return 'Rajshahi';
+  }
+  if (clean.includes('khulna') || clean.includes('খুলনা')) return 'Khulna';
+  if (clean.includes('sylhet') || clean.includes('সিলেট')) return 'Sylhet';
+  if (clean.includes('rangpur') || clean.includes('রংপুর')) return 'Rangpur';
+  if (
+    clean.includes('barishal') ||
+    clean.includes('barisal') ||
+    clean.includes('বরিশাল')
+  ) {
+    return 'Barishal';
+  }
+  if (clean.includes('mymensingh') || clean.includes('ময়মনসিংহ')) {
+    return 'Mymensingh';
+  }
+  return 'Rajshahi';
+}
 
 export const CORE_COMORBIDITY_CHIPS: {
   value: string;
@@ -216,9 +259,11 @@ export function normalizeToMemberProfile(
     ''
   ).trim();
 
-  const defaultVault = createDefaultBackgroundVault(
-    raw?.backgroundVault?.city || 'Rajshahi'
+  const resolvedDivision = normalizeBangladeshDivision(
+    raw?.preferredDivision || raw?.backgroundVault?.city || 'Rajshahi'
   );
+
+  const defaultVault = createDefaultBackgroundVault(resolvedDivision);
   const incomingVault = raw?.backgroundVault;
 
   const mergedVault: MemberBackgroundVault = {
@@ -228,7 +273,7 @@ export function normalizeToMemberProfile(
         ? incomingVault.maritalStatus
         : defaultVault.maritalStatus,
     address: incomingVault?.address?.trim() || defaultVault.address,
-    city: incomingVault?.city?.trim() || defaultVault.city,
+    city: resolvedDivision,
     pastSurgicalHistory: Array.from(
       new Set(
         (incomingVault?.pastSurgicalHistory || [])
@@ -276,6 +321,7 @@ export function normalizeToMemberProfile(
     isPregnantOrBreastfeeding: isPregnant,
     pregnancyOrLactation: isPregnant,
     isPregnantOrLactating: isPregnant,
+    preferredDivision: resolvedDivision,
     conditions: dedupedConditions,
     chronicConditions: dedupedConditions,
     allergies: dedupedAllergies,
@@ -396,13 +442,14 @@ export function mergeProfileAutoUpdates(
     labels.push(`Address: ${nextVault.address}`);
   }
 
+  const incomingDivision = updates.preferredDivision || updates.city;
   if (
-    updates.city &&
-    updates.city.trim() &&
-    updates.city.trim() !== nextVault.city
+    incomingDivision &&
+    incomingDivision.trim() &&
+    incomingDivision.trim() !== nextVault.city
   ) {
-    nextVault.city = updates.city.trim();
-    labels.push(`City: ${nextVault.city}`);
+    nextVault.city = normalizeBangladeshDivision(incomingDivision);
+    labels.push(`Division: ${nextVault.city}`);
   }
 
   if (Array.isArray(updates.pastSurgicalHistoryToAdd)) {
@@ -2348,6 +2395,138 @@ export const VERIFIED_BD_SPECIALISTS: SpecialistDoctorItem[] = [
     serialPhone: '+8801714091122',
     consultationFeeBdt: 1000,
   },
+  {
+    id: 'spec-cmch-med-1',
+    nameEn: 'Prof. Dr. Md. Amir Hossain',
+    nameBn: 'অধ্যাপক ডা. মো. আমির হোসেন',
+    qualifications: 'MBBS, FCPS (Internal Medicine), FRCP',
+    specialtyKey: 'INTERNAL_MEDICINE',
+    specialtyTitleEn: 'Internal Medicine & Gastroenterology Specialist',
+    specialtyTitleBn: 'মেডিসিন ও পরিপাকতন্ত্র বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor of Medicine · Chattogram Medical College Hospital (CMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক, মেডিসিন বিভাগ · চট্টগ্রাম মেডিকেল কলেজ হাসপাতাল (CMCH)',
+    chamberNameAndAddressEn:
+      'Chevron Clinical Laboratory, Panchlaish, Chattogram',
+    chamberNameAndAddressBn:
+      'শেভরন ক্লিনিক্যাল ল্যাবরেটরি, পাঁচলাইশ, চট্টগ্রাম',
+    city: 'Chattogram',
+    visitingHoursEn: '5:00 PM – 9:00 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৫:০০ – রাত ৯:০০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801711723390',
+    consultationFeeBdt: 900,
+  },
+  {
+    id: 'spec-somch-med-1',
+    nameEn: 'Prof. Dr. Shishir Chakraborty',
+    nameBn: 'অধ্যাপক ডা. শিশির চক্রবর্তী',
+    qualifications: 'MBBS, FCPS (Medicine), MD (Internal Medicine)',
+    specialtyKey: 'INTERNAL_MEDICINE',
+    specialtyTitleEn: 'Internal Medicine & Hepatology Specialist',
+    specialtyTitleBn: 'মেডিসিন ও লিভার বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor, Dept. of Medicine · MAG Osmani Medical College Hospital (SOMCH), Sylhet',
+    designationAndHospitalBn:
+      'অধ্যাপক, মেডিসিন বিভাগ · এমএজি ওসমানী মেডিকেল কলেজ হাসপাতাল, সিলেট',
+    chamberNameAndAddressEn:
+      'Popular Medical Centre, Subhanighat, Sylhet',
+    chamberNameAndAddressBn:
+      'পপুলার মেডিকেল সেন্টার, সোবহানীঘাট, সিলেট',
+    city: 'Sylhet',
+    visitingHoursEn: '4:30 PM – 8:30 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৪:৩০ – রাত ৮:৩০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801712084415',
+    consultationFeeBdt: 800,
+  },
+  {
+    id: 'spec-kmch-med-1',
+    nameEn: 'Prof. Dr. S.M. Kamal',
+    nameBn: 'অধ্যাপক ডা. এস.এম. কামাল',
+    qualifications: 'MBBS, FCPS (Medicine), FACP',
+    specialtyKey: 'INTERNAL_MEDICINE',
+    specialtyTitleEn: 'Internal Medicine & Gastroenterology Consultant',
+    specialtyTitleBn: 'মেডিসিন বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor of Medicine · Khulna Medical College Hospital (KMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক, মেডিসিন বিভাগ · খুলনা মেডিকেল কলেজ হাসপাতাল (KMCH)',
+    chamberNameAndAddressEn:
+      'Khulna City Medical College Hospital, Moylapota, Khulna',
+    chamberNameAndAddressBn:
+      'খুলনা সিটি মেডিকেল কলেজ হাসপাতাল, ময়লাপোতা, খুলনা',
+    city: 'Khulna',
+    visitingHoursEn: '4:00 PM – 8:00 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৪:০০ – রাত ৮:০০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801711298841',
+    consultationFeeBdt: 700,
+  },
+  {
+    id: 'spec-sbmch-med-1',
+    nameEn: 'Prof. Dr. Md. Zahirul Haque',
+    nameBn: 'অধ্যাপক ডা. মো. জহিরুল হক',
+    qualifications: 'MBBS, FCPS (Medicine), MD',
+    specialtyKey: 'INTERNAL_MEDICINE',
+    specialtyTitleEn: 'Internal Medicine & Neuromedicine Specialist',
+    specialtyTitleBn: 'মেডিসিন বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor, Dept. of Medicine · Sher-e-Bangla Medical College Hospital (SBMCH), Barishal',
+    designationAndHospitalBn:
+      'অধ্যাপক, মেডিসিন বিভাগ · শের-ই-বাংলা মেডিকেল কলেজ হাসপাতাল, বরিশাল',
+    chamberNameAndAddressEn:
+      'Popular Diagnostic Centre, Bangla Bazar, Barishal',
+    chamberNameAndAddressBn:
+      'পপুলার ডায়াগনস্টিক সেন্টার, বাংলা বাজার, বরিশাল',
+    city: 'Barishal',
+    visitingHoursEn: '4:30 PM – 8:30 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৪:৩০ – রাত ৮:৩০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801715662209',
+    consultationFeeBdt: 700,
+  },
+  {
+    id: 'spec-rpmch-med-1',
+    nameEn: 'Prof. Dr. Md. Mahfuzer Rahman',
+    nameBn: 'অধ্যাপক ডা. মো. মাহফুজার রহমান',
+    qualifications: 'MBBS, FCPS (Internal Medicine)',
+    specialtyKey: 'INTERNAL_MEDICINE',
+    specialtyTitleEn: 'Internal Medicine & Cardiology Specialist',
+    specialtyTitleBn: 'মেডিসিন ও হৃদরোগ বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor of Medicine · Rangpur Medical College Hospital (RpMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক, মেডিসিন বিভাগ · রংপুর মেডিকেল কলেজ হাসপাতাল (RpMCH)',
+    chamberNameAndAddressEn:
+      'Popular Diagnostic Centre, Jail Road, Dhap, Rangpur',
+    chamberNameAndAddressBn:
+      'পপুলার ডায়াগনস্টিক সেন্টার, জেল রোড, ধাপ, রংপুর',
+    city: 'Rangpur',
+    visitingHoursEn: '4:00 PM – 8:30 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৪:০০ – রাত ৮:৩০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801712994418',
+    consultationFeeBdt: 700,
+  },
+  {
+    id: 'spec-mmch-med-1',
+    nameEn: 'Prof. Dr. Matiur Rahman',
+    nameBn: 'অধ্যাপক ডা. মতিউর রহমান',
+    qualifications: 'MBBS, FCPS (Medicine), MD (Gastroenterology)',
+    specialtyKey: 'INTERNAL_MEDICINE',
+    specialtyTitleEn: 'Internal Medicine & Hepatobiliary Specialist',
+    specialtyTitleBn: 'মেডিসিন ও লিভার বিশেষজ্ঞ',
+    designationAndHospitalEn:
+      'Professor, Dept. of Medicine · Mymensingh Medical College Hospital (MMCH)',
+    designationAndHospitalBn:
+      'অধ্যাপক, মেডিসিন বিভাগ · ময়মনসিংহ মেডিকেল কলেজ হাসপাতাল (MMCH)',
+    chamberNameAndAddressEn:
+      'Popular Diagnostic Centre, Charpara, Mymensingh',
+    chamberNameAndAddressBn:
+      'পপুলার ডায়াগনস্টিক সেন্টার, চরপাড়া, ময়মনসিংহ',
+    city: 'Mymensingh',
+    visitingHoursEn: '4:30 PM – 8:30 PM (Sat–Thu)',
+    visitingHoursBn: 'বিকাল ৪:৩০ – রাত ৮:৩০ (শনি–বৃহস্পতি)',
+    serialPhone: '+8801711673302',
+    consultationFeeBdt: 700,
+  },
 ];
 
 export function filterSpecialistsByKeyAndCity(
@@ -2387,4 +2566,115 @@ export function filterSpecialistsByKeyAndCity(
   return sameCityInternalMed.length > 0
     ? sameCityInternalMed
     : sourceList.slice(0, 3);
+}
+
+/**
+ * Safely strips markdown code fences and parses a raw JSON array of Bangladeshi specialist doctors
+ * returned by Gemini Google Search Grounding (`tools: [{ googleSearch: {} }]`).
+ */
+export function parseLiveWebSpecialistsJson(
+  rawText: string,
+  division: string,
+  specialtyKey: SpecialtyKey,
+  specialtyTitleEn = 'Clinical Specialist',
+  fallbackSourceUrl = 'https://www.doctorbangladesh.com'
+): SpecialistDoctorItem[] {
+  if (!rawText || typeof rawText !== 'string') return [];
+
+  // Strip ```json ... ``` or ``` ... ``` fences and extract the JSON array `[...]`
+  const stripped = rawText
+    .replace(/```json/gi, '')
+    .replace(/```/g, '')
+    .trim();
+
+  const firstBracket = stripped.indexOf('[');
+  const lastBracket = stripped.lastIndexOf(']');
+  if (firstBracket === -1 || lastBracket === -1 || lastBracket <= firstBracket) {
+    return [];
+  }
+
+  const jsonCandidate = stripped.slice(firstBracket, lastBracket + 1);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonCandidate);
+  } catch {
+    return [];
+  }
+
+  if (!Array.isArray(parsed)) return [];
+
+  const canonicalDivision = normalizeBangladeshDivision(division);
+
+  return parsed
+    .map((item: any, idx: number): SpecialistDoctorItem | null => {
+      const doctorName = String(
+        item?.doctor_name || item?.nameEn || item?.name || ''
+      ).trim();
+      if (!doctorName) return null;
+
+      const qualifications = String(
+        item?.qualifications || item?.degrees || 'MBBS, FCPS'
+      ).trim();
+      const designation = String(
+        item?.designation || 'Consultant Specialist'
+      ).trim();
+      const institute = String(
+        item?.institute ||
+          item?.hospital ||
+          `${canonicalDivision} Medical College & Hospital`
+      ).trim();
+      const chamberName = String(
+        item?.chamber_name || item?.chamber || 'Diagnostic & Consultation Center'
+      ).trim();
+      const chamberAddress = String(
+        item?.chamber_address || canonicalDivision
+      ).trim();
+      const visitingHours = String(
+        item?.visiting_hours ||
+          item?.visitingHoursEn ||
+          '5:00 PM – 9:00 PM (Closed Friday)'
+      ).trim();
+      const appointmentPhone = String(
+        item?.appointment_phone || item?.serialPhone || item?.phone || ''
+      ).trim();
+      const sourceUrl = String(item?.source_url || fallbackSourceUrl).trim();
+
+      const combinedDesignationHospital = institute
+        ? `${designation} · ${institute}`
+        : designation;
+      const combinedChamber =
+        chamberAddress &&
+        !chamberName.toLowerCase().includes(chamberAddress.toLowerCase())
+          ? `${chamberName}, ${chamberAddress}`
+          : chamberName;
+
+      return {
+        id: `web-${canonicalDivision.toLowerCase()}-${specialtyKey.toLowerCase()}-${idx + 1}`,
+        doctor_name: doctorName,
+        nameEn: doctorName,
+        nameBn: String(item?.nameBn || doctorName),
+        qualifications,
+        specialtyKey,
+        specialty_key: specialtyKey,
+        specialtyTitleEn,
+        specialtyTitleBn: specialtyTitleEn,
+        designation,
+        institute,
+        designationAndHospitalEn: combinedDesignationHospital,
+        designationAndHospitalBn: combinedDesignationHospital,
+        chamber_name: chamberName,
+        chamber_address: chamberAddress,
+        chamberNameAndAddressEn: combinedChamber,
+        chamberNameAndAddressBn: combinedChamber,
+        city: canonicalDivision,
+        division: canonicalDivision,
+        visiting_hours: visitingHours,
+        visitingHoursEn: visitingHours,
+        visitingHoursBn: visitingHours,
+        appointment_phone: appointmentPhone,
+        serialPhone: appointmentPhone,
+        source_url: sourceUrl,
+      };
+    })
+    .filter((doc): doc is SpecialistDoctorItem => doc !== null);
 }

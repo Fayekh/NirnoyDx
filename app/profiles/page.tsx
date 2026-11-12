@@ -736,7 +736,7 @@ export default function FamilyProfilesPage() {
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                           <div className="sm:col-span-2">
                             <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1">
                               {language === 'bn' ? 'নাম' : 'Name'}
@@ -777,6 +777,57 @@ export default function FamilyProfilesPage() {
                               }
                               className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[14px] text-[#111815] tabular-nums focus:outline-none focus:border-[#133829]"
                             />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1">
+                              {language === 'bn' ? 'বিভাগ' : 'Division'}
+                            </label>
+                            <select
+                              value={
+                                editingProfile.preferredDivision ||
+                                editingProfile.backgroundVault?.city ||
+                                'Rajshahi'
+                              }
+                              onChange={(e) => {
+                                const divVal = e.target
+                                  .value as PatientProfile['preferredDivision'];
+                                setEditingProfile({
+                                  ...editingProfile,
+                                  preferredDivision: divVal,
+                                  backgroundVault: {
+                                    ...(editingProfile.backgroundVault ||
+                                      createDefaultBackgroundVault()),
+                                    city: divVal || 'Rajshahi',
+                                  },
+                                });
+                              }}
+                              className="w-full px-3 py-2.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] font-medium text-[#111815] focus:outline-none focus:border-[#133829]"
+                            >
+                              <option value="Dhaka">
+                                {language === 'bn' ? 'ঢাকা' : 'Dhaka'}
+                              </option>
+                              <option value="Chattogram">
+                                {language === 'bn' ? 'চট্টগ্রাম' : 'Chattogram'}
+                              </option>
+                              <option value="Rajshahi">
+                                {language === 'bn' ? 'রাজশাহী' : 'Rajshahi'}
+                              </option>
+                              <option value="Khulna">
+                                {language === 'bn' ? 'খুলনা' : 'Khulna'}
+                              </option>
+                              <option value="Sylhet">
+                                {language === 'bn' ? 'সিলেট' : 'Sylhet'}
+                              </option>
+                              <option value="Rangpur">
+                                {language === 'bn' ? 'রংপুর' : 'Rangpur'}
+                              </option>
+                              <option value="Barishal">
+                                {language === 'bn' ? 'বরিশাল' : 'Barishal'}
+                              </option>
+                              <option value="Mymensingh">
+                                {language === 'bn' ? 'ময়মনসিংহ' : 'Mymensingh'}
+                              </option>
+                            </select>
                           </div>
                         </div>
 
@@ -1139,7 +1190,7 @@ export default function FamilyProfilesPage() {
                               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                 <div>
                                   <label className="text-[10px] font-semibold uppercase text-[#64706A] block mb-1">
-                                    City
+                                    {language === 'bn' ? 'বিভাগ / শহর' : 'Division / City'}
                                   </label>
                                   <select
                                     value={
@@ -1158,13 +1209,30 @@ export default function FamilyProfilesPage() {
                                     }
                                     className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px]"
                                   >
-                                    <option value="Rajshahi">Rajshahi</option>
-                                    <option value="Dhaka">Dhaka</option>
-                                    <option value="Chattogram">
-                                      Chattogram
+                                    <option value="Rajshahi">
+                                      {language === 'bn' ? 'রাজশাহী' : 'Rajshahi'}
                                     </option>
-                                    <option value="Sylhet">Sylhet</option>
-                                    <option value="Khulna">Khulna</option>
+                                    <option value="Dhaka">
+                                      {language === 'bn' ? 'ঢাকা' : 'Dhaka'}
+                                    </option>
+                                    <option value="Chattogram">
+                                      {language === 'bn' ? 'চট্টগ্রাম' : 'Chattogram'}
+                                    </option>
+                                    <option value="Sylhet">
+                                      {language === 'bn' ? 'সিলেট' : 'Sylhet'}
+                                    </option>
+                                    <option value="Khulna">
+                                      {language === 'bn' ? 'খুলনা' : 'Khulna'}
+                                    </option>
+                                    <option value="Barishal">
+                                      {language === 'bn' ? 'বরিশাল' : 'Barishal'}
+                                    </option>
+                                    <option value="Rangpur">
+                                      {language === 'bn' ? 'রংপুর' : 'Rangpur'}
+                                    </option>
+                                    <option value="Mymensingh">
+                                      {language === 'bn' ? 'ময়মনসিংহ' : 'Mymensingh'}
+                                    </option>
                                   </select>
                                 </div>
 
