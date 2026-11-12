@@ -18,6 +18,8 @@ export interface CityHubMetadata {
   centerLat: number;
   centerLng: number;
   urlSlugsToTry: string[];
+  medicalHubHintEn: string;
+  medicalHubHintBn: string;
 }
 
 export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
@@ -30,6 +32,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 23.7515,
     centerLng: 90.386,
     urlSlugsToTry: ['dhaka'],
+    medicalHubHintEn: 'DMCH · BSMMU · Square · Dhanmondi',
+    medicalHubHintBn: 'ঢামেক · বিএসএমএমইউ · ধানমন্ডি',
   },
   {
     slug: 'chittagong',
@@ -40,6 +44,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 22.3596,
     centerLng: 91.8278,
     urlSlugsToTry: ['chittagong'],
+    medicalHubHintEn: 'CMCH · Panchlaish · OR Nizam Rd',
+    medicalHubHintBn: 'চমেক · পাঁচলাইশ · ওআর নিজাম রোড',
   },
   {
     slug: 'rajshahi',
@@ -50,6 +56,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 24.372,
     centerLng: 88.5842,
     urlSlugsToTry: ['rajshahi'],
+    medicalHubHintEn: 'RMCH · Laxmipur · Shaheb Bazar',
+    medicalHubHintBn: 'রামেক · লক্ষ্মীপুর · সাহেব বাজার',
   },
   {
     slug: 'khulna',
@@ -60,6 +68,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 22.8156,
     centerLng: 89.5612,
     urlSlugsToTry: ['khulna'],
+    medicalHubHintEn: 'KMCH · Royal Mor · Babu Khan Rd',
+    medicalHubHintBn: 'খুমেক · রয়েল মোড় · বাবু খান রোড',
   },
   {
     slug: 'sylhet',
@@ -70,6 +80,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 24.8949,
     centerLng: 91.8687,
     urlSlugsToTry: ['sylhet'],
+    medicalHubHintEn: 'MAG Osmani · Stadium Market · Subhanighat',
+    medicalHubHintBn: 'ওসমানী মেডিকেল · সুবিদবাজার · সোবহানীঘাট',
   },
   {
     slug: 'rangpur',
@@ -80,6 +92,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 25.7618,
     centerLng: 89.2344,
     urlSlugsToTry: ['rangpur'],
+    medicalHubHintEn: 'RpMCH · Dhap · Jail Road',
+    medicalHubHintBn: 'রংপুর মেডিকেল · ধাপ · জেল রোড',
   },
   {
     slug: 'barisal',
@@ -90,6 +104,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 22.701,
     centerLng: 90.3535,
     urlSlugsToTry: ['barisal'],
+    medicalHubHintEn: 'SBMCH · Sadar Road · Band Road',
+    medicalHubHintBn: 'শের-ই-বাংলা মেডিকেল · সদর রোড',
   },
   {
     slug: 'mymensingh',
@@ -100,6 +116,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 24.7471,
     centerLng: 90.4072,
     urlSlugsToTry: ['mymensingh'],
+    medicalHubHintEn: 'MMCH · Charpara · Medical Gate',
+    medicalHubHintBn: 'ময়মনসিংহ মেডিকেল · চরপাড়া মোড়',
   },
   {
     slug: 'comilla',
@@ -110,6 +128,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 23.4607,
     centerLng: 91.1809,
     urlSlugsToTry: ['cumilla', 'comilla'],
+    medicalHubHintEn: 'CuMCH · Jhautala · Kandirpar',
+    medicalHubHintBn: 'কুমিল্লা মেডিকেল · ঝাউতলা · কান্দিরপাড়',
   },
   {
     slug: 'bogra',
@@ -120,6 +140,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 24.8481,
     centerLng: 89.373,
     urlSlugsToTry: ['bogura', 'bogra'],
+    medicalHubHintEn: 'SZMCH · Sherpur Rd · Thanthania',
+    medicalHubHintBn: 'শহীদ জিয়া মেডিকেল · শেরপুর রোড',
   },
   {
     slug: 'narayanganj',
@@ -130,6 +152,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 23.6238,
     centerLng: 90.5,
     urlSlugsToTry: ['narayanganj'],
+    medicalHubHintEn: 'Chashara · Khanpur Hospital Rd',
+    medicalHubHintBn: 'চাষাড়া · খানপুর হাসপাতাল রোড',
   },
   {
     slug: 'pabna',
@@ -140,6 +164,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 24.0064,
     centerLng: 89.2372,
     urlSlugsToTry: ['pabna'],
+    medicalHubHintEn: 'Pabna Medical · Hospital Road',
+    medicalHubHintBn: 'পাবনা মেডিকেল · হাসপাতাল রোড',
   },
   {
     slug: 'kushtia',
@@ -150,6 +176,8 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     centerLat: 23.9013,
     centerLng: 89.1204,
     urlSlugsToTry: ['kushtia'],
+    medicalHubHintEn: 'Kushtia Medical · Court Para',
+    medicalHubHintBn: 'কুষ্টিয়া মেডিকেল · কোর্ট পাড়া',
   },
 ];
 
@@ -337,6 +365,181 @@ export function getCityHubMetadata(
     DOCTOR_BANGLADESH_CITIES.find((c) => c.slug === slug) ||
     DOCTOR_BANGLADESH_CITIES[2]
   );
+}
+
+/**
+ * Given any GPS latitude & longitude, finds the closest Bangladesh Division or Medical City Hub.
+ */
+export function resolveNearestDoctorBangladeshCity(
+  lat: number,
+  lng: number,
+  divisionsOnly = false
+): CityHubMetadata {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return DOCTOR_BANGLADESH_CITIES[0]; // Dhaka
+  }
+
+  const candidates = divisionsOnly
+    ? DOCTOR_BANGLADESH_CITIES.filter((c) => c.isDivision)
+    : DOCTOR_BANGLADESH_CITIES;
+
+  let bestCity = candidates[0] || DOCTOR_BANGLADESH_CITIES[0];
+  let minDistance = Number.POSITIVE_INFINITY;
+
+  for (const city of candidates) {
+    const d = computeHaversineDistanceMeters(
+      lat,
+      lng,
+      city.centerLat,
+      city.centerLng
+    );
+    if (d < minDistance) {
+      minDistance = d;
+      bestCity = city;
+    }
+  }
+
+  return bestCity;
+}
+
+export interface DetectedUserDivisionResult {
+  coords: { lat: number; lng: number };
+  cityMeta: CityHubMetadata;
+  areaLabelEn: string;
+  areaLabelBn: string;
+  source: 'gps' | 'ip' | 'fallback';
+}
+
+function isWithinBangladeshBounds(lat: number, lng: number): boolean {
+  return lat >= 20.3 && lat <= 26.8 && lng >= 87.8 && lng <= 92.8;
+}
+
+/**
+ * Automatically detects the user's current coordinates & resolves the matching Bangladesh Division/City.
+ * 1. Tries Browser Geolocation (high accuracy -> standard accuracy)
+ * 2. Falls back to IP Geolocation + Nominatim reverse geocoding
+ * 3. Resolves the closest Bangladesh Division / City Hub
+ */
+export async function detectLiveUserDivisionAndCoords(
+  fallbackSlug: DoctorBangladeshCitySlug = 'dhaka',
+  divisionsOnly = false
+): Promise<DetectedUserDivisionResult> {
+  let detectedLat: number | null = null;
+  let detectedLng: number | null = null;
+  let detectedAreaEn = '';
+  let detectedSource: 'gps' | 'ip' | 'fallback' = 'fallback';
+
+  // Stage 1: Browser Geolocation API
+  if (typeof navigator !== 'undefined' && navigator.geolocation) {
+    const getPos = (highAccuracy: boolean, timeoutMs: number) =>
+      new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: highAccuracy,
+          timeout: timeoutMs,
+          maximumAge: 60000,
+        });
+      });
+
+    try {
+      const pos = await getPos(true, 3200);
+      detectedLat = Number(pos.coords.latitude.toFixed(6));
+      detectedLng = Number(pos.coords.longitude.toFixed(6));
+      detectedSource = 'gps';
+    } catch {
+      try {
+        const pos = await getPos(false, 2500);
+        detectedLat = Number(pos.coords.latitude.toFixed(6));
+        detectedLng = Number(pos.coords.longitude.toFixed(6));
+        detectedSource = 'gps';
+      } catch {
+        // Proceed to Stage 2 (IP geolocation)
+      }
+    }
+  }
+
+  // Stage 2: IP-based geolocation fallback
+  if (detectedLat === null || detectedLng === null) {
+    try {
+      const res = await fetch('https://ipwho.is/', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (
+          typeof data?.latitude === 'number' &&
+          typeof data?.longitude === 'number' &&
+          isWithinBangladeshBounds(data.latitude, data.longitude)
+        ) {
+          detectedLat = Number(data.latitude.toFixed(6));
+          detectedLng = Number(data.longitude.toFixed(6));
+          detectedAreaEn = [data.city, data.region]
+            .filter(Boolean)
+            .slice(0, 2)
+            .join(', ');
+          detectedSource = 'ip';
+        }
+      }
+    } catch {
+      // Ignore IP lookup failure
+    }
+  }
+
+  // Stage 3: Reverse geocode if we have coordinates in Bangladesh
+  if (
+    detectedLat !== null &&
+    detectedLng !== null &&
+    isWithinBangladeshBounds(detectedLat, detectedLng)
+  ) {
+    const nearestCity = resolveNearestDoctorBangladeshCity(
+      detectedLat,
+      detectedLng,
+      divisionsOnly
+    );
+
+    if (!detectedAreaEn) {
+      try {
+        const nomRes = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${detectedLat}&lon=${detectedLng}&zoom=14&accept-language=en`,
+          { headers: { Accept: 'application/json' } }
+        );
+        if (nomRes.ok) {
+          const nomData = await nomRes.json();
+          const addr = nomData?.address || {};
+          const suburb =
+            addr.suburb ||
+            addr.neighbourhood ||
+            addr.quarter ||
+            addr.town ||
+            addr.city_district ||
+            '';
+          const city =
+            addr.city ||
+            addr.state_district ||
+            addr.county ||
+            nearestCity.labelEn;
+          detectedAreaEn = [suburb, city].filter(Boolean).join(', ');
+        }
+      } catch {
+        // Ignore reverse geocode error
+      }
+    }
+
+    return {
+      coords: { lat: detectedLat, lng: detectedLng },
+      cityMeta: nearestCity,
+      areaLabelEn: detectedAreaEn || `${nearestCity.labelEn} Division`,
+      areaLabelBn: `${nearestCity.labelBn} বিভাগ`,
+      source: detectedSource,
+    };
+  }
+
+  // Stage 4: Fallback if browser/IP is outside Bangladesh (e.g., cloud preview server)
+  const fallbackCity = getCityHubMetadata(fallbackSlug);
+  return {
+    coords: { lat: fallbackCity.centerLat, lng: fallbackCity.centerLng },
+    cityMeta: fallbackCity,
+    areaLabelEn: `${fallbackCity.labelEn} (${fallbackCity.medicalHubHintEn.split('·')[0].trim()})`,
+    areaLabelBn: `${fallbackCity.labelBn} বিভাগ`,
+    source: 'fallback',
+  };
 }
 
 export function normalizeSpecialtyKey(rawKey?: string | null): SpecialtyKey {

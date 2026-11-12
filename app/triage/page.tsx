@@ -26,6 +26,7 @@ import {
 import { VoiceSymptomBar } from '@/components/intake/voice-symptom-bar';
 import { DoctorCaseSheetModal } from '@/components/triage/DoctorCaseSheetModal';
 import { DoctorBangladeshSection } from '@/components/triage/DoctorBangladeshSection';
+import { DivisionSelector } from '@/components/ui/DivisionSelector';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import { compressMedicalImages } from '@/lib/media-preprocessor';
 import {
@@ -38,10 +39,7 @@ import {
   generateTriageAndCaseSheet,
   runDeterministicAdaptiveTriageStep,
 } from '@/lib/clinical-triage-engine';
-import {
-  DOCTOR_BANGLADESH_CITIES,
-  normalizeDoctorBangladeshCitySlug,
-} from '@/lib/doctor-bangladesh-engine';
+import { normalizeDoctorBangladeshCitySlug } from '@/lib/doctor-bangladesh-engine';
 import { saveOfflineVerdict } from '@/lib/offline-cache';
 import type {
   ChiefComplaintEntry,
@@ -68,44 +66,43 @@ const SYMPTOM_CHIPS: SymptomChip[] = [
     id: 'ruq_pain',
     labelEn: 'Right upper belly pain',
     labelBn: 'পেটের ডান দিকে ব্যথা',
-    samplePhraseEn:
-      'Severe pain in the right upper abdomen for 1 hour with bilious greenish vomiting',
-    samplePhraseBn: '১ ঘণ্টা ধরে পেটের ডান দিকে তীব্র ব্যথা, সবুজ পিত্ত বমি',
+    samplePhraseEn: 'Pain in the right upper abdomen',
+    samplePhraseBn: 'পেটের ডান দিকে উপরিভাগে ব্যথা',
   },
   {
     id: 'fever',
     labelEn: 'Fever',
     labelBn: 'জ্বর',
-    samplePhraseEn: 'High fever for 3 days with body ache',
-    samplePhraseBn: '৩ দিন ধরে জ্বর এবং শরীরে ব্যথা',
+    samplePhraseEn: 'Fever',
+    samplePhraseBn: 'জ্বর',
   },
   {
     id: 'stomach',
     labelEn: 'Stomach burning / gas',
     labelBn: 'পেট জ্বালাপোড়া / গ্যাস',
-    samplePhraseEn: 'Burning pain in upper stomach worse when empty',
-    samplePhraseBn: 'খালি পেটে উপরিভাগে জ্বালাপোড়া ও ব্যথা',
+    samplePhraseEn: 'Burning pain and gas in upper stomach',
+    samplePhraseBn: 'পেটের উপরিভাগে জ্বালাপোড়া ও গ্যাস',
   },
   {
     id: 'cough',
     labelEn: 'Cough & cold',
     labelBn: 'কাশি ও সর্দি',
-    samplePhraseEn: 'Cough for 4 days with throat irritation',
-    samplePhraseBn: '৪ দিন ধরে কাশি ও গলা ব্যথা',
+    samplePhraseEn: 'Cough and cold',
+    samplePhraseBn: 'কাশি ও সর্দি',
   },
   {
     id: 'headache',
     labelEn: 'Headache',
     labelBn: 'মাথাব্যথা',
-    samplePhraseEn: 'Throbbing headache since morning',
-    samplePhraseBn: 'সকাল থেকে তীব্র মাথাব্যথা',
+    samplePhraseEn: 'Headache',
+    samplePhraseBn: 'মাথাব্যথা',
   },
   {
     id: 'dizziness',
     labelEn: 'Dizziness',
     labelBn: 'মাথা ঘোরা',
-    samplePhraseEn: 'Dizziness and weakness when standing up',
-    samplePhraseBn: 'দাঁড়ালে মাথা ঘোরা এবং দুর্বলতা',
+    samplePhraseEn: 'Dizziness',
+    samplePhraseBn: 'মাথা ঘোরা',
   },
   {
     id: 'chest',
@@ -118,8 +115,8 @@ const SYMPTOM_CHIPS: SymptomChip[] = [
     id: 'vomiting',
     labelEn: 'Vomiting / Nausea',
     labelBn: 'বমি ভাব',
-    samplePhraseEn: 'Nausea and vomiting after meals',
-    samplePhraseBn: 'খাবারের পর বমি ভাব ও বমি',
+    samplePhraseEn: 'Nausea and vomiting',
+    samplePhraseBn: 'বমি ভাব ও বমি',
   },
 ];
 
@@ -277,7 +274,8 @@ export default function TriagePage() {
           statement,
           payload.chiefComplaints,
           payload.hpiStructured,
-          payload.redFlagShortCircuit
+          payload.redFlagShortCircuit,
+          payload.answeredFields || []
         );
 
       setCompletedCaseSheet(sheet);
@@ -1000,23 +998,14 @@ export default function TriagePage() {
                   language={language}
                 />
 
-                <div className="bg-white rounded-full px-3 py-1.5 border border-[#E4EAE6] inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#133829]">
-                  <MapPin className="w-3.5 h-3.5 text-[#133829]" />
-                  <select
-                    aria-label="Select Division"
-                    value={activeCitySlug}
-                    onChange={(e) => updateMemberCity(e.target.value)}
-                    className="bg-transparent text-[#111815] font-semibold focus:outline-none cursor-pointer"
-                  >
-                    {DOCTOR_BANGLADESH_CITIES.map((cityItem) => (
-                      <option key={cityItem.slug} value={cityItem.slug}>
-                        {language === 'bn'
-                          ? cityItem.labelBn
-                          : cityItem.labelEn}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <DivisionSelector
+                  value={activeCitySlug}
+                  onChange={(nextSlug) => updateMemberCity(nextSlug)}
+                  language={language}
+                  includeDistrictHubs
+                  autoDetectOnMount
+                  variant="pill"
+                />
               </div>
 
               <div className="space-y-2">
@@ -1063,13 +1052,18 @@ export default function TriagePage() {
                       {language === 'bn'
                         ? `${activeMemberProfile.name} · ${activeMemberProfile.age} বছর · ${activeMemberProfile.sex}`
                         : `${activeMemberProfile.name} · ${activeMemberProfile.age}y · ${activeMemberProfile.sex}`}
+                      {activeMemberProfile.bloodGroup
+                        ? ` · ${activeMemberProfile.bloodGroup}`
+                        : ''}
                     </span>
                   </div>
                   <a
                     href="/profiles"
                     className="text-[12px] font-semibold text-[#133829] hover:underline"
                   >
-                    {language === 'bn' ? 'প্রোফাইল সম্পাদনা' : 'Edit profile'}
+                    {language === 'bn'
+                      ? 'মেডিকেল প্রোফাইল সম্পূর্ণ করুন →'
+                      : 'Complete medical profile →'}
                   </a>
                 </div>
 
@@ -1083,22 +1077,61 @@ export default function TriagePage() {
                         {translateClinicalTag(cond, language)}
                       </span>
                     ))
-                  ) : (
-                    <span className="text-[12px] text-[#64706A]">
+                  ) : activeMemberProfile.conditionsConfirmedNone ? (
+                    <span className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium">
                       {language === 'bn'
-                        ? 'কোনো দীর্ঘমেয়াদী রোগ উল্লেখ করা নেই'
-                        : 'No chronic conditions listed'}
+                        ? 'দীর্ঘমেয়াদী রোগ নেই (নিশ্চিতকৃত)'
+                        : 'Confirmed no chronic conditions'}
                     </span>
-                  )}
-                  {activeMemberProfile.allergies.map((allergy) => (
-                    <span
-                      key={allergy}
-                      className="px-3 py-1 rounded-full bg-[#FDE2E2] text-[#C53030] text-[12px] font-medium"
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        upsertProfile({
+                          ...activeProfile,
+                          conditionsConfirmedNone: true,
+                        })
+                      }
+                      className="px-3 py-1 rounded-full bg-[#FBF0D1]/80 hover:bg-[#FBF0D1] text-[#8A4D0B] border border-[#B46914]/25 text-[11px] font-semibold cursor-pointer transition-colors"
                     >
-                      {language === 'bn' ? 'অ্যালার্জি: ' : 'Allergy: '}
-                      {translateClinicalTag(allergy, language)}
+                      {language === 'bn'
+                        ? '+ দীর্ঘমেয়াদী রোগ নেই নিশ্চিত করুন'
+                        : '+ Confirm no chronic conditions'}
+                    </button>
+                  )}
+
+                  {activeMemberProfile.allergies.length > 0 ? (
+                    activeMemberProfile.allergies.map((allergy) => (
+                      <span
+                        key={allergy}
+                        className="px-3 py-1 rounded-full bg-[#FDE2E2] text-[#C53030] text-[12px] font-medium"
+                      >
+                        {language === 'bn' ? 'অ্যালার্জি: ' : 'Allergy: '}
+                        {translateClinicalTag(allergy, language)}
+                      </span>
+                    ))
+                  ) : activeMemberProfile.allergiesConfirmedNone ? (
+                    <span className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium">
+                      {language === 'bn'
+                        ? 'ঔষধে অ্যালার্জি নেই (NKDA)'
+                        : 'Confirmed NKDA (No drug allergy)'}
                     </span>
-                  ))}
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        upsertProfile({
+                          ...activeProfile,
+                          allergiesConfirmedNone: true,
+                        })
+                      }
+                      className="px-3 py-1 rounded-full bg-[#FBF0D1]/80 hover:bg-[#FBF0D1] text-[#8A4D0B] border border-[#B46914]/25 text-[11px] font-semibold cursor-pointer transition-colors"
+                    >
+                      {language === 'bn'
+                        ? '+ ঔষধে অ্যালার্জি নেই (NKDA) নিশ্চিত করুন'
+                        : '+ Confirm no drug allergy (NKDA)'}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

@@ -1,5 +1,6 @@
 import type {
   BangladeshDivision,
+  BloodGroupOption,
   DoctorBangladeshCitySlug,
   MemberBackgroundVault,
   MemberProfile,
@@ -9,6 +10,7 @@ import type {
 
 export type {
   BangladeshDivision,
+  BloodGroupOption,
   DoctorBangladeshCitySlug,
   MemberBackgroundVault,
   MemberProfile,
@@ -43,13 +45,20 @@ export interface PatientProfile {
   age: number;
   gender: PatientGender;
   sex?: PatientGender;
+  bloodGroup?: BloodGroupOption;
   weightKg?: number;
+  heightCm?: number;
   preferredDivision?: BangladeshDivision;
   preferredCitySlug?: DoctorBangladeshCitySlug;
   chronicConditions: ChronicConditionTag[];
   conditions?: string[];
+  conditionsConfirmedNone?: boolean;
   allergies: string[];
+  allergiesConfirmedNone?: boolean;
   regularMedications?: string[];
+  regularMedsConfirmedNone?: boolean;
+  surgeriesConfirmedNone?: boolean;
+  isProfileConfigured?: boolean;
   baselineLabNotes?: string;
   healthNotes?: string;
   isPregnantOrBreastfeeding?: boolean;

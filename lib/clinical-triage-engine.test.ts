@@ -277,3 +277,64 @@ test('normalizeBangladeshDivision and parseLiveWebSpecialistsJson support all 8 
     'https://www.doctorbangladesh.com/dr-sm-kamal/'
   );
 });
+
+test('Case sheet never fabricates unasked clinical details and explicitly discloses triage assumptions', () => {
+  const unconfiguredProfile = normalizeToMemberProfile({
+    id: 'guest-1',
+    name: 'Karim Ahmed',
+    age: 34,
+    sex: 'Male',
+    conditions: [],
+    allergies: [],
+    regularMedications: [],
+    conditionsConfirmedNone: false,
+    allergiesConfirmedNone: false,
+    regularMedsConfirmedNone: false,
+    surgeriesConfirmedNone: false,
+  });
+
+  // Statement without duration, without bowel/bladder, without hematemesis/melena
+  const statement = 'I have upper stomach pain';
+  const extracted = extractSilentEntitiesRound0(statement, unconfiguredProfile);
+
+  // Duration was not stated so it must be marked durationAssumed = true
+  assert.equal(extracted.chiefComplaints[0].durationAssumed, true);
+  assert.ok(
+    extracted.chiefComplaints[0].duration.includes('Not specified')
+  );
+
+  // Force complete without answering any follow-up questions
+  const step = runDeterministicAdaptiveTriageStep({
+    memberProfile: unconfiguredProfile,
+    initialStatement: statement,
+    currentRound: 1,
+    forceComplete: true,
+    roundAnswers: [],
+    language: 'en',
+  });
+
+  const sheet = step.caseSheet!;
+  assert.ok(sheet);
+
+  // HPI prose must NOT fabricate unasked negatives like hematemesis, melena, normal bowel/bladder, or "previously healthy"
+  assert.ok(!sheet.hpiClinicalProse.includes('hematemesis'));
+  assert.ok(!sheet.hpiClinicalProse.includes('melena'));
+  assert.ok(!sheet.hpiClinicalProse.includes('Bowel and bladder habits are normal'));
+  assert.ok(!sheet.hpiClinicalProse.includes('previously healthy'));
+  assert.ok(sheet.hpiClinicalProse.includes('duration not specified by patient'));
+
+  // Explicit disclosure of assumptions & unasked items must be populated
+  assert.ok(Array.isArray(sheet.clinicalAssumptions));
+  assert.ok(sheet.clinicalAssumptions!.length >= 3);
+  assert.ok(
+    sheet.clinicalAssumptions!.some((a) =>
+      a.includes('Symptom duration was not specified')
+    )
+  );
+  assert.ok(
+    sheet.clinicalAssumptions!.some((a) =>
+      a.includes('Drug allergy') || a.includes('Allergies') || a.includes('not yet asked')
+    )
+  );
+});
+

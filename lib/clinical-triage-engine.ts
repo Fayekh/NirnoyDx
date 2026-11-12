@@ -328,7 +328,15 @@ export function normalizeToMemberProfile(
     age: typeof raw?.age === 'number' && raw.age >= 0 ? raw.age : 31,
     sex,
     gender: sex,
-    weightKg: raw?.weightKg ?? 60,
+    bloodGroup: raw?.bloodGroup || '',
+    weightKg:
+      typeof raw?.weightKg === 'number' && raw.weightKg > 0
+        ? raw.weightKg
+        : undefined,
+    heightCm:
+      typeof raw?.heightCm === 'number' && raw.heightCm > 0
+        ? raw.heightCm
+        : undefined,
     isPregnantOrBreastfeeding: isPregnant,
     pregnancyOrLactation: isPregnant,
     isPregnantOrLactating: isPregnant,
@@ -336,8 +344,22 @@ export function normalizeToMemberProfile(
     preferredCitySlug: resolvedCitySlug,
     conditions: dedupedConditions,
     chronicConditions: dedupedConditions,
+    conditionsConfirmedNone: Boolean(
+      raw?.conditionsConfirmedNone && dedupedConditions.length === 0
+    ),
     allergies: dedupedAllergies,
+    allergiesConfirmedNone: Boolean(
+      raw?.allergiesConfirmedNone && dedupedAllergies.length === 0
+    ),
     regularMedications: dedupedRegularMeds,
+    regularMedsConfirmedNone: Boolean(
+      raw?.regularMedsConfirmedNone && dedupedRegularMeds.length === 0
+    ),
+    surgeriesConfirmedNone: Boolean(
+      raw?.surgeriesConfirmedNone &&
+        mergedVault.pastSurgicalHistory.length === 0
+    ),
+    isProfileConfigured: Boolean(raw?.isProfileConfigured),
     baselineLabNotes,
     healthNotes: baselineLabNotes,
     backgroundVault: mergedVault,
@@ -362,34 +384,63 @@ export function mergeProfileAutoUpdates(
 
   const labels: string[] = [];
   const nextConditions = [...current.conditions];
+  let nextConditionsConfirmedNone = Boolean(current.conditionsConfirmedNone);
+  if (updates.conditionsConfirmedNone) {
+    nextConditionsConfirmedNone = true;
+    labels.push('Chronic Conditions: Confirmed None');
+  }
   if (Array.isArray(updates.conditionsToAdd)) {
     for (const rawC of updates.conditionsToAdd) {
-      if (!rawC || rawC === 'None') continue;
+      if (!rawC || rawC === 'None') {
+        if (rawC === 'None' && nextConditions.length === 0) {
+          nextConditionsConfirmedNone = true;
+          labels.push('Chronic Conditions: Confirmed None');
+        }
+        continue;
+      }
       const canon = normalizeCanonicalConditionTag(rawC);
       if (canon && !nextConditions.includes(canon)) {
         nextConditions.push(canon);
+        nextConditionsConfirmedNone = false;
         labels.push(`Condition: ${canon}`);
       }
     }
   }
 
   const nextAllergies = [...current.allergies];
+  let nextAllergiesConfirmedNone = Boolean(current.allergiesConfirmedNone);
+  if (updates.allergiesConfirmedNone) {
+    nextAllergiesConfirmedNone = true;
+    labels.push('Drug Allergies: Confirmed NKDA');
+  }
   if (Array.isArray(updates.allergiesToAdd)) {
     for (const rawA of updates.allergiesToAdd) {
-      if (!rawA || rawA === 'None') continue;
+      if (!rawA || rawA === 'None' || /nkda|no allergy/i.test(rawA)) {
+        if (nextAllergies.length === 0) {
+          nextAllergiesConfirmedNone = true;
+          labels.push('Drug Allergies: Confirmed NKDA');
+        }
+        continue;
+      }
       if (!nextAllergies.includes(rawA.trim())) {
         nextAllergies.push(rawA.trim());
+        nextAllergiesConfirmedNone = false;
         labels.push(`Allergy: ${rawA.trim()}`);
       }
     }
   }
 
   const nextRegularMeds = [...current.regularMedications];
+  let nextRegularMedsConfirmedNone = Boolean(current.regularMedsConfirmedNone);
+  if (updates.regularMedsConfirmedNone) {
+    nextRegularMedsConfirmedNone = true;
+  }
   if (Array.isArray(updates.regularMedicationsToAdd)) {
     for (const rawM of updates.regularMedicationsToAdd) {
       if (!rawM || rawM === 'None') continue;
       if (!nextRegularMeds.includes(rawM.trim())) {
         nextRegularMeds.push(rawM.trim());
+        nextRegularMedsConfirmedNone = false;
         labels.push(`Regular Med: ${rawM.trim()}`);
       }
     }
@@ -469,11 +520,23 @@ export function mergeProfileAutoUpdates(
       ? normalizeDoctorBangladeshCitySlug(incomingDivision)
       : current.preferredCitySlug;
 
+  let nextSurgeriesConfirmedNone = Boolean(current.surgeriesConfirmedNone);
+  if (updates.surgeriesConfirmedNone) {
+    nextSurgeriesConfirmedNone = true;
+    labels.push('Past Surgery: Confirmed None');
+  }
   if (Array.isArray(updates.pastSurgicalHistoryToAdd)) {
     for (const s of updates.pastSurgicalHistoryToAdd) {
-      if (!s) continue;
+      if (!s || s === 'None') {
+        if (s === 'None' && nextVault.pastSurgicalHistory.length === 0) {
+          nextSurgeriesConfirmedNone = true;
+          labels.push('Past Surgery: Confirmed None');
+        }
+        continue;
+      }
       if (!nextVault.pastSurgicalHistory.includes(s)) {
         nextVault.pastSurgicalHistory.push(s);
+        nextSurgeriesConfirmedNone = false;
         labels.push(`Past Surgery: ${s}`);
       }
     }
@@ -548,12 +611,19 @@ export function mergeProfileAutoUpdates(
 
   const updatedProfile = normalizeToMemberProfile({
     ...current,
+    bloodGroup: updates.bloodGroup || current.bloodGroup,
+    weightKg: updates.weightKg ?? current.weightKg,
+    heightCm: updates.heightCm ?? current.heightCm,
     preferredDivision: normalizeBangladeshDivision(nextVault.city),
     preferredCitySlug: nextCitySlug,
     isPregnantOrBreastfeeding: nextPregnant,
     conditions: nextConditions,
+    conditionsConfirmedNone: nextConditionsConfirmedNone,
     allergies: nextAllergies,
+    allergiesConfirmedNone: nextAllergiesConfirmedNone,
     regularMedications: nextRegularMeds,
+    regularMedsConfirmedNone: nextRegularMedsConfirmedNone,
+    surgeriesConfirmedNone: nextSurgeriesConfirmedNone,
     baselineLabNotes: nextLabNotes,
     backgroundVault: nextVault,
   });
@@ -584,7 +654,7 @@ export function generateShareCode(seedText?: string): string {
  * Round 0 Silent Entity Extraction:
  * Parses Bangla, Banglish, and English symptom statements into structured HPI slots,
  * Chief Complaints, and ExtractedEntityBadges so the user is NEVER asked a question
- * they already answered in their initial statement.
+ * they already answered in their initial statement, and NEVER fabricates unstated facts.
  */
 export function extractSilentEntitiesRound0(
   statement: string,
@@ -604,14 +674,18 @@ export function extractSilentEntitiesRound0(
   const profileUpdates: ProfileAutoUpdatePayload = {};
 
   // 1. Duration extraction (Bangla & English numbers + units)
-  let extractedDuration = '1 day';
+  // Do NOT silently invent "1 day" if the patient did not mention a duration.
+  let extractedDuration = 'Not specified (assumed recent onset)';
+  let durationAssumed = true;
   const durationMatch =
     text.match(
       /(\d+(?:\.\d+)?|[০-৯]+)\s*(hour|hours|hr|hrs|ঘণ্টা|ঘন্টা|দিন|day|days|week|weeks|সপ্তাহ|মাস|month|months|minute|minutes|মিনিট)/i
     ) ||
     (lower.includes('since morning') || lower.includes('সকাল থেকে')
       ? ['since morning', '6', 'hours']
-      : null);
+      : lower.includes('today') || lower.includes('আজকে') || lower.includes('আজ থেকে')
+        ? ['today', '1', 'day']
+        : null);
 
   if (durationMatch) {
     const rawNum = durationMatch[1]
@@ -646,6 +720,8 @@ export function extractSilentEntitiesRound0(
               ? 'minutes'
               : 'months';
     extractedDuration = `${rawNum} ${unitEn}`;
+    durationAssumed = false;
+    answeredFields.add('symptom.duration');
     badges.push({
       labelEn: 'Duration',
       labelBn: 'সময়কাল',
@@ -711,12 +787,13 @@ export function extractSilentEntitiesRound0(
         tier: 'HPI',
       });
     } else if (/stomach|abdomen|পেট|পেটে/i.test(text)) {
-      // General stomach mentioned, still ask exact quadrant if not specified
       hpi.painAnalysis.site = undefined;
     }
 
     // Severity detection
-    if (/severe|unbearable|acute|crushing|প্রচন্ড|প্রচণ্ড|তীব্র|অসহ্য/i.test(text)) {
+    if (
+      /severe|unbearable|acute|crushing|প্রচন্ড|প্রচণ্ড|তীব্র|অসহ্য/i.test(text)
+    ) {
       hpi.painAnalysis.severity = 'Severe (8/10)';
       hpi.painAnalysis.onset = 'Sudden acute onset';
       answeredFields.add('pain.severity');
@@ -745,9 +822,7 @@ export function extractSilentEntitiesRound0(
     }
 
     // Radiation detection
-    if (
-      /left arm|jaw|বাম হাতে|চোয়ালে/i.test(text)
-    ) {
+    if (/left arm|jaw|বাম হাতে|চোয়ালে/i.test(text)) {
       hpi.painAnalysis.radiation = 'Radiating to left arm and jaw';
       answeredFields.add('pain.radiation');
       badges.push({
@@ -756,9 +831,7 @@ export function extractSilentEntitiesRound0(
         value: 'Left Arm / Jaw',
         tier: 'HPI',
       });
-    } else if (
-      /back|right shoulder|পিঠে|ডান কাঁধে/i.test(text)
-    ) {
+    } else if (/back|right shoulder|পিঠে|ডান কাঁধে/i.test(text)) {
       hpi.painAnalysis.radiation = 'Radiating to back and right shoulder';
       answeredFields.add('pain.radiation');
       badges.push({
@@ -791,11 +864,16 @@ export function extractSilentEntitiesRound0(
       hpi.vomiting = { present: false };
       hpi.pertinentNegatives.push('no vomiting');
       answeredFields.add('vomiting');
+      answeredFields.add('vomiting.details');
     } else {
       hpi.vomiting.present = true;
       if (/green|greenish|bilious|bile|সবুজ|পিত্ত/i.test(text)) {
         hpi.vomiting.contentAndColor = 'Bilious / Greenish-yellow fluid';
-        hpi.vomiting.projectile = 'Non-projectile';
+        if (/projectile|প্রজেক্টাইল|ছিটকে/i.test(text)) {
+          hpi.vomiting.projectile = /non-projectile/i.test(text)
+            ? 'Non-projectile'
+            : 'Projectile';
+        }
         answeredFields.add('vomiting.details');
         badges.push({
           labelEn: 'Vomiting',
@@ -804,7 +882,8 @@ export function extractSilentEntitiesRound0(
           tier: 'HPI',
         });
       } else if (/blood|coffee|রক্ত|কালচে/i.test(text)) {
-        hpi.vomiting.contentAndColor = 'Blood-stained / Coffee-ground (Hematemesis)';
+        hpi.vomiting.contentAndColor =
+          'Blood-stained / Coffee-ground (Hematemesis)';
         answeredFields.add('vomiting.details');
         badges.push({
           labelEn: 'Vomiting',
@@ -842,7 +921,11 @@ export function extractSilentEntitiesRound0(
   if (/napa|paracetamol|ace|নাপা|প্যারাসিটামল/i.test(text)) {
     detectedSelfMeds.push('Napa / Paracetamol 500mg');
   }
-  if (/sergel|maxpro|seclo|omeprazole|esomeprazole|সারজেল|সেকলো|ম্যাক্সপ্রো/i.test(text)) {
+  if (
+    /sergel|maxpro|seclo|omeprazole|esomeprazole|সারজেল|সেকলো|ম্যাক্সপ্রো/i.test(
+      text
+    )
+  ) {
     detectedSelfMeds.push('Sergel / PPI 20mg');
   }
   if (/torad|rolac|ketorolac|nsaid|টোরাদ|রোলাক/i.test(text)) {
@@ -863,6 +946,7 @@ export function extractSilentEntitiesRound0(
   if (/diarrhea|loose motion|watery stool|পাতলা পায়খানা|ডায়রিয়া/i.test(text)) {
     hpi.visceralHabits.bowelHabit = 'Acute watery diarrhea';
     answeredFields.add('visceral.bowel');
+    answeredFields.add('visceral.habits');
     badges.push({
       labelEn: 'Bowel',
       labelBn: 'পায়খানা',
@@ -872,10 +956,12 @@ export function extractSilentEntitiesRound0(
   } else if (/black stool|tarry stool|melena|কালো পায়খানা/i.test(text)) {
     hpi.visceralHabits.bowelHabit = 'Black tarry stool (Melena)';
     answeredFields.add('visceral.bowel');
+    answeredFields.add('visceral.habits');
   }
   if (/burning urination|dysuria|প্রস্রাবে জ্বালাপোড়া/i.test(text)) {
     hpi.visceralHabits.bladderHabit = 'Burning micturition (Dysuria)';
     answeredFields.add('visceral.bladder');
+    answeredFields.add('visceral.habits');
     badges.push({
       labelEn: 'Bladder',
       labelBn: 'প্রস্রাব',
@@ -892,6 +978,7 @@ export function extractSilentEntitiesRound0(
         ? `${hpi.painAnalysis.severity ? 'Severe ' : ''}pain in ${hpi.painAnalysis.site.toLowerCase()}`
         : 'Acute pain / discomfort',
       duration: extractedDuration,
+      durationAssumed,
     });
   }
   if (hpi.vomiting.present) {
@@ -900,6 +987,7 @@ export function extractSilentEntitiesRound0(
         ? `Vomiting (${hpi.vomiting.contentAndColor.toLowerCase()})`
         : 'Nausea and vomiting',
       duration: extractedDuration,
+      durationAssumed,
     });
   }
   if (hpi.fever.present) {
@@ -908,18 +996,21 @@ export function extractSilentEntitiesRound0(
         ? 'High-grade fever with chills and rigors'
         : 'Fever',
       duration: extractedDuration,
+      durationAssumed,
     });
   }
   if (hpi.visceralHabits.bowelHabit === 'Acute watery diarrhea') {
     chiefComplaints.push({
       symptom: 'Acute watery diarrhea',
       duration: extractedDuration,
+      durationAssumed,
     });
   }
   if (hpi.visceralHabits.bladderHabit === 'Burning micturition (Dysuria)') {
     chiefComplaints.push({
       symptom: 'Burning micturition (Dysuria)',
       duration: extractedDuration,
+      durationAssumed,
     });
   }
 
@@ -927,6 +1018,7 @@ export function extractSilentEntitiesRound0(
     chiefComplaints.push({
       symptom: text.length > 90 ? `${text.slice(0, 87)}...` : text,
       duration: extractedDuration,
+      durationAssumed,
     });
   }
 
@@ -1021,9 +1113,11 @@ export function detectRedFlagShortCircuit(
 export function applyRoundAnswersToState(
   currentHpi: HPIStructured,
   currentAnsweredFields: string[],
-  roundAnswers: TriageAnswerSubmission[] = []
+  roundAnswers: TriageAnswerSubmission[] = [],
+  currentChiefComplaints: ChiefComplaintEntry[] = []
 ): {
   updatedHpi: HPIStructured;
+  updatedChiefComplaints: ChiefComplaintEntry[];
   updatedAnsweredFields: string[];
   profileAutoUpdates: ProfileAutoUpdatePayload;
 } {
@@ -1041,9 +1135,11 @@ export function applyRoundAnswersToState(
     pertinentNegatives: [...currentHpi.pertinentNegatives],
   };
 
+  let nextChiefComplaints = currentChiefComplaints.map((c) => ({ ...c }));
   const answeredSet = new Set(currentAnsweredFields);
   const profileUpdates: ProfileAutoUpdatePayload = {
     conditionsToAdd: [],
+    allergiesToAdd: [],
     pastSurgicalHistoryToAdd: [],
     personalHabitsToAdd: [],
     familyHistoryToAdd: [],
@@ -1060,6 +1156,13 @@ export function applyRoundAnswersToState(
 
     if (ans.targetTier === 'HPI') {
       switch (ans.targetField) {
+        case 'symptom.duration':
+          nextChiefComplaints = nextChiefComplaints.map((c) => ({
+            ...c,
+            duration: joined,
+            durationAssumed: false,
+          }));
+          break;
         case 'pain.site':
           hpi.painAnalysis = hpi.painAnalysis || { present: true };
           hpi.painAnalysis.site = joined;
@@ -1069,7 +1172,7 @@ export function applyRoundAnswersToState(
           hpi.painAnalysis.character = joined;
           if (/back|shoulder|arm|jaw|groin/i.test(joined)) {
             hpi.painAnalysis.radiation = joined;
-          } else if (/no radiation|ছড়ায় না/i.test(joined)) {
+          } else if (/no radiation|ছড়ায় না|localized/i.test(joined)) {
             hpi.painAnalysis.radiation = 'No radiation';
           }
           break;
@@ -1097,7 +1200,7 @@ export function applyRoundAnswersToState(
           }
           break;
         case 'vomiting.details':
-          if (/no vomiting|বমি নেই|none/i.test(joined)) {
+          if (/no vomiting|বমি নেই|বমি হয়নি|none/i.test(joined)) {
             hpi.vomiting = { present: false };
             if (!hpi.pertinentNegatives.includes('no vomiting')) {
               hpi.pertinentNegatives.push('no vomiting');
@@ -1150,7 +1253,7 @@ export function applyRoundAnswersToState(
           }
           break;
         case 'episodeSelfMedication':
-          if (/none|কোনো ঔষধ খাইনি/i.test(joined)) {
+          if (/none|কোনো ঔষধ খাইনি|কোনো ঔষধ খাওয়া হয়নি/i.test(joined)) {
             hpi.episodeSelfMedication = ['None taken yet'];
           } else {
             hpi.episodeSelfMedication = Array.from(
@@ -1165,8 +1268,22 @@ export function applyRoundAnswersToState(
     } else if (ans.targetTier === 'PROFILE') {
       switch (ans.targetField) {
         case 'profile.comorbidities':
+          if (values.includes('None') && values.length === 1) {
+            profileUpdates.conditionsConfirmedNone = true;
+          }
           profileUpdates.conditionsToAdd?.push(
             ...values.filter((v) => v !== 'None')
+          );
+          break;
+        case 'profile.allergies':
+          if (
+            values.some((v) => v === 'None' || /nkda|no allergy/i.test(v)) &&
+            values.length === 1
+          ) {
+            profileUpdates.allergiesConfirmedNone = true;
+          }
+          profileUpdates.allergiesToAdd?.push(
+            ...values.filter((v) => v !== 'None' && !/nkda|no allergy/i.test(v))
           );
           break;
         case 'profile.lmpAndPregnancy':
@@ -1179,7 +1296,12 @@ export function applyRoundAnswersToState(
           profileUpdates.cycleRegularity = joined;
           break;
         case 'profile.pastSurgicalHistory':
-          profileUpdates.pastSurgicalHistoryToAdd?.push(...values);
+          if (values.includes('None') && values.length === 1) {
+            profileUpdates.surgeriesConfirmedNone = true;
+          }
+          profileUpdates.pastSurgicalHistoryToAdd?.push(
+            ...values.filter((v) => v !== 'None')
+          );
           break;
         case 'profile.personalHabits':
           profileUpdates.personalHabitsToAdd?.push(...values);
@@ -1198,6 +1320,7 @@ export function applyRoundAnswersToState(
 
   return {
     updatedHpi: hpi,
+    updatedChiefComplaints: nextChiefComplaints,
     updatedAnsweredFields: Array.from(answeredSet),
     profileAutoUpdates: profileUpdates,
   };
@@ -1230,6 +1353,40 @@ export function buildNextMicroRoundQuestions(
   const isChestOrResp =
     /chest|breath|cough|asthma|heart|বুক|শ্বাস|কাশি/i.test(lower) ||
     Boolean(hpi.painAnalysis?.site?.toLowerCase().includes('chest'));
+
+  // 0. Duration Check (if not mentioned in the initial statement, ask instead of assuming!)
+  if (!answered.has('symptom.duration')) {
+    candidateQuestions.push({
+      id: 'q_symptom_duration',
+      questionEn: 'How long have these symptoms been present?',
+      questionBn: 'এই লক্ষণগুলো কতদিন বা কতক্ষণ ধরে হচ্ছে?',
+      targetField: 'symptom.duration',
+      targetTier: 'HPI',
+      options: [
+        {
+          labelEn: 'Less than 24 hours (Today)',
+          labelBn: '২৪ ঘণ্টার কম (আজ থেকে)',
+          value: 'Less than 24 hours',
+        },
+        {
+          labelEn: '2 to 3 days',
+          labelBn: '২ থেকে ৩ দিন',
+          value: '2–3 days',
+        },
+        {
+          labelEn: '4 to 7 days',
+          labelBn: '৪ থেকে ৭ দিন',
+          value: '4–7 days',
+        },
+        {
+          labelEn: 'More than 1 week',
+          labelBn: '১ সপ্তাহের বেশি',
+          value: 'More than 1 week',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
 
   // A. Pain Deep-Dive (SOCRATES)
   if (hpi.painAnalysis?.present) {
@@ -1484,24 +1641,29 @@ export function buildNextMicroRoundQuestions(
     });
   }
 
-  // C. High-Priority Comorbidity Verification (if missing in profile)
+  // C. High-Priority Comorbidity Verification (if missing in profile and not confirmed none)
   const hasCoreComorbiditiesRecorded =
-    profile.conditions.some((c) =>
-      /diabetes|dm|hypertension|htn|heart|ihd/i.test(c)
-    ) || answered.has('profile.comorbidities');
+    profile.conditions.length > 0 ||
+    Boolean(profile.conditionsConfirmedNone) ||
+    answered.has('profile.comorbidities');
 
   if (
     !hasCoreComorbiditiesRecorded &&
-    (isChestOrResp || isAbdominalOrGi || profile.age >= 40)
+    (isChestOrResp || isAbdominalOrGi || profile.age >= 35)
   ) {
     candidateQuestions.push({
       id: 'q_profile_comorbidities',
-      questionEn: `Does ${profile.name} have any of these long-term conditions? (Auto-saves to profile)`,
+      questionEn: `Does ${profile.name} have any long-term medical conditions? (Saves to profile)`,
       questionBn: `${profile.name}-এর কি নিচের কোনো দীর্ঘমেয়াদী রোগ আছে? (প্রোফাইলে সংরক্ষিত থাকবে)`,
       targetField: 'profile.comorbidities',
       targetTier: 'PROFILE',
       multiSelect: true,
       options: [
+        {
+          labelEn: 'No known chronic conditions',
+          labelBn: 'দীর্ঘমেয়াদী কোনো রোগ নেই',
+          value: 'None',
+        },
         {
           labelEn: 'Hypertension (High BP)',
           labelBn: 'উচ্চ রক্তচাপ (HTN)',
@@ -1517,10 +1679,45 @@ export function buildNextMicroRoundQuestions(
           labelBn: 'গ্যাস্ট্রিক বা আলসার (PUD)',
           value: 'Gastric/PUD',
         },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // C2. Drug Allergy Check (if not confirmed in profile)
+  const hasAllergiesConfirmed =
+    profile.allergies.length > 0 ||
+    Boolean(profile.allergiesConfirmedNone) ||
+    answered.has('profile.allergies');
+
+  if (!hasAllergiesConfirmed) {
+    candidateQuestions.push({
+      id: 'q_profile_allergies',
+      questionEn: `Does ${profile.name} have any known drug allergies? (Saves to profile)`,
+      questionBn: `${profile.name}-এর কি কোনো ঔষধে অ্যালার্জি আছে? (প্রোফাইলে সংরক্ষিত থাকবে)`,
+      targetField: 'profile.allergies',
+      targetTier: 'PROFILE',
+      multiSelect: true,
+      options: [
         {
-          labelEn: 'None of these',
-          labelBn: 'এগুলোর কোনোটিই নেই',
+          labelEn: 'No known drug allergies (NKDA)',
+          labelBn: 'কোনো ঔষধে অ্যালার্জি নেই (NKDA)',
           value: 'None',
+        },
+        {
+          labelEn: 'Painkillers (Aspirin / NSAIDs)',
+          labelBn: 'ব্যথার ঔষধ (Aspirin / NSAIDs)',
+          value: 'Aspirin/NSAIDs',
+        },
+        {
+          labelEn: 'Penicillin / Antibiotics',
+          labelBn: 'পেনিসিলিন অ্যান্টিবায়োটিক',
+          value: 'Penicillin',
+        },
+        {
+          labelEn: 'Sulfa Drugs',
+          labelBn: 'সালফা ড্রাগ',
+          value: 'Sulfa',
         },
       ],
       allowCustomText: true,
@@ -1537,8 +1734,10 @@ export function buildNextMicroRoundQuestions(
   ) {
     candidateQuestions.push({
       id: 'q_female_lmp',
-      questionEn: 'When was the Last Menstrual Period (L.M.P), or could she be pregnant?',
-      questionBn: 'সর্বশেষ মাসিক (L.M.P) কবে হয়েছিল বা গর্ভাবস্থার সম্ভাবনা আছে কি?',
+      questionEn:
+        'When was the Last Menstrual Period (L.M.P), or could she be pregnant?',
+      questionBn:
+        'সর্বশেষ মাসিক (L.M.P) কবে হয়েছিল বা গর্ভাবস্থার সম্ভাবনা আছে কি?',
       targetField: 'profile.lmpAndPregnancy',
       targetTier: 'PROFILE',
       options: [
@@ -1571,12 +1770,15 @@ export function buildNextMicroRoundQuestions(
   if (
     isAbdominalOrGi &&
     profile.backgroundVault.pastSurgicalHistory.length === 0 &&
+    !profile.surgeriesConfirmedNone &&
     !answered.has('profile.pastSurgicalHistory')
   ) {
     candidateQuestions.push({
       id: 'q_profile_surgery',
-      questionEn: 'Any previous abdominal or pelvic surgery? (Auto-saves to profile)',
-      questionBn: 'পূর্বে কি পেটে কোনো অপারেশন হয়েছে? (প্রোফাইলে সংরক্ষিত থাকবে)',
+      questionEn:
+        'Any previous abdominal or pelvic surgery? (Saves to profile)',
+      questionBn:
+        'পূর্বে কি পেটে কোনো অপারেশন হয়েছে? (প্রোফাইলে সংরক্ষিত থাকবে)',
       targetField: 'profile.pastSurgicalHistory',
       targetTier: 'PROFILE',
       multiSelect: true,
@@ -1613,7 +1815,8 @@ export function buildNextMicroRoundQuestions(
   ) {
     candidateQuestions.push({
       id: 'q_profile_habits',
-      questionEn: 'Any personal habits like smoking or betel leaf (Paan/Jorda)?',
+      questionEn:
+        'Any personal habits like smoking or betel leaf (Paan/Jorda)?',
       questionBn: 'ধূমপান বা পান-জর্দা খাওয়ার অভ্যাস আছে কি?',
       targetField: 'profile.personalHabits',
       targetTier: 'PROFILE',
@@ -1645,13 +1848,15 @@ export function buildNextMicroRoundQuestions(
 
 /**
  * Generates standard MBBS Clinical English Prose (`hpiClinicalProse`) ready for a doctor to read in 10 seconds,
- * explicitly stating both pertinent positives, pertinent negatives, and episode self-medication.
+ * strictly reporting ONLY facts actually stated or confirmed by the patient without fabricating unasked negatives.
  */
 export function generateClinicalProseHPI(
   profile: MemberProfile,
   chiefComplaints: ChiefComplaintEntry[],
-  hpi: HPIStructured
+  hpi: HPIStructured,
+  answeredFields: string[] = []
 ): string {
+  const answered = new Set(answeredFields);
   const marital = profile.backgroundVault.maritalStatus
     ? `${profile.backgroundVault.maritalStatus.toLowerCase()} `
     : '';
@@ -1665,21 +1870,31 @@ export function generateClinicalProseHPI(
   const knownHistory =
     profile.conditions.length > 0
       ? `known case of ${profile.conditions.join(', ')}`
-      : 'previously healthy individual';
+      : profile.conditionsConfirmedNone || answered.has('profile.comorbidities')
+        ? 'confirmed no known chronic comorbidities'
+        : 'chronic medical history not yet specified';
 
-  const primaryDuration = chiefComplaints[0]?.duration || 'recent onset';
+  const primaryComplaint = chiefComplaints[0];
+  const isDurationAssumed = Boolean(primaryComplaint?.durationAssumed);
+  const durationPhrase =
+    primaryComplaint && !isDurationAssumed
+      ? `for ${primaryComplaint.duration}`
+      : '(exact duration not specified by patient; assumed acute/recent onset for triage)';
 
   const sentences: string[] = [];
 
   if (hpi.painAnalysis?.present) {
-    const site = hpi.painAnalysis.site || 'abdominal/truncal region';
-    const onset = hpi.painAnalysis.onset || 'acute-onset';
-    const severity = hpi.painAnalysis.severity
-      ? hpi.painAnalysis.severity.toLowerCase()
-      : 'moderate-to-severe';
-    const char = hpi.painAnalysis.character
-      ? hpi.painAnalysis.character.toLowerCase()
-      : 'aching';
+    const site = hpi.painAnalysis.site
+      ? hpi.painAnalysis.site.toLowerCase()
+      : 'unspecified site (site not provided)';
+    const descriptors = [
+      hpi.painAnalysis.onset ? hpi.painAnalysis.onset.toLowerCase() : '',
+      hpi.painAnalysis.severity ? hpi.painAnalysis.severity.toLowerCase() : '',
+      hpi.painAnalysis.character ? hpi.painAnalysis.character.toLowerCase() : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const painWord = descriptors ? `${descriptors} pain` : 'pain';
     const rad = hpi.painAnalysis.radiation
       ? `, ${hpi.painAnalysis.radiation.toLowerCase()}`
       : '';
@@ -1688,70 +1903,80 @@ export function generateClinicalProseHPI(
       : '';
 
     sentences.push(
-      `The patient, a ${profile.age}-year-old ${marital}${sexNoun} (${knownHistory}), was reasonably well until ${primaryDuration} ago when they developed ${onset} ${severity} ${char} pain in the ${site.toLowerCase()}${rad}${agg}.`
+      `The patient, a ${profile.age}-year-old ${marital}${sexNoun} (${knownHistory}), presented with ${painWord} in the ${site} ${durationPhrase}${rad}${agg}.`
     );
   } else {
     const ccText = chiefComplaints
-      .map((c) => `${c.symptom.toLowerCase()} for ${c.duration}`)
+      .map((c) =>
+        c.durationAssumed
+          ? `${c.symptom.toLowerCase()} (duration not specified)`
+          : `${c.symptom.toLowerCase()} for ${c.duration}`
+      )
       .join(' and ');
     sentences.push(
       `The patient, a ${profile.age}-year-old ${marital}${sexNoun} (${knownHistory}), presented with ${ccText || 'acute clinical symptoms'}.`
     );
   }
 
-  if (hpi.vomiting.present) {
-    const proj = hpi.vomiting.projectile || 'Non-projectile';
-    const content =
-      hpi.vomiting.contentAndColor || 'gastric contents';
-    sentences.push(
-      `The episode is associated with ${proj.toLowerCase()} vomiting (${content.toLowerCase()}).`
-    );
+  if (hpi.vomiting.present === true) {
+    const proj = hpi.vomiting.projectile
+      ? `${hpi.vomiting.projectile.toLowerCase()} `
+      : '';
+    const content = hpi.vomiting.contentAndColor
+      ? ` (${hpi.vomiting.contentAndColor.toLowerCase()})`
+      : '';
+    sentences.push(`The episode is associated with ${proj}vomiting${content}.`);
   }
 
-  if (hpi.fever.present) {
+  if (hpi.fever.present === true) {
     sentences.push(
       `There is a history of ${hpi.fever.tempDetails ? hpi.fever.tempDetails.toLowerCase() : 'fever'}${hpi.fever.chillsOrRigors ? ' accompanied by chills and rigors' : ''}.`
     );
   }
 
-  // Pertinent negatives sentence
-  const negatives: string[] = [];
-  if (hpi.fever.present === false) negatives.push('fever, chills');
-  if (hpi.vomiting.present === false) negatives.push('vomiting');
-  if (
-    !hpi.vomiting.contentAndColor?.toLowerCase().includes('blood') &&
-    !hpi.vomiting.contentAndColor?.toLowerCase().includes('hematemesis')
-  ) {
-    negatives.push('hematemesis');
+  // Pertinent negatives sentence: ONLY include items the patient explicitly denied or answered!
+  const confirmedNegatives: string[] = [];
+  if (hpi.fever.present === false) {
+    confirmedNegatives.push('fever or chills');
   }
-  if (!hpi.visceralHabits.bowelHabit?.toLowerCase().includes('melena')) {
-    negatives.push('melena');
+  if (hpi.vomiting.present === false) {
+    confirmedNegatives.push('vomiting');
   }
-  if (hpi.constitutionalRedFlags.weightLoss !== true) {
-    negatives.push('unintentional weight loss, or anorexia');
+  if (hpi.constitutionalRedFlags.weightLoss === false) {
+    confirmedNegatives.push('unintentional weight loss or anorexia');
   }
 
-  if (negatives.length > 0) {
-    sentences.push(`No history of ${negatives.join(', ')}.`);
-  }
-
-  // Visceral habits sentence
-  const bowel = hpi.visceralHabits.bowelHabit || 'normal';
-  const bladder = hpi.visceralHabits.bladderHabit || 'normal';
-  if (bowel.toLowerCase() === 'normal' && bladder.toLowerCase() === 'normal') {
-    sentences.push('Bowel and bladder habits are normal.');
-  } else {
+  if (confirmedNegatives.length > 0) {
     sentences.push(
-      `Bowel habit: ${bowel}; Bladder habit: ${bladder}.`
+      `No history of ${confirmedNegatives.join(', ')} (confirmed by patient).`
     );
   }
 
-  // Episode self-medication sentence
+  // Visceral habits sentence: ONLY state if patient actually provided or answered bowel/bladder habits
+  const bowel = hpi.visceralHabits.bowelHabit;
+  const bladder = hpi.visceralHabits.bladderHabit;
+  if (bowel || bladder) {
+    if (
+      bowel?.toLowerCase() === 'normal' &&
+      bladder?.toLowerCase() === 'normal'
+    ) {
+      sentences.push(
+        'Bowel and bladder habits are normal (confirmed by patient).'
+      );
+    } else {
+      const parts: string[] = [];
+      if (bowel) parts.push(`Bowel habit: ${bowel}`);
+      if (bladder) parts.push(`Bladder habit: ${bladder}`);
+      sentences.push(`${parts.join('; ')}.`);
+    }
+  }
+
+  // Episode self-medication sentence: ONLY state if patient reported or answered self-medication
   if (hpi.episodeSelfMedication.length > 0) {
     const meds = hpi.episodeSelfMedication.join(', ');
     if (/none/i.test(meds)) {
       sentences.push(
-        'No self-medication or analgesic has been taken for this current episode.'
+        'Confirmed no self-medication or analgesic taken for this current episode.'
       );
     } else {
       sentences.push(
@@ -1764,6 +1989,100 @@ export function generateClinicalProseHPI(
 }
 
 /**
+ * Computes explicit disclosures for any clinical parameter that was not provided by the patient
+ * or had to be assumed for triage routing.
+ */
+export function buildClinicalAssumptionsList(
+  profile: MemberProfile,
+  chiefComplaints: ChiefComplaintEntry[],
+  hpi: HPIStructured,
+  answeredFields: string[] = []
+): string[] {
+  const answered = new Set(answeredFields);
+  const assumptions: string[] = [];
+
+  if (chiefComplaints.some((c) => c.durationAssumed)) {
+    assumptions.push(
+      'Symptom duration was not specified by the patient; triage urgency assumes an acute/recent onset.'
+    );
+  }
+
+  if (hpi.painAnalysis?.present) {
+    const missingPainSlots: string[] = [];
+    if (!hpi.painAnalysis.site && !answered.has('pain.site')) {
+      missingPainSlots.push('exact anatomical site');
+    }
+    if (
+      !hpi.painAnalysis.character &&
+      !answered.has('pain.character') &&
+      !answered.has('pain.characterAndRadiation')
+    ) {
+      missingPainSlots.push('pain character/radiation');
+    }
+    if (!hpi.painAnalysis.aggravatingFactors && !answered.has('pain.aggravating')) {
+      missingPainSlots.push('aggravating/relieving factors');
+    }
+    if (missingPainSlots.length > 0) {
+      assumptions.push(
+        `Pain details not yet asked or provided (${missingPainSlots.join(', ')}) — to be verified by the examining physician.`
+      );
+    }
+  }
+
+  const unaskedReviewItems: string[] = [];
+  if (hpi.fever.present === null && !answered.has('fever')) {
+    unaskedReviewItems.push('fever/chills');
+  }
+  if (
+    !hpi.visceralHabits.bowelHabit &&
+    !hpi.visceralHabits.bladderHabit &&
+    !answered.has('visceral.habits')
+  ) {
+    unaskedReviewItems.push('bowel & bladder habits');
+  }
+  if (
+    hpi.episodeSelfMedication.length === 0 &&
+    !answered.has('episodeSelfMedication')
+  ) {
+    unaskedReviewItems.push('current episode self-medication');
+  }
+  if (unaskedReviewItems.length > 0) {
+    assumptions.push(
+      `Systemic review items not yet asked (${unaskedReviewItems.join(', ')}) are marked "Not asked / Not provided" rather than assumed normal.`
+    );
+  }
+
+  const unverifiedProfileItems: string[] = [];
+  if (
+    profile.conditions.length === 0 &&
+    !profile.conditionsConfirmedNone &&
+    !answered.has('profile.comorbidities')
+  ) {
+    unverifiedProfileItems.push('chronic comorbidities');
+  }
+  if (
+    profile.allergies.length === 0 &&
+    !profile.allergiesConfirmedNone &&
+    !answered.has('profile.allergies')
+  ) {
+    unverifiedProfileItems.push('drug allergies');
+  }
+  if (
+    profile.regularMedications.length === 0 &&
+    !profile.regularMedsConfirmedNone
+  ) {
+    unverifiedProfileItems.push('regular daily medications');
+  }
+  if (unverifiedProfileItems.length > 0) {
+    assumptions.push(
+      `Patient profile baseline for ${unverifiedProfileItems.join(', ')} has not been explicitly confirmed yet; physician should verify before prescribing.`
+    );
+  }
+
+  return assumptions;
+}
+
+/**
  * Generates Output A (Triage Urgency, Differentials, Safety Notes, Filtered Workup, Specialty Key)
  * and Output B (`ClinicalCaseSheet`).
  */
@@ -1772,7 +2091,8 @@ export function generateTriageAndCaseSheet(
   statement: string,
   chiefComplaints: ChiefComplaintEntry[],
   hpi: HPIStructured,
-  forceRedFlag = false
+  forceRedFlag = false,
+  answeredFields: string[] = []
 ): ClinicalCaseSheet {
   const lower = [
     statement,
@@ -1878,7 +2198,8 @@ export function generateTriageAndCaseSheet(
     differentials = [
       {
         conditionNameEn: 'Acute Biliary Colic / Acute Cholecystitis',
-        conditionNameBn: 'পিত্তথলির পাথর বা প্রদাহ (Acute Cholecystitis / Biliary Colic)',
+        conditionNameBn:
+          'পিত্তথলির পাথর বা প্রদাহ (Acute Cholecystitis / Biliary Colic)',
         likelihood: 'High',
         explanationEn:
           'Sudden severe right upper abdominal (RHC) colicky pain radiating to the back/shoulder with bilious greenish vomiting strongly points toward gallbladder or biliary tract obstruction.',
@@ -1925,12 +2246,14 @@ export function generateTriageAndCaseSheet(
   } else if (isGyne) {
     recommendedSpecialtyKey = 'GYNECOLOGY';
     recommendedSpecialtyTitleEn = 'Gynecologist & Obstetrician';
-    recommendedSpecialtyTitleBn = 'স্ত্রীরোগ ও প্রসূতিবিদ্যা বিশেষজ্ঞ (Gynecologist)';
+    recommendedSpecialtyTitleBn =
+      'স্ত্রীরোগ ও প্রসূতিবিদ্যা বিশেষজ্ঞ (Gynecologist)';
     differentials = [
       {
         conditionNameEn:
           'Pelvic Inflammatory / Ovarian or Early Pregnancy Complication',
-        conditionNameBn: 'জরায়ু/ডিম্বাশয়ের জটিলতা বা প্রারম্ভিক গর্ভকালীন সমস্যা',
+        conditionNameBn:
+          'জরায়ু/ডিম্বাশয়ের জটিলতা বা প্রারম্ভিক গর্ভকালীন সমস্যা',
         likelihood: 'High',
         explanationEn:
           'Lower abdominal/pelvic pain in reproductive-age females requires pelvic ultrasound and β-hCG evaluation, especially if menstruation is delayed.',
@@ -1938,7 +2261,8 @@ export function generateTriageAndCaseSheet(
           'তলপেটে ব্যথা এবং মাসিক সংক্রান্ত তথ্যের ভিত্তিতে পেলভিক আলট্রাসনোগ্রাম করে ডিম্বাশয় বা গর্ভকালীন জটিলতা যাচাই করা জরুরি।',
         matchingFeatures: [
           hpi.painAnalysis?.site || 'Lower abdominal pain',
-          profile.backgroundVault.femaleHistory.lmpDate || 'Female reproductive age',
+          profile.backgroundVault.femaleHistory.lmpDate ||
+            'Female reproductive age',
         ],
       },
       {
@@ -1999,7 +2323,8 @@ export function generateTriageAndCaseSheet(
     recommendedSpecialtyTitleBn = 'মেডিসিন বিশেষজ্ঞ';
     differentials = [
       {
-        conditionNameEn: 'Acute Acid Peptic Disease / Gastritis or Viral Syndrome',
+        conditionNameEn:
+          'Acute Acid Peptic Disease / Gastritis or Viral Syndrome',
         conditionNameBn: 'অ্যাকিউট গ্যাস্ট্রাইটিস বা ভাইরাল সংক্রমণ',
         likelihood: 'High',
         explanationEn:
@@ -2090,7 +2415,18 @@ export function generateTriageAndCaseSheet(
     );
   }
 
-  const hpiProse = generateClinicalProseHPI(profile, chiefComplaints, hpi);
+  const hpiProse = generateClinicalProseHPI(
+    profile,
+    chiefComplaints,
+    hpi,
+    answeredFields
+  );
+  const clinicalAssumptions = buildClinicalAssumptionsList(
+    profile,
+    chiefComplaints,
+    hpi,
+    answeredFields
+  );
   const nowIso = new Date().toISOString();
   const id = `cs-${Date.now()}`;
   const shareCode = generateShareCode(`${profile.id}-${statement}-${nowIso}`);
@@ -2117,6 +2453,8 @@ export function generateTriageAndCaseSheet(
     chiefComplaints,
     hpiStructured: hpi,
     hpiClinicalProse: hpiProse,
+    answeredFields,
+    clinicalAssumptions,
     triageOutput,
   };
 }
@@ -2129,7 +2467,8 @@ export function runDeterministicAdaptiveTriageStep(
   req: ClinicalTriageRequestPayload
 ): ClinicalTriageResponsePayload {
   const memberProfile = normalizeToMemberProfile(req.memberProfile);
-  const currentRound = typeof req.currentRound === 'number' ? req.currentRound : 0;
+  const currentRound =
+    typeof req.currentRound === 'number' ? req.currentRound : 0;
 
   // Start from either Round 0 extraction or accumulated state
   const round0 = extractSilentEntitiesRound0(
@@ -2151,7 +2490,8 @@ export function runDeterministicAdaptiveTriageStep(
   const applied = applyRoundAnswersToState(
     baseHpi,
     baseAnswered,
-    req.roundAnswers || []
+    req.roundAnswers || [],
+    baseChiefComplaints
   );
 
   // Merge profile auto-updates into a working copy of memberProfile
@@ -2190,9 +2530,10 @@ export function runDeterministicAdaptiveTriageStep(
     ? generateTriageAndCaseSheet(
         workingProfile,
         req.initialStatement,
-        baseChiefComplaints,
+        applied.updatedChiefComplaints,
         applied.updatedHpi,
-        isRedFlag
+        isRedFlag,
+        applied.updatedAnsweredFields
       )
     : null;
 
@@ -2201,7 +2542,7 @@ export function runDeterministicAdaptiveTriageStep(
     currentRound: isComplete ? currentRound : nextRoundNumber,
     redFlagShortCircuit: isRedFlag,
     extractedEntityBadges: round0.extractedBadges,
-    chiefComplaints: baseChiefComplaints,
+    chiefComplaints: applied.updatedChiefComplaints,
     hpiStructured: applied.updatedHpi,
     answeredFields: applied.updatedAnsweredFields,
     nextQuestions: isComplete ? [] : candidateQuestions,

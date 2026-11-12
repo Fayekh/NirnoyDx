@@ -75,9 +75,10 @@ function buildAdaptiveClinicalSystemPrompt(): string {
 YOUR MISSION:
 1. Extract structured Chief Complaints (C/C) and History of Present Illness (HPI) from the patient's natural Bangla, Banglish, or English narrative + answered tap-chip rounds.
 2. NEVER re-ask anything already present in the patient's initial statement, answered rounds, or persistent MemberProfile (age, sex, conditions, allergies, regularMedications, baselineLabNotes, backgroundVault).
-3. RED-FLAG SHORT-CIRCUIT (ROUND 0):
+3. CRITICAL NON-ASSUMPTION RULE: NEVER fabricate or assume any clinical detail, symptom duration, or pertinent negative (e.g., do NOT claim "no fever", "no hematemesis/melena", "normal bowel/bladder habits", or "no drug allergy" unless the patient explicitly stated or confirmed it). If duration was not stated, set duration to "Not specified (assumed recent onset)".
+4. RED-FLAG SHORT-CIRCUIT (ROUND 0):
    If the patient reports life-threatening red flags (crushing central chest pain radiating to left arm/jaw, acute severe shortness of breath, stroke/hemiparesis, massive hematemesis/melena, eclampsia/pregnancy bleeding, or altered consciousness), set isComplete = true and redFlagShortCircuit = true on Round 0.
-4. When isComplete is true, provide hpiClinicalProseOverride in standard MBBS clinical English prose suitable for a Bangladeshi doctor's Case Sheet.`;
+5. When isComplete is true, provide hpiClinicalProseOverride in standard MBBS clinical English prose reporting ONLY facts explicitly provided by the patient.`;
 }
 
 function getSupabaseServerClient() {
@@ -183,10 +184,19 @@ Enhance the clinical extraction or refine nextQuestions if needed.`;
           hpiClinicalProseOverride?: string;
         };
 
+        const deterministicHadAssumedDuration =
+          deterministicResult.chiefComplaints.some((c) => c.durationAssumed);
+
         const mergedChiefComplaints =
           Array.isArray(parsed.chiefComplaints) &&
           parsed.chiefComplaints.length > 0
-            ? parsed.chiefComplaints
+            ? parsed.chiefComplaints.map((c) => ({
+                symptom: c.symptom,
+                duration: deterministicHadAssumedDuration
+                  ? 'Not specified (assumed recent onset)'
+                  : c.duration,
+                durationAssumed: deterministicHadAssumedDuration,
+              }))
             : deterministicResult.chiefComplaints;
 
         let mergedCaseSheet = deterministicResult.caseSheet;
@@ -194,13 +204,12 @@ Enhance the clinical extraction or refine nextQuestions if needed.`;
           mergedCaseSheet = {
             ...mergedCaseSheet,
             chiefComplaints: mergedChiefComplaints,
-            hpiClinicalProse:
-              parsed.hpiClinicalProseOverride?.trim() ||
-              generateClinicalProseHPI(
-                memberProfile,
-                mergedChiefComplaints,
-                deterministicResult.hpiStructured
-              ),
+            hpiClinicalProse: generateClinicalProseHPI(
+              memberProfile,
+              mergedChiefComplaints,
+              deterministicResult.hpiStructured,
+              mergedCaseSheet.answeredFields || []
+            ),
           };
         }
 

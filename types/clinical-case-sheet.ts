@@ -93,6 +93,17 @@ export interface MemberBackgroundVault {
   femaleHistory: FemaleMenstrualObstetricHistory;
 }
 
+export type BloodGroupOption =
+  | 'A+'
+  | 'A-'
+  | 'B+'
+  | 'B-'
+  | 'O+'
+  | 'O-'
+  | 'AB+'
+  | 'AB-'
+  | '';
+
 /**
  * Persistent Member Profile (Set Once, Progressively Updated Over Time)
  */
@@ -103,7 +114,9 @@ export interface MemberProfile {
   age: number;
   sex: 'Male' | 'Female' | 'Other';
   gender: 'Male' | 'Female' | 'Other';
+  bloodGroup?: BloodGroupOption;
   weightKg?: number;
+  heightCm?: number;
   isPregnantOrBreastfeeding: boolean;
   pregnancyOrLactation?: boolean;
   isPregnantOrLactating?: boolean;
@@ -111,8 +124,13 @@ export interface MemberProfile {
   preferredCitySlug?: DoctorBangladeshCitySlug;
   conditions: string[];
   chronicConditions: string[];
+  conditionsConfirmedNone?: boolean;
   allergies: string[];
+  allergiesConfirmedNone?: boolean;
   regularMedications: string[];
+  regularMedsConfirmedNone?: boolean;
+  surgeriesConfirmedNone?: boolean;
+  isProfileConfigured?: boolean;
   baselineLabNotes: string;
   healthNotes?: string;
   backgroundVault: MemberBackgroundVault;
@@ -121,6 +139,7 @@ export interface MemberProfile {
 export interface ChiefComplaintEntry {
   symptom: string;
   duration: string;
+  durationAssumed?: boolean;
 }
 
 export interface PainAnalysisStructured {
@@ -201,6 +220,8 @@ export interface ClinicalCaseSheet {
   chiefComplaints: ChiefComplaintEntry[];
   hpiStructured: HPIStructured;
   hpiClinicalProse: string;
+  answeredFields?: string[];
+  clinicalAssumptions?: string[];
   triageOutput: TriageOutputStructured;
 }
 
@@ -232,9 +253,16 @@ export interface ExtractedEntityBadge {
 }
 
 export interface ProfileAutoUpdatePayload {
+  bloodGroup?: BloodGroupOption;
+  weightKg?: number | null;
+  heightCm?: number | null;
   conditionsToAdd?: string[];
+  conditionsConfirmedNone?: boolean;
   allergiesToAdd?: string[];
+  allergiesConfirmedNone?: boolean;
   regularMedicationsToAdd?: string[];
+  regularMedsConfirmedNone?: boolean;
+  surgeriesConfirmedNone?: boolean;
   baselineLabNotesToAppend?: string;
   isPregnantOrBreastfeeding?: boolean;
   occupation?: string;

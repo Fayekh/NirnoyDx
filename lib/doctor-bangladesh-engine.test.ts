@@ -12,7 +12,28 @@ import {
   parseDoctorBangladeshSingleClinicHtml,
   parseOverpassResponseNodes,
   resolveLocationCoordinatesAndDistance,
+  resolveNearestDoctorBangladeshCity,
 } from './doctor-bangladesh-engine';
+
+test('resolveNearestDoctorBangladeshCity resolves nearest Bangladesh division and city hub from GPS coordinates', () => {
+  // Sylhet coordinates (24.8949, 91.8687)
+  const sylhetMatch = resolveNearestDoctorBangladeshCity(24.895, 91.868, true);
+  assert.equal(sylhetMatch.slug, 'sylhet');
+  assert.equal(sylhetMatch.division, 'Sylhet');
+
+  // Bogura coordinates (24.8481, 89.3730): when divisionsOnly=false -> bogra; when divisionsOnly=true -> rajshahi
+  const bograHub = resolveNearestDoctorBangladeshCity(24.8481, 89.373, false);
+  assert.equal(bograHub.slug, 'bogra');
+  assert.equal(bograHub.division, 'Rajshahi');
+
+  const bograDivisionOnly = resolveNearestDoctorBangladeshCity(
+    24.8481,
+    89.373,
+    true
+  );
+  assert.equal(bograDivisionOnly.slug, 'rajshahi');
+  assert.equal(bograDivisionOnly.division, 'Rajshahi');
+});
 
 test('normalizeDoctorBangladeshCitySlug and SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG cover all 13 cities and 23 specialties', () => {
   assert.equal(DOCTOR_BANGLADESH_CITIES.length, 13);
