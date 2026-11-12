@@ -12,7 +12,6 @@ import {
   FileText,
   FlaskConical,
   MapPin,
-  Printer,
   RefreshCw,
   ShieldAlert,
   Sparkles,
@@ -356,11 +355,17 @@ export default function TriagePage() {
     };
 
     try {
+      const controller = new AbortController();
+      const timeoutMs = forceComplete && !audioBase64 ? 1200 : 3500;
+      const timerId = window.setTimeout(() => controller.abort(), timeoutMs);
+
       const res = await fetch('/api/clinical-triage', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
+        signal: controller.signal,
       });
+      window.clearTimeout(timerId);
 
       if (res.ok) {
         const data = (await res.json()) as ClinicalTriageResponsePayload;
@@ -369,7 +374,7 @@ export default function TriagePage() {
         return;
       }
     } catch {
-      // Offline / network fallback
+      // Offline / network / timeout fallback
     }
 
     const fallback = runDeterministicAdaptiveTriageStep(requestBody);
@@ -522,7 +527,7 @@ export default function TriagePage() {
                 onClick={() => setIsCaseSheetModalOpen(true)}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#133829] hover:bg-[#0e2a1f] text-white text-[13px] font-semibold shadow-xs transition-all cursor-pointer"
               >
-                <Printer className="w-4 h-4" />
+                <FileText className="w-4 h-4" />
                 <span>
                   {language === 'bn'
                     ? 'ডাক্তারের কেস শিট'
@@ -694,11 +699,11 @@ export default function TriagePage() {
                     onClick={() => setIsCaseSheetModalOpen(true)}
                     className="w-full py-2.5 px-4 rounded-2xl bg-white text-[#133829] text-[13px] font-bold flex items-center justify-center gap-2 hover:bg-[#EAF0EC] transition-colors cursor-pointer"
                   >
-                    <Printer className="w-4 h-4" />
+                    <FileText className="w-4 h-4" />
                     <span>
                       {language === 'bn'
-                        ? 'কেস শিট দেখুন ও প্রিন্ট করুন'
-                        : 'View & Print Case Sheet'}
+                        ? 'কেস শিট দেখুন ও ডাউনলোড করুন'
+                        : 'View & Download Case Sheet'}
                     </span>
                   </button>
                 </div>

@@ -10,7 +10,6 @@ import {
   FileText,
   Pill,
   Plus,
-  Printer,
   ShieldCheck,
   Store,
   Trash2,
@@ -529,11 +528,11 @@ export default function FamilyProfilesPage() {
                     }
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#133829] text-white text-[12px] font-semibold hover:bg-[#0e2a1f] transition-colors cursor-pointer"
                   >
-                    <Printer className="w-3.5 h-3.5" />
+                    <FileText className="w-3.5 h-3.5" />
                     <span>
                       {language === 'bn'
-                        ? 'ডাক্তারের কেস শিট দেখুন (A4)'
-                        : 'View & Print Case Sheet (A4)'}
+                        ? 'ডাক্তারের কেস শিট দেখুন ও ডাউনলোড করুন'
+                        : 'View & Download Case Sheet'}
                     </span>
                   </button>
                 </div>
@@ -1572,7 +1571,7 @@ export default function FamilyProfilesPage() {
                                     .join(', ')}
                                 </p>
                               </div>
-                              <Printer className="w-4 h-4 text-[#133829] shrink-0" />
+                              <FileText className="w-4 h-4 text-[#133829] shrink-0" />
                             </button>
                           );
                         })}

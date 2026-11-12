@@ -104,9 +104,9 @@ export async function POST(req: NextRequest) {
       memberProfile,
     });
 
-    // If Red-Flag Short-Circuit triggered on Round 0 and no voice audio needs transcription, return immediately
+    // If Red-Flag Short-Circuit triggered on Round 0 or user requested instant completion without audio, return immediately
     if (
-      deterministicResult.redFlagShortCircuit &&
+      (deterministicResult.redFlagShortCircuit || body.forceComplete) &&
       !body.voiceAudio?.base64Data
     ) {
       return NextResponse.json(deterministicResult);
@@ -157,15 +157,20 @@ Enhance the clinical extraction or refine nextQuestions if needed.`;
 
     for (const modelName of candidateModels) {
       try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: contentsParts,
-          config: {
-            systemInstruction: buildAdaptiveClinicalSystemPrompt(),
-            responseMimeType: 'application/json',
-            responseSchema: GEMINI_CLINICAL_STEP_SCHEMA,
-          },
-        });
+        const response = await Promise.race([
+          ai.models.generateContent({
+            model: modelName,
+            contents: contentsParts,
+            config: {
+              systemInstruction: buildAdaptiveClinicalSystemPrompt(),
+              responseMimeType: 'application/json',
+              responseSchema: GEMINI_CLINICAL_STEP_SCHEMA,
+            },
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Gemini timeout')), 2200)
+          ),
+        ]);
 
         const rawText = response.text;
         if (!rawText) continue;
