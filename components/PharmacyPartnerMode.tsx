@@ -14,7 +14,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Store,
-  Volume2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -531,76 +530,6 @@ export function PharmacyPartnerMode({
     }
   };
 
-  // Helper to simulate a live patient stock ping so the pharmacist counter can be tested in 1 tap
-  const handleSimulateIncomingRequest = async () => {
-    if (!session) return;
-    const sampleMeds = [
-      {
-        brandId: 301,
-        brandName: 'Monas',
-        genericName: 'Montelukast',
-        strength: '10 mg',
-        dosageForm: 'Tablet',
-      },
-      {
-        brandId: 601,
-        brandName: 'Zimax',
-        genericName: 'Azithromycin',
-        strength: '500 mg',
-        dosageForm: 'Tablet',
-      },
-      {
-        brandId: 401,
-        brandName: 'Bizoran',
-        genericName: 'Amlodipine + Olmesartan',
-        strength: '5/20 mg',
-        dosageForm: 'Tablet',
-      },
-      {
-        brandId: 104,
-        brandName: 'Seclo',
-        genericName: 'Omeprazole',
-        strength: '20 mg',
-        dosageForm: 'Capsule',
-      },
-    ];
-    const pick = sampleMeds[Math.floor(Math.random() * sampleMeds.length)];
-
-    try {
-      const res = await fetch('/api/pharmacy-radar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'PING_STOCK',
-          pharmacyIds: [session.pharmacyId],
-          brandId: pick.brandId,
-          brandName: pick.brandName,
-          genericName: pick.genericName,
-          strength: pick.strength,
-          dosageForm: pick.dosageForm,
-          patientLat: session.lat - 0.0022,
-          patientLng: session.lng + 0.0018,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.results) && data.results[0]) {
-        const created = data.results[0] as PharmacyStockStatusRow;
-        seenPendingIdsRef.current.add(created.id);
-        triggerIncomingAlert(created, session);
-        setAllRows((prev) => [
-          created,
-          ...prev.filter((r) => r.id !== created.id),
-        ]);
-        emitLocalStockRealtimeEvent({
-          type: 'PING_CREATED',
-          row: created,
-        });
-      }
-    } catch {
-      // Ignore error
-    }
-  };
-
   const incomingRequests = useMemo(
     () =>
       allRows.filter(
@@ -630,8 +559,8 @@ export function PharmacyPartnerMode({
             <Store className="w-4 h-4" />
             <span>
               {language === 'bn'
-                ? 'ফার্মেসি পার্টনার মোড (প্রি-ইস্যুড আইডি)'
-                : 'Pharmacy Partner Mode · Counter Queue'}
+                ? 'ফার্মেসি পার্টনার · কাউন্টার কিউ'
+                : 'Pharmacy Partner · Counter Queue'}
             </span>
           </div>
           <h2 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[#111815]">
@@ -670,7 +599,9 @@ export function PharmacyPartnerMode({
               onClick={onClosePartnerMode}
               className="px-3.5 py-2 rounded-xl bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold hover:bg-[#dce6e0] transition-colors cursor-pointer"
             >
-              {language === 'bn' ? 'রোগী মোডে ফিরুন' : 'Back to Patient View'}
+              {language === 'bn'
+                ? 'রোগী প্রোফাইলে ফিরুন'
+                : 'Back to Family Profiles'}
             </button>
           )}
         </div>
@@ -681,45 +612,6 @@ export function PharmacyPartnerMode({
          ==================================================================== */}
       {!session ? (
         <form onSubmit={handleLoginSubmit} className="space-y-4">
-          {/* Quick 1-Tap Demo Partner Fill Bar */}
-          <div className="bg-[#F4F6F4] rounded-2xl p-3.5 border border-[#E4EAE6] flex flex-wrap items-center justify-between gap-2.5">
-            <div className="text-[12px] text-[#53645C]">
-              <strong className="text-[#111815]">
-                {language === 'bn'
-                  ? 'ডেমো পার্টনার ক্রেডেনশিয়াল:'
-                  : 'Pre-Issued Demo Credentials:'}
-              </strong>{' '}
-              <span className="font-mono">NDX-1001</span> / PIN{' '}
-              <span className="font-mono">111222</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setPartnerCodeInput('NDX-1001');
-                  setSecretPinInput('111222');
-                  setLoginError(null);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-[#133829] text-white text-[12px] font-semibold hover:bg-[#0e2a1f] transition-colors cursor-pointer"
-              >
-                {language === 'bn'
-                  ? 'ডেমো পার্টনার বসান (NDX-1001)'
-                  : 'Fill Demo Partner (NDX-1001)'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPartnerCodeInput('NDX-1002');
-                  setSecretPinInput('222333');
-                  setLoginError(null);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-white border border-[#E4EAE6] text-[#133829] text-[12px] font-semibold hover:bg-[#EAF0EC] transition-colors cursor-pointer"
-              >
-                NDX-1002
-              </button>
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1.5">
@@ -848,19 +740,6 @@ export function PharmacyPartnerMode({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSimulateIncomingRequest}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#133829] text-white text-[12px] font-semibold hover:bg-[#0e2a1f] transition-colors cursor-pointer"
-              >
-                <Volume2 className="w-3.5 h-3.5" />
-                <span>
-                  {language === 'bn'
-                    ? '+ ডেমো রোগীর রিকোয়েস্ট টেস্ট করুন'
-                    : '+ Test Incoming Patient Ping'}
-                </span>
-              </button>
-
               <button
                 type="button"
                 onClick={() => void fetchPartnerQueue(session.pharmacyId)}

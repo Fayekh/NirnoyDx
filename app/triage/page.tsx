@@ -8,13 +8,10 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  ExternalLink,
   FilePlus,
   FileText,
   FlaskConical,
-  Globe,
   MapPin,
-  Phone,
   Printer,
   RefreshCw,
   ShieldAlert,
@@ -29,6 +26,7 @@ import {
 } from '@/components/ui/liquid-glass';
 import { VoiceSymptomBar } from '@/components/intake/voice-symptom-bar';
 import { DoctorCaseSheetModal } from '@/components/triage/DoctorCaseSheetModal';
+import { DoctorBangladeshSection } from '@/components/triage/DoctorBangladeshSection';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import { compressMedicalImages } from '@/lib/media-preprocessor';
 import {
@@ -36,19 +34,22 @@ import {
   translateClinicalTag,
 } from '@/lib/medex-normalizer';
 import {
+  caseSheetToClinicalAuditResponse,
   createEmptyHpiStructured,
-  filterSpecialistsByKeyAndCity,
   generateTriageAndCaseSheet,
   runDeterministicAdaptiveTriageStep,
 } from '@/lib/clinical-triage-engine';
+import {
+  DOCTOR_BANGLADESH_CITIES,
+  normalizeDoctorBangladeshCitySlug,
+} from '@/lib/doctor-bangladesh-engine';
+import { saveOfflineVerdict } from '@/lib/offline-cache';
 import type {
   ChiefComplaintEntry,
   ClinicalCaseSheet,
   ClinicalTriageResponsePayload,
   ExtractedEntityBadge,
   HPIStructured,
-  SpecialistDoctorItem,
-  SpecialtyKey,
   TapChipQuestion,
   TriageAnswerSubmission,
 } from '@/types/clinical-case-sheet';
@@ -123,64 +124,6 @@ const SYMPTOM_CHIPS: SymptomChip[] = [
   },
 ];
 
-const BD_DIVISIONS = [
-  { value: 'Dhaka', labelEn: 'Dhaka', labelBn: 'ঢাকা' },
-  { value: 'Chattogram', labelEn: 'Chattogram', labelBn: 'চট্টগ্রাম' },
-  { value: 'Rajshahi', labelEn: 'Rajshahi', labelBn: 'রাজশাহী' },
-  { value: 'Khulna', labelEn: 'Khulna', labelBn: 'খুলনা' },
-  { value: 'Sylhet', labelEn: 'Sylhet', labelBn: 'সিলেট' },
-  { value: 'Rangpur', labelEn: 'Rangpur', labelBn: 'রংপুর' },
-  { value: 'Barishal', labelEn: 'Barishal', labelBn: 'বরিশাল' },
-  { value: 'Mymensingh', labelEn: 'Mymensingh', labelBn: 'ময়মনসিংহ' },
-];
-
-const SPECIALTY_DEPARTMENT_TABS: {
-  key: SpecialtyKey;
-  labelEn: string;
-  labelBn: string;
-}[] = [
-  {
-    key: 'GASTROENTEROLOGY',
-    labelEn: 'Gastroenterology',
-    labelBn: 'গ্যাস্ট্রোএন্টারোলজি',
-  },
-  {
-    key: 'HEPATOBILIARY_SURGERY',
-    labelEn: 'Hepatobiliary Surgery',
-    labelBn: 'পিত্তথলি ও লিভার সার্জারি',
-  },
-  {
-    key: 'INTERNAL_MEDICINE',
-    labelEn: 'Internal Medicine',
-    labelBn: 'মেডিসিন বিশেষজ্ঞ',
-  },
-  {
-    key: 'CARDIOLOGY',
-    labelEn: 'Cardiology',
-    labelBn: 'হৃদরোগ বিশেষজ্ঞ',
-  },
-  {
-    key: 'GYNECOLOGY',
-    labelEn: 'Gynecology & Obs',
-    labelBn: 'স্ত্রীরোগ ও প্রসূতিবিদ্যা',
-  },
-  {
-    key: 'NEPHROLOGY',
-    labelEn: 'Nephrology',
-    labelBn: 'কিডনি রোগ বিশেষজ্ঞ',
-  },
-  {
-    key: 'PULMONOLOGY',
-    labelEn: 'Respiratory Medicine',
-    labelBn: 'বক্ষব্যাধি বিশেষজ্ঞ',
-  },
-  {
-    key: 'NEUROMEDICINE',
-    labelEn: 'Neuromedicine',
-    labelBn: 'নিউরোমেডিসিন',
-  },
-];
-
 export default function TriagePage() {
   const {
     profiles,
@@ -240,29 +183,15 @@ export default function TriagePage() {
   // Step 6: Dual Output State
   const [completedCaseSheet, setCompletedCaseSheet] =
     useState<ClinicalCaseSheet | null>(null);
-  const [selectedSpecialtyKey, setSelectedSpecialtyKey] =
-    useState<SpecialtyKey | null>(null);
-  const [specialists, setSpecialists] = useState<SpecialistDoctorItem[]>([]);
-  const [specialistSource, setSpecialistSource] = useState<string>('');
-  const [isLoadingSpecialists, setIsLoadingSpecialists] = useState(false);
   const [isCaseSheetModalOpen, setIsCaseSheetModalOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const activeCity =
-    activeMemberProfile.preferredDivision ||
-    activeMemberProfile.backgroundVault.city ||
-    'Rajshahi';
-
-  const effectiveSpecialtyKey: SpecialtyKey =
-    selectedSpecialtyKey ||
-    completedCaseSheet?.triageOutput.recommendedSpecialtyKey ||
-    'INTERNAL_MEDICINE';
-
-  const effectiveSpecialtyTitleEn =
-    SPECIALTY_DEPARTMENT_TABS.find((t) => t.key === effectiveSpecialtyKey)
-      ?.labelEn ||
-    completedCaseSheet?.triageOutput.recommendedSpecialtyTitleEn ||
-    'Internal Medicine Specialist';
+  const activeCitySlug = normalizeDoctorBangladeshCitySlug(
+    activeMemberProfile.preferredCitySlug ||
+      activeMemberProfile.backgroundVault.city ||
+      activeMemberProfile.preferredDivision ||
+      'rajshahi'
+  );
 
   // Contextual Top Wash based on completed triage urgency
   useEffect(() => {
@@ -273,64 +202,6 @@ export default function TriagePage() {
     const urg = completedCaseSheet.triageOutput.urgency;
     setPageWash(urg === 'RED' ? 'rose' : urg === 'GREEN' ? 'green' : 'amber');
   }, [interviewStep, completedCaseSheet, setPageWash]);
-
-  // Fetch specialists whenever completedCaseSheet, selectedSpecialtyKey, or activeCity changes
-  const fetchSpecialistsForOutput = useCallback(
-    async (
-      specialtyKey: SpecialtyKey,
-      specialtyTitleEn: string,
-      division: string,
-      forceRefresh = false
-    ) => {
-      setIsLoadingSpecialists(true);
-      try {
-        const res = await fetch(
-          `/api/specialists?specialtyKey=${encodeURIComponent(specialtyKey)}&specialtyTitleEn=${encodeURIComponent(specialtyTitleEn)}&division=${encodeURIComponent(division)}&forceRefresh=${forceRefresh ? 'true' : 'false'}`
-        );
-        if (res.ok) {
-          const data = await res.json();
-          const list = Array.isArray(data.doctors)
-            ? data.doctors
-            : Array.isArray(data.specialists)
-              ? data.specialists
-              : [];
-          if (list.length > 0) {
-            setSpecialists(list);
-            setSpecialistSource(String(data.source || ''));
-            setIsLoadingSpecialists(false);
-            return;
-          }
-        }
-      } catch {
-        // Fallback to local verified Bangladeshi directory
-      }
-      setSpecialists(filterSpecialistsByKeyAndCity(specialtyKey, division));
-      setSpecialistSource('verified_bd_directory');
-      setIsLoadingSpecialists(false);
-    },
-    []
-  );
-
-  useEffect(() => {
-    if (interviewStep === 'RESULT' && completedCaseSheet) {
-      const timer = window.setTimeout(() => {
-        void fetchSpecialistsForOutput(
-          effectiveSpecialtyKey,
-          effectiveSpecialtyTitleEn,
-          activeCity,
-          false
-        );
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
-  }, [
-    interviewStep,
-    completedCaseSheet,
-    effectiveSpecialtyKey,
-    effectiveSpecialtyTitleEn,
-    activeCity,
-    fetchSpecialistsForOutput,
-  ]);
 
   const toggleSymptomChip = (chip: SymptomChip) => {
     const isAlreadySelected = selectedSymptoms.includes(chip.id);
@@ -412,20 +283,34 @@ export default function TriagePage() {
 
       setCompletedCaseSheet(sheet);
       saveCaseSheet(sheet);
+      const symptomTitle = sheet.chiefComplaints
+        .map((c) => `${c.symptom} (${c.duration})`)
+        .join(' · ');
+      const triageAuditReport = caseSheetToClinicalAuditResponse(
+        sheet,
+        activeProfile
+      );
+      void saveOfflineVerdict(
+        sheet.id,
+        activeMemberProfile.name,
+        triageAuditReport as any
+      );
       saveScanToHistory({
         id: sheet.id,
         timestamp: sheet.examinedAt,
         profileId: activeMemberProfile.id,
         profileName: activeMemberProfile.name,
-        mode: 'CLINICAL_TRIAGE',
+        mode: 'SYMPTOM_TRIAGE',
         verdict:
           sheet.triageOutput.urgency === 'RED'
             ? 'HIGH_RISK_ALERT'
             : sheet.triageOutput.urgency === 'GREEN'
               ? 'ALL_CLEAR'
               : 'NEEDS_DOCTOR_REVIEW',
-        summaryBn: sheet.triageOutput.urgencyHeadlineBn,
-        summaryEn: sheet.triageOutput.urgencyHeadlineEn,
+        summaryBn:
+          symptomTitle || sheet.triageOutput.urgencyHeadlineBn,
+        summaryEn:
+          symptomTitle || sheet.triageOutput.urgencyHeadlineEn,
         medicineCount: 0,
       });
       setInterviewStep('RESULT');
@@ -887,252 +772,20 @@ export default function TriagePage() {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E4EAE6] space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A]">
-                        {language === 'bn'
-                          ? 'পরামর্শকৃত বিশেষজ্ঞ ডাক্তার'
-                          : 'Recommended specialists'}
-                      </p>
-                      <h2 className="text-[18px] font-bold text-[#133829] mt-0.5">
-                        {language === 'bn'
-                          ? SPECIALTY_DEPARTMENT_TABS.find(
-                              (t) => t.key === effectiveSpecialtyKey
-                            )?.labelBn ||
-                            completedCaseSheet.triageOutput
-                              .recommendedSpecialtyTitleBn
-                          : SPECIALTY_DEPARTMENT_TABS.find(
-                              (t) => t.key === effectiveSpecialtyKey
-                            )?.labelEn ||
-                            completedCaseSheet.triageOutput
-                              .recommendedSpecialtyTitleEn}
-                      </h2>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isLoadingSpecialists}
-                      onClick={() =>
-                        void fetchSpecialistsForOutput(
-                          effectiveSpecialtyKey,
-                          effectiveSpecialtyTitleEn,
-                          activeCity,
-                          true
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EAF0EC] hover:bg-[#dce6e0] text-[#133829] text-[12px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <RefreshCw
-                        className={cn(
-                          'w-3.5 h-3.5',
-                          isLoadingSpecialists && 'animate-spin'
-                        )}
-                      />
-                      <span>
-                        {language === 'bn'
-                          ? 'আরও বিশেষজ্ঞ খুঁজুন'
-                          : 'Find more doctors'}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Specialty Department Switcher Tabs */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                    {SPECIALTY_DEPARTMENT_TABS.filter((tab) => {
-                      const rec =
-                        completedCaseSheet.triageOutput.recommendedSpecialtyKey;
-                      if (tab.key === rec || tab.key === 'INTERNAL_MEDICINE') {
-                        return true;
-                      }
-                      if (
-                        (rec === 'GASTROENTEROLOGY' ||
-                          rec === 'HEPATOBILIARY_SURGERY') &&
-                        (tab.key === 'GASTROENTEROLOGY' ||
-                          tab.key === 'HEPATOBILIARY_SURGERY')
-                      ) {
-                        return true;
-                      }
-                      return tab.key === selectedSpecialtyKey;
-                    }).map((tab) => {
-                      const isActive = effectiveSpecialtyKey === tab.key;
-                      return (
-                        <button
-                          key={tab.key}
-                          type="button"
-                          onClick={() => setSelectedSpecialtyKey(tab.key)}
-                          className={cn(
-                            'px-3 py-1.5 rounded-full text-[12px] font-semibold whitespace-nowrap border transition-colors cursor-pointer',
-                            isActive
-                              ? 'bg-[#133829] text-white border-[#133829]'
-                              : 'bg-white text-[#53645C] border-[#E4EAE6] hover:border-[#133829]/40'
-                          )}
-                        >
-                          {language === 'bn' ? tab.labelBn : tab.labelEn}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Interactive 8-Division Selector Pill Bar */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#64706A]">
-                      <MapPin className="w-3.5 h-3.5 text-[#133829]" />
-                      <span>
-                        {language === 'bn'
-                          ? 'বিভাগ অনুযায়ী বিশেষজ্ঞ চেম্বার:'
-                          : 'Select division for chamber details:'}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {BD_DIVISIONS.map((div) => {
-                        const isCurrent =
-                          activeCity.toLowerCase() === div.value.toLowerCase();
-                        return (
-                          <button
-                            key={div.value}
-                            type="button"
-                            onClick={() => updateMemberCity(div.value)}
-                            className={cn(
-                              'px-3 py-1 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer',
-                              isCurrent
-                                ? 'bg-[#133829] text-white border-[#133829]'
-                                : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6] hover:text-[#111815]'
-                            )}
-                          >
-                            {language === 'bn' ? div.labelBn : div.labelEn}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {isLoadingSpecialists ? (
-                    <div className="py-8 text-center text-[13px] text-[#53645C] flex flex-col items-center justify-center gap-2">
-                      <RefreshCw className="w-5 h-5 text-[#133829] animate-spin" />
-                      <span>
-                        {language === 'bn'
-                          ? `${activeCity} বিভাগের বিশেষজ্ঞ ডাক্তারের তালিকা খোঁজা হচ্ছে...`
-                          : `Finding top specialists in ${activeCity}...`}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {specialists.map((doc) => {
-                        const displayName =
-                          language === 'bn'
-                            ? doc.nameBn || doc.doctor_name || doc.nameEn
-                            : doc.doctor_name || doc.nameEn;
-                        const displayDesignation =
-                          doc.designation && doc.institute
-                            ? `${doc.designation} · ${doc.institute}`
-                            : language === 'bn'
-                              ? doc.designationAndHospitalBn
-                              : doc.designationAndHospitalEn;
-                        const displayChamber =
-                          doc.chamber_name && doc.chamber_address
-                            ? doc.chamber_name
-                                .toLowerCase()
-                                .includes(doc.chamber_address.toLowerCase())
-                              ? doc.chamber_name
-                              : `${doc.chamber_name}, ${doc.chamber_address}`
-                            : language === 'bn'
-                              ? doc.chamberNameAndAddressBn
-                              : doc.chamberNameAndAddressEn;
-                        const displayHours =
-                          doc.visiting_hours ||
-                          (language === 'bn'
-                            ? doc.visitingHoursBn
-                            : doc.visitingHoursEn);
-                        const phone = doc.appointment_phone || doc.serialPhone;
-
-                        return (
-                          <div
-                            key={doc.id}
-                            className="p-4 rounded-2xl bg-[#F4F6F4] border border-[#E4EAE6] space-y-2.5"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div>
-                                <h3 className="text-[15px] font-bold text-[#111815]">
-                                  {displayName}
-                                </h3>
-                                <p className="text-[12px] font-semibold text-[#133829]">
-                                  {doc.qualifications}
-                                </p>
-                                <p className="text-[12px] text-[#53645C]">
-                                  {displayDesignation}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                {doc.source_url && (
-                                  <a
-                                    href={doc.source_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[11px] font-semibold border border-[#133829]/15 hover:bg-[#dce6e0]"
-                                  >
-                                    <Globe className="w-3 h-3" />
-                                    <span>
-                                      {language === 'bn' ? 'ডিরেক্টরি' : 'Directory'}
-                                    </span>
-                                    <ExternalLink className="w-2.5 h-2.5" />
-                                  </a>
-                                )}
-                                <span className="px-2.5 py-1 rounded-full bg-white text-[#133829] text-[11px] font-semibold border border-[#E4EAE6]">
-                                  {doc.division || doc.city}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="text-[12px] text-[#53645C] space-y-0.5 pt-1 border-t border-[#E4EAE6]">
-                              <p>
-                                <strong className="text-[#111815]">
-                                  {language === 'bn' ? 'চেম্বার: ' : 'Chamber: '}
-                                </strong>
-                                {displayChamber}
-                              </p>
-                              <p>
-                                <strong className="text-[#111815]">
-                                  {language === 'bn'
-                                    ? 'রোগী দেখার সময়: '
-                                    : 'Visiting Hours: '}
-                                </strong>
-                                {displayHours}
-                              </p>
-                            </div>
-
-                            {phone && (
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                <a
-                                  href={`tel:${phone}`}
-                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#133829] text-white text-[12px] font-semibold hover:bg-[#0e2a1f] transition-colors tabular-nums"
-                                >
-                                  <Phone className="w-3.5 h-3.5" />
-                                  <span>
-                                    {language === 'bn'
-                                      ? `সিরিয়ালের জন্য কল: ${phone}`
-                                      : `Call Chamber for Serial: ${phone}`}
-                                  </span>
-                                </a>
-
-                                {specialistSource === 'live_web_search' && (
-                                  <span className="text-[11px] text-[#53645C] inline-flex items-center gap-1">
-                                    <CheckCircle2 className="w-3 h-3 text-[#157F4B]" />
-                                    <span>
-                                      {language === 'bn'
-                                        ? 'অনলাইন ডিরেক্টরি থেকে প্রাপ্ত'
-                                        : 'Verified online directory'}
-                                    </span>
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                <DoctorBangladeshSection
+                  recommendedSpecialtyKey={
+                    completedCaseSheet.triageOutput.recommendedSpecialtyKey
+                  }
+                  recommendedSpecialtyTitleEn={
+                    completedCaseSheet.triageOutput.recommendedSpecialtyTitleEn
+                  }
+                  recommendedSpecialtyTitleBn={
+                    completedCaseSheet.triageOutput.recommendedSpecialtyTitleBn
+                  }
+                  activeCitySlug={activeCitySlug}
+                  onChangeCitySlug={(nextSlug) => updateMemberCity(nextSlug)}
+                  language={language}
+                />
               </div>
             </div>
 
@@ -1327,10 +980,10 @@ export default function TriagePage() {
         ) : (
           <motion.div
             key="triage-intake"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className="space-y-6 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-8 md:items-start md:pt-2"
           >
             <div className="md:col-span-6 space-y-5">
@@ -1346,13 +999,15 @@ export default function TriagePage() {
                   <MapPin className="w-3.5 h-3.5 text-[#133829]" />
                   <select
                     aria-label="Select Division"
-                    value={activeCity}
+                    value={activeCitySlug}
                     onChange={(e) => updateMemberCity(e.target.value)}
                     className="bg-transparent text-[#111815] font-semibold focus:outline-none cursor-pointer"
                   >
-                    {BD_DIVISIONS.map((div) => (
-                      <option key={div.value} value={div.value}>
-                        {language === 'bn' ? div.labelBn : div.labelEn}
+                    {DOCTOR_BANGLADESH_CITIES.map((cityItem) => (
+                      <option key={cityItem.slug} value={cityItem.slug}>
+                        {language === 'bn'
+                          ? cityItem.labelBn
+                          : cityItem.labelEn}
                       </option>
                     ))}
                   </select>

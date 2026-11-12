@@ -33,6 +33,7 @@ import {
   translateClinicalTag,
 } from '@/lib/medex-normalizer';
 import {
+  caseSheetToClinicalAuditResponse,
   createDefaultBackgroundVault,
   normalizeToMemberProfile,
 } from '@/lib/clinical-triage-engine';
@@ -144,7 +145,7 @@ export default function FamilyProfilesPage() {
     return () => {
       active = false;
     };
-  }, [scanHistory]);
+  }, [scanHistory, caseSheets]);
 
   React.useEffect(() => {
     if (!selectedVerdictReport) {
@@ -168,13 +169,46 @@ export default function FamilyProfilesPage() {
         timestamp: string;
         profileId?: string;
         profileName: string;
+        checkType: 'CHECKUP' | 'MEDICINE';
         verdict: 'ALL_CLEAR' | 'NEEDS_DOCTOR_REVIEW' | 'HIGH_RISK_ALERT';
         summaryBn: string;
         summaryEn: string;
         report: ClinicalAuditResponse;
+        caseSheet?: ClinicalCaseSheet;
       }
     >();
 
+    // 1. Add all completed Check-Ups from caseSheets so check-up histories always appear in Recent Checks
+    for (const sheet of caseSheets) {
+      const matchedProfile = profiles.find((p) => p.id === sheet.memberId);
+      const profileName =
+        sheet.memberName || matchedProfile?.name || 'General Patient';
+      const symptomTitle = sheet.chiefComplaints
+        .map((c) => `${c.symptom} (${c.duration})`)
+        .join(' · ');
+      const urg = sheet.triageOutput.urgency;
+      const verdict =
+        urg === 'RED'
+          ? 'HIGH_RISK_ALERT'
+          : urg === 'GREEN'
+            ? 'ALL_CLEAR'
+            : 'NEEDS_DOCTOR_REVIEW';
+
+      map.set(sheet.id, {
+        id: sheet.id,
+        timestamp: sheet.examinedAt,
+        profileId: sheet.memberId,
+        profileName,
+        checkType: 'CHECKUP',
+        verdict,
+        summaryBn: symptomTitle || sheet.triageOutput.urgencyHeadlineBn,
+        summaryEn: symptomTitle || sheet.triageOutput.urgencyHeadlineEn,
+        report: caseSheetToClinicalAuditResponse(sheet, matchedProfile),
+        caseSheet: sheet,
+      });
+    }
+
+    // 2. Merge offlineVerdicts (Medicine verifications + Symptom Check-Ups)
     for (const ov of offlineVerdicts) {
       const resp = ov.response as ClinicalAuditResponse;
       const medList = resp.auditedMedicines || resp.auditItems || [];
@@ -189,6 +223,11 @@ export default function FamilyProfilesPage() {
         .slice(0, 3)
         .join(' · ');
 
+      const isCheckup =
+        resp.detectedMode === 'SYMPTOM_TRIAGE' ||
+        resp.detectedMode === 'CLINICAL_TRIAGE' ||
+        (medList.length === 0 && Boolean(resp.triage));
+
       const verdict =
         resp.overallSafetyVerdict ||
         (resp.overallStatus === 'DANGER_ALERT'
@@ -197,54 +236,83 @@ export default function FamilyProfilesPage() {
             ? 'NEEDS_DOCTOR_REVIEW'
             : 'ALL_CLEAR');
 
+      const existing = map.get(ov.id);
       map.set(ov.id, {
         id: ov.id,
         timestamp: ov.createdAt,
-        profileId: resp.patientContextUsed?.id,
-        profileName: ov.profileName,
+        profileId: resp.patientContextUsed?.id || existing?.profileId,
+        profileName: ov.profileName || existing?.profileName || 'General Patient',
+        checkType: isCheckup ? 'CHECKUP' : 'MEDICINE',
         verdict,
         summaryBn:
           medNames ||
           resp.overallTitleBn ||
           resp.patientSummaryBn ||
-          'ঔষধ যাচাই',
+          (isCheckup ? 'লক্ষণ চেকআপ' : 'ঔষধ যাচাই'),
         summaryEn:
           medNames ||
           resp.overallTitleEn ||
           resp.patientSummaryEn ||
-          'Medicine verification',
-        report: resp,
+          (isCheckup ? 'Symptom check-up' : 'Medicine verification'),
+        report: existing?.caseSheet ? existing.report : resp,
+        caseSheet: existing?.caseSheet,
       });
     }
 
+    // 3. Merge scanHistory items
     for (const item of scanHistory) {
       if (!map.has(item.id)) {
+        const isCheckup =
+          item.mode === 'SYMPTOM_TRIAGE' || item.mode === 'CLINICAL_TRIAGE';
+        const matchedSheet = caseSheets.find((s) => s.id === item.id);
         map.set(item.id, {
           id: item.id,
           timestamp: item.timestamp,
           profileId: item.profileId,
           profileName: item.profileName,
+          checkType: isCheckup ? 'CHECKUP' : 'MEDICINE',
           verdict: item.verdict,
           summaryBn: item.summaryBn,
           summaryEn: item.summaryEn,
-          report: {
-            detectedMode: item.mode,
-            overallStatus:
-              item.verdict === 'HIGH_RISK_ALERT'
-                ? 'DANGER_ALERT'
-                : item.verdict === 'NEEDS_DOCTOR_REVIEW'
-                  ? 'CAUTION_NEEDED'
-                  : 'ALL_SAFE',
-            overallSafetyVerdict: item.verdict,
-            overallTitleBn: item.summaryBn,
-            overallTitleEn: item.summaryEn,
-            patientSummaryBn: item.summaryBn,
-            patientSummaryEn: item.summaryEn,
-            auditItems: [],
-            auditedMedicines: [],
-            questionsForDoctor: [],
-            timestamp: item.timestamp,
-          },
+          caseSheet: matchedSheet,
+          report: matchedSheet
+            ? caseSheetToClinicalAuditResponse(matchedSheet)
+            : {
+                detectedMode: item.mode,
+                overallStatus:
+                  item.verdict === 'HIGH_RISK_ALERT'
+                    ? 'DANGER_ALERT'
+                    : item.verdict === 'NEEDS_DOCTOR_REVIEW'
+                      ? 'CAUTION_NEEDED'
+                      : 'ALL_SAFE',
+                overallSafetyVerdict: item.verdict,
+                overallTitleBn: item.summaryBn,
+                overallTitleEn: item.summaryEn,
+                patientSummaryBn: item.summaryBn,
+                patientSummaryEn: item.summaryEn,
+                auditItems: [],
+                auditedMedicines: [],
+                questionsForDoctor: [],
+                triage: isCheckup
+                  ? {
+                      urgency:
+                        item.verdict === 'HIGH_RISK_ALERT'
+                          ? 'EMERGENCY'
+                          : item.verdict === 'ALL_CLEAR'
+                            ? 'ROUTINE'
+                            : 'SOON',
+                      urgencyLevel:
+                        item.verdict === 'HIGH_RISK_ALERT'
+                          ? 'EMERGENCY'
+                          : item.verdict === 'ALL_CLEAR'
+                            ? 'ROUTINE'
+                            : 'SOON',
+                      reasoningBn: item.summaryBn,
+                      reasoningEn: item.summaryEn,
+                    }
+                  : undefined,
+                timestamp: item.timestamp,
+              },
         });
       }
     }
@@ -253,7 +321,7 @@ export default function FamilyProfilesPage() {
       (a, b) =>
         new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     );
-  }, [offlineVerdicts, scanHistory]);
+  }, [offlineVerdicts, scanHistory, caseSheets, profiles]);
 
   const handleClearAllHistory = () => {
     clearScanHistory();
@@ -441,11 +509,36 @@ export default function FamilyProfilesPage() {
         {selectedVerdictReport ? (
           <motion.div
             key="offline-verdict-dashboard"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="space-y-3"
           >
+            {(() => {
+              const linkedCheck = mergedRecentChecks.find(
+                (c) => c.report === selectedVerdictReport && c.caseSheet
+              );
+              if (!linkedCheck?.caseSheet) return null;
+              return (
+                <div className="flex items-center justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedCaseSheetForModal(linkedCheck.caseSheet!)
+                    }
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#133829] text-white text-[12px] font-semibold hover:bg-[#0e2a1f] transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>
+                      {language === 'bn'
+                        ? 'ডাক্তারের কেস শিট দেখুন (A4)'
+                        : 'View & Print Case Sheet (A4)'}
+                    </span>
+                  </button>
+                </div>
+              );
+            })()}
             <VerdictDashboard
               result={selectedVerdictReport}
               language={language}
@@ -455,36 +548,47 @@ export default function FamilyProfilesPage() {
         ) : (
           <motion.div
             key="family-profiles-overview"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
             className="space-y-6 pb-8"
           >
-            {/* Editorial Heading + Patient / Pharmacy Partner Mode Switcher */}
+            {/* Editorial Heading + Patient / Pharmacy Partner Switcher */}
             <div className="pt-2 flex flex-wrap items-end justify-between gap-4">
               <h1 className="text-[34px] lg:text-[40px] leading-[1.12] font-bold tracking-tight text-[#111815]">
                 {activeViewTab === 'partner'
                   ? language === 'bn'
-                    ? 'ফার্মেসি পার্টনার কাউন্টার'
-                    : 'Pharmacy Partner Mode'
+                    ? 'ফার্মেসি পার্টনার'
+                    : 'Pharmacy Partner'
                   : language === 'bn'
                     ? 'পরিবারের প্রোফাইল'
                     : 'Family profiles'}
               </h1>
 
-              {/* Clean Segmented Switcher: Patient Profiles vs Pharmacy Partner Counter */}
-              <div className="bg-white rounded-full p-1 border border-[#E4EAE6] inline-flex items-center gap-1 shadow-2xs">
+              {/* Clean Segmented Switcher with Animated Pill: Family Profiles vs Pharmacy Partner */}
+              <div className="bg-white rounded-full p-1 border border-[#E4EAE6] inline-flex items-center gap-1 shadow-2xs relative">
                 <button
                   type="button"
                   onClick={() => setActiveViewTab('patient')}
                   className={cn(
-                    'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition-colors cursor-pointer',
+                    'relative inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition-colors cursor-pointer z-10',
                     activeViewTab === 'patient'
-                      ? 'bg-[#133829] text-white'
+                      ? 'text-white'
                       : 'text-[#53645C] hover:text-[#111815]'
                   )}
                 >
+                  {activeViewTab === 'patient' && (
+                    <motion.span
+                      layoutId="profiles-partner-switcher-pill"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 420,
+                        damping: 32,
+                      }}
+                      className="absolute inset-0 rounded-full bg-[#133829] -z-10"
+                    />
+                  )}
                   <Users className="w-3.5 h-3.5" />
                   <span>
                     {language === 'bn' ? 'রোগী প্রোফাইল' : 'Family Profiles'}
@@ -494,30 +598,57 @@ export default function FamilyProfilesPage() {
                   type="button"
                   onClick={() => setActiveViewTab('partner')}
                   className={cn(
-                    'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition-colors cursor-pointer',
+                    'relative inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition-colors cursor-pointer z-10',
                     activeViewTab === 'partner'
-                      ? 'bg-[#133829] text-white'
+                      ? 'text-white'
                       : 'text-[#53645C] hover:text-[#111815]'
                   )}
                 >
+                  {activeViewTab === 'partner' && (
+                    <motion.span
+                      layoutId="profiles-partner-switcher-pill"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 420,
+                        damping: 32,
+                      }}
+                      className="absolute inset-0 rounded-full bg-[#133829] -z-10"
+                    />
+                  )}
                   <Store className="w-3.5 h-3.5" />
                   <span>
                     {language === 'bn'
-                      ? 'ফার্মেসি পার্টনার মোড'
-                      : 'Pharmacy Partner Mode'}
+                      ? 'ফার্মেসি পার্টনার'
+                      : 'Pharmacy Partner'}
                   </span>
                 </button>
               </div>
             </div>
 
-            {activeViewTab === 'partner' ? (
-              <PharmacyPartnerMode
-                language={language}
-                onClosePartnerMode={() => setActiveViewTab('patient')}
-              />
-            ) : (
-              /* Horizontal Tablet & Desktop Split Layout: 7 cols Profiles & Editor / 5 cols Saved Case Sheets & Recent Checks */
-              <div className="space-y-6 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-8 md:items-start">
+            <AnimatePresence mode="wait" initial={false}>
+              {activeViewTab === 'partner' ? (
+                <motion.div
+                  key="pharmacy-partner-view"
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <PharmacyPartnerMode
+                    language={language}
+                    onClosePartnerMode={() => setActiveViewTab('patient')}
+                  />
+                </motion.div>
+              ) : (
+                /* Horizontal Tablet & Desktop Split Layout: 7 cols Profiles & Editor / 5 cols Saved Case Sheets & Recent Checks */
+                <motion.div
+                  key="family-profiles-view"
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 20 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="space-y-6 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-8 md:items-start"
+                >
                 {/* Left Column (7 cols): Profile Cards Grid + Add Member Button + Editor */}
                 <div className="md:col-span-7 space-y-4 relative">
                   {profiles.length === 0 && !editingProfile && (
@@ -1513,6 +1644,7 @@ export default function FamilyProfilesPage() {
                               ? check.summaryBn
                               : check.summaryEn;
                           const title = sanitizeClinicalText(rawTitle, 90);
+                          const isCheckup = check.checkType === 'CHECKUP';
 
                           return (
                             <button
@@ -1531,10 +1663,28 @@ export default function FamilyProfilesPage() {
                                   className="w-2.5 h-2.5 rounded-full shrink-0"
                                   style={{ backgroundColor: dotColor }}
                                 />
-                                <div className="min-w-0">
-                                  <p className="text-[14px] font-bold text-[#111815] truncate">
-                                    {title}
-                                  </p>
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className={cn(
+                                        'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0',
+                                        isCheckup
+                                          ? 'bg-[#EAF0EC] text-[#133829]'
+                                          : 'bg-[#F4F6F4] text-[#53645C]'
+                                      )}
+                                    >
+                                      {isCheckup
+                                        ? language === 'bn'
+                                          ? 'চেকআপ'
+                                          : 'Check-Up'
+                                        : language === 'bn'
+                                          ? 'ঔষধ যাচাই'
+                                          : 'Medicine'}
+                                    </span>
+                                    <p className="text-[14px] font-bold text-[#111815] truncate">
+                                      {title}
+                                    </p>
+                                  </div>
                                   <p className="text-[12px] text-[#64706A]">
                                     {sanitizeClinicalText(
                                       check.profileName,
@@ -1552,31 +1702,32 @@ export default function FamilyProfilesPage() {
                     )}
                   </div>
                 </div>
-              </div>
-            )}
-
-            {/* Printable & Shareable Case Sheet Modal from Profile History */}
-            {selectedCaseSheetForModal && (
-              <DoctorCaseSheetModal
-                isOpen={Boolean(selectedCaseSheetForModal)}
-                onClose={() => setSelectedCaseSheetForModal(null)}
-                caseSheet={selectedCaseSheetForModal}
-                memberProfile={normalizeToMemberProfile(
-                  profiles.find(
-                    (p) => p.id === selectedCaseSheetForModal.memberId
-                  ) || profiles[0]
-                )}
-                language={language}
-                onUpdateParticulars={() => {}}
-                onShareCodeSaved={(updated) => {
-                  saveCaseSheet(updated);
-                  setSelectedCaseSheetForModal(updated);
-                }}
-              />
-            )}
+              </motion.div>
+              )}
+            </AnimatePresence>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Printable & Shareable Case Sheet Modal from Profile History */}
+      {selectedCaseSheetForModal && (
+        <DoctorCaseSheetModal
+          isOpen={Boolean(selectedCaseSheetForModal)}
+          onClose={() => setSelectedCaseSheetForModal(null)}
+          caseSheet={selectedCaseSheetForModal}
+          memberProfile={normalizeToMemberProfile(
+            profiles.find(
+              (p) => p.id === selectedCaseSheetForModal.memberId
+            ) || profiles[0]
+          )}
+          language={language}
+          onUpdateParticulars={() => {}}
+          onShareCodeSaved={(updated) => {
+            saveCaseSheet(updated);
+            setSelectedCaseSheetForModal(updated);
+          }}
+        />
+      )}
     </GlassContainer>
   );
 }

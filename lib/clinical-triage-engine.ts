@@ -5,6 +5,7 @@ import type {
   ClinicalTriageRequestPayload,
   ClinicalTriageResponsePayload,
   DifferentialDiagnosisItem,
+  DoctorBangladeshCitySlug,
   ExtractedEntityBadge,
   HPIStructured,
   MaritalStatusOption,
@@ -17,7 +18,11 @@ import type {
   TriageAnswerSubmission,
   TriageOutputStructured,
 } from '@/types/clinical-case-sheet';
-import type { PatientProfile } from '@/types/medical';
+import type {
+  ClinicalAuditResponse,
+  PatientProfile,
+} from '@/types/medical';
+import { normalizeDoctorBangladeshCitySlug } from '@/lib/doctor-bangladesh-engine';
 
 export const BANGLADESH_DIVISIONS: BangladeshDivision[] = [
   'Dhaka',
@@ -262,6 +267,12 @@ export function normalizeToMemberProfile(
   const resolvedDivision = normalizeBangladeshDivision(
     raw?.preferredDivision || raw?.backgroundVault?.city || 'Rajshahi'
   );
+  const resolvedCitySlug: DoctorBangladeshCitySlug =
+    raw?.preferredCitySlug
+      ? normalizeDoctorBangladeshCitySlug(raw.preferredCitySlug)
+      : normalizeDoctorBangladeshCitySlug(
+          raw?.backgroundVault?.city || resolvedDivision
+        );
 
   const defaultVault = createDefaultBackgroundVault(resolvedDivision);
   const incomingVault = raw?.backgroundVault;
@@ -322,6 +333,7 @@ export function normalizeToMemberProfile(
     pregnancyOrLactation: isPregnant,
     isPregnantOrLactating: isPregnant,
     preferredDivision: resolvedDivision,
+    preferredCitySlug: resolvedCitySlug,
     conditions: dedupedConditions,
     chronicConditions: dedupedConditions,
     allergies: dedupedAllergies,
@@ -451,6 +463,11 @@ export function mergeProfileAutoUpdates(
     nextVault.city = normalizeBangladeshDivision(incomingDivision);
     labels.push(`Division: ${nextVault.city}`);
   }
+  const nextCitySlug = updates.preferredCitySlug
+    ? normalizeDoctorBangladeshCitySlug(updates.preferredCitySlug)
+    : incomingDivision
+      ? normalizeDoctorBangladeshCitySlug(incomingDivision)
+      : current.preferredCitySlug;
 
   if (Array.isArray(updates.pastSurgicalHistoryToAdd)) {
     for (const s of updates.pastSurgicalHistoryToAdd) {
@@ -531,6 +548,8 @@ export function mergeProfileAutoUpdates(
 
   const updatedProfile = normalizeToMemberProfile({
     ...current,
+    preferredDivision: normalizeBangladeshDivision(nextVault.city),
+    preferredCitySlug: nextCitySlug,
     isPregnantOrBreastfeeding: nextPregnant,
     conditions: nextConditions,
     allergies: nextAllergies,
@@ -2677,4 +2696,96 @@ export function parseLiveWebSpecialistsJson(
       };
     })
     .filter((doc): doc is SpecialistDoctorItem => doc !== null);
+}
+
+/**
+ * Converts a completed `ClinicalCaseSheet` into a rich `ClinicalAuditResponse`
+ * so Check-Up histories render with full triage details in Recent Checks (`VerdictDashboard`).
+ */
+export function caseSheetToClinicalAuditResponse(
+  sheet: ClinicalCaseSheet,
+  profile?: Partial<PatientProfile>
+): ClinicalAuditResponse {
+  const urg = sheet.triageOutput.urgency;
+  const overallSafetyVerdict =
+    urg === 'RED'
+      ? 'HIGH_RISK_ALERT'
+      : urg === 'GREEN'
+        ? 'ALL_CLEAR'
+        : 'NEEDS_DOCTOR_REVIEW';
+  const overallStatus =
+    urg === 'RED'
+      ? 'DANGER_ALERT'
+      : urg === 'GREEN'
+        ? 'ALL_SAFE'
+        : 'CAUTION_NEEDED';
+
+  const symptomSummary = sheet.chiefComplaints
+    .map((c) => `${c.symptom} (${c.duration})`)
+    .join(' · ');
+
+  const likelyCauses = sheet.triageOutput.differentialDiagnoses.map((d) => ({
+    nameEn: d.conditionNameEn,
+    nameBn: d.conditionNameBn,
+    categoryEn: d.conditionNameEn,
+    categoryBn: d.conditionNameBn,
+    probabilityNoteEn: d.likelihood,
+    probabilityNoteBn:
+      d.likelihood === 'High'
+        ? 'সম্ভাবনা বেশি'
+        : d.likelihood === 'Moderate'
+          ? 'মাঝারি সম্ভাবনা'
+          : 'সম্ভাব্য',
+    explanationEn: d.explanationEn,
+    explanationBn: d.explanationBn,
+  }));
+
+  const questionsEn = [
+    ...sheet.triageOutput.preConsultationSafetyNotesEn,
+    ...sheet.triageOutput.suggestedPreliminaryWorkup.map(
+      (w) => `Suggested test to discuss: ${w}`
+    ),
+  ];
+  const questionsBn = [
+    ...sheet.triageOutput.preConsultationSafetyNotesBn,
+    ...sheet.triageOutput.suggestedPreliminaryWorkup.map(
+      (w) => `ডাক্তারের সাথে আলোচনা করুন (পরীক্ষা): ${w}`
+    ),
+  ];
+
+  return {
+    detectedMode: 'SYMPTOM_TRIAGE',
+    overallStatus,
+    overallSafetyVerdict,
+    overallTitleEn: symptomSummary || sheet.triageOutput.urgencyHeadlineEn,
+    overallTitleBn: symptomSummary || sheet.triageOutput.urgencyHeadlineBn,
+    overallSummaryEn: sheet.triageOutput.urgencyHeadlineEn,
+    overallSummaryBn: sheet.triageOutput.urgencyHeadlineBn,
+    patientSummaryEn: sheet.hpiClinicalProse,
+    patientSummaryBn: sheet.triageOutput.urgencyHeadlineBn,
+    patientContextUsed: profile as PatientProfile | undefined,
+    auditItems: [],
+    auditedMedicines: [],
+    questionsForDoctor: questionsEn,
+    questionsForDoctorEn: questionsEn,
+    questionsForDoctorBn: questionsBn,
+    triage: {
+      urgency:
+        urg === 'RED' ? 'EMERGENCY' : urg === 'GREEN' ? 'ROUTINE' : 'SOON',
+      urgencyLevel:
+        urg === 'RED' ? 'EMERGENCY' : urg === 'GREEN' ? 'ROUTINE' : 'SOON',
+      recommendedDepartmentEn: sheet.triageOutput.recommendedSpecialtyTitleEn,
+      recommendedDepartmentBn: sheet.triageOutput.recommendedSpecialtyTitleBn,
+      recommendedSpecialistEn: sheet.triageOutput.recommendedSpecialtyTitleEn,
+      recommendedSpecialistBn: sheet.triageOutput.recommendedSpecialtyTitleBn,
+      reasoningEn: sheet.hpiClinicalProse,
+      reasoningBn: sheet.triageOutput.urgencyHeadlineBn,
+      possibleConditionCategories: likelyCauses,
+      likelyCauses,
+      questionsForDoctorEn: questionsEn,
+      questionsForDoctorBn: questionsBn,
+    },
+    timestamp: sheet.examinedAt,
+    processedAt: sheet.examinedAt,
+  };
 }

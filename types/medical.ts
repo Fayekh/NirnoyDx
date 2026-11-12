@@ -1,5 +1,6 @@
 import type {
   BangladeshDivision,
+  DoctorBangladeshCitySlug,
   MemberBackgroundVault,
   MemberProfile,
   ClinicalCaseSheet,
@@ -8,6 +9,7 @@ import type {
 
 export type {
   BangladeshDivision,
+  DoctorBangladeshCitySlug,
   MemberBackgroundVault,
   MemberProfile,
   ClinicalCaseSheet,
@@ -43,6 +45,7 @@ export interface PatientProfile {
   sex?: PatientGender;
   weightKg?: number;
   preferredDivision?: BangladeshDivision;
+  preferredCitySlug?: DoctorBangladeshCitySlug;
   chronicConditions: ChronicConditionTag[];
   conditions?: string[];
   allergies: string[];

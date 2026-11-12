@@ -18,6 +18,7 @@ import {
   mergeProfileAutoUpdates,
   createDefaultBackgroundVault,
 } from '@/lib/clinical-triage-engine';
+import { getCityHubMetadata } from '@/lib/doctor-bangladesh-engine';
 import {
   saveOfflineMemberProfiles,
   getOfflineMemberProfiles,
@@ -64,6 +65,7 @@ function syncPatientAndMemberProfile(raw: Partial<PatientProfile>): PatientProfi
     gender: member.sex,
     sex: member.sex,
     preferredDivision: member.preferredDivision,
+    preferredCitySlug: member.preferredCitySlug,
     pregnancyOrLactation: member.isPregnantOrBreastfeeding,
     isPregnantOrBreastfeeding: member.isPregnantOrBreastfeeding,
     chronicConditions: member.conditions,
@@ -282,14 +284,16 @@ export function PatientStoreProvider({
 
   const updateMemberCity = useCallback(
     (city: string) => {
+      const cityMeta = getCityHubMetadata(city);
       setProfiles((prev) => {
         if (prev.length === 0) {
           const seeded = syncPatientAndMemberProfile({
             ...GENERAL_PATIENT_PROFILE,
-            preferredDivision: city as PatientProfile['preferredDivision'],
+            preferredDivision: cityMeta.division,
+            preferredCitySlug: cityMeta.slug,
             backgroundVault: {
-              ...createDefaultBackgroundVault(city),
-              city,
+              ...createDefaultBackgroundVault(cityMeta.labelEn),
+              city: cityMeta.labelEn,
             },
           });
           return [seeded];
@@ -300,10 +304,11 @@ export function PatientStoreProvider({
           const member = normalizeToMemberProfile(p);
           return syncPatientAndMemberProfile({
             ...p,
-            preferredDivision: city as PatientProfile['preferredDivision'],
+            preferredDivision: cityMeta.division,
+            preferredCitySlug: cityMeta.slug,
             backgroundVault: {
               ...member.backgroundVault,
-              city,
+              city: cityMeta.labelEn,
             },
           });
         });

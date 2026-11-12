@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion } from 'motion/react';
 import { ShieldCheck, Activity, Pill, Users } from 'lucide-react';
-import { LIQUID_SPRING } from '@/components/ui/liquid-glass';
 import {
   usePatientStore,
   DEFAULT_FAMILY_PROFILES,
@@ -73,13 +72,21 @@ interface AppShellProps {
     | ((props: AppShellRenderProps) => React.ReactNode);
 }
 
+function getTabIndexForPath(pathname: string): number {
+  if (pathname === '/') return 0;
+  const idx = NAV_ITEMS.findIndex(
+    (item) =>
+      item.href !== '/' &&
+      (pathname === item.href || pathname.startsWith(`${item.href}/`))
+  );
+  return idx === -1 ? 0 : idx;
+}
+
 /**
- * KureNix Minimal Sage & Deep Forest Shared Navigation & Header Shell
+ * NirnoyDx Minimal Sage & Deep Forest Shared Navigation & Header Shell
  * - Top Header: Brand wordmark on left + Language pill switcher on right
- * - Single Floating Pill Navbar at the bottom of the visible screen:
- *   - Mobile (< 640px): Icon-only floating dock for clean, uncluttered spacing
- *   - Tablet & Desktop (>= 640px): Icon + label pill dock, dynamically anchored to
- *     the visible viewport even inside tall tablet preview iframes.
+ * - Single Floating Pill Navbar at the bottom of the visible screen with strictly
+ *   horizontal left-to-right / right-to-left sliding indicator and directional page transitions.
  */
 export function AppShell({ wash = 'none', children }: AppShellProps) {
   const pathname = usePathname() || '/';
@@ -95,10 +102,73 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
 
   const viewportProbeRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
+  const navContainerRef = useRef<HTMLElement | null>(null);
+  const tabRefs = useRef<(HTMLAnchorElement | null)[]>([]);
   const prevLanguageRef = useRef(language);
-  const [clippedBottomOffset, setClippedBottomOffset] = useState(0);
+  const prevTabIndexRef = useRef<number>(getTabIndexForPath(pathname));
 
-  // Trigger a slick, quick, smooth transition across the workspace whenever language switches
+  const [clippedBottomOffset, setClippedBottomOffset] = useState(0);
+  const [pillMetrics, setPillMetrics] = useState<{
+    left: number;
+    width: number;
+    ready: boolean;
+  }>({ left: 6, width: 0, ready: false });
+
+  const activeTabIndex = getTabIndexForPath(pathname);
+
+  // Measure active tab horizontal position (`offsetLeft` & `offsetWidth`) so the nav pill
+  // ONLY animates horizontally (left-to-right or right-to-left) and NEVER jumps vertically from below.
+  const updateNavPillMetrics = React.useCallback(() => {
+    const activeEl = tabRefs.current[activeTabIndex];
+    if (!activeEl) return;
+    setPillMetrics({
+      left: activeEl.offsetLeft,
+      width: activeEl.offsetWidth,
+      ready: true,
+    });
+  }, [activeTabIndex]);
+
+  useLayoutEffect(() => {
+    updateNavPillMetrics();
+  }, [updateNavPillMetrics, language, pathname]);
+
+  useEffect(() => {
+    window.addEventListener('resize', updateNavPillMetrics);
+    return () => window.removeEventListener('resize', updateNavPillMetrics);
+  }, [updateNavPillMetrics]);
+
+  // Directional horizontal slide transition on `<main>` when switching between tabs
+  // Left -> Right tab (e.g. Verify -> Check-Up): content glides in horizontally from right
+  // Right -> Left tab (e.g. Profiles -> Medicines): content glides in horizontally from left
+  useEffect(() => {
+    const prevIdx = prevTabIndexRef.current;
+    const nextIdx = activeTabIndex;
+    if (prevIdx === nextIdx) return;
+    prevTabIndexRef.current = nextIdx;
+
+    const el = mainRef.current;
+    if (!el || typeof el.animate !== 'function') return;
+
+    const direction = nextIdx > prevIdx ? 1 : -1;
+    el.animate(
+      [
+        {
+          opacity: 0.45,
+          transform: `translate3d(${direction * 22}px, 0px, 0px)`,
+        },
+        {
+          opacity: 1,
+          transform: 'translate3d(0px, 0px, 0px)',
+        },
+      ],
+      {
+        duration: 220,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      }
+    );
+  }, [activeTabIndex]);
+
+  // Trigger a smooth transition across the workspace whenever language switches
   useEffect(() => {
     if (prevLanguageRef.current === language) return;
     prevLanguageRef.current = language;
@@ -107,18 +177,16 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
     el.animate(
       [
         {
-          opacity: 0.28,
-          transform: 'translateY(3px) scale(0.997)',
-          filter: 'blur(2px)',
+          opacity: 0.35,
+          transform: 'translate3d(0px, 0px, 0px) scale(0.997)',
         },
         {
           opacity: 1,
-          transform: 'translateY(0px) scale(1)',
-          filter: 'blur(0px)',
+          transform: 'translate3d(0px, 0px, 0px) scale(1)',
         },
       ],
       {
-        duration: 190,
+        duration: 180,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }
     );
@@ -153,7 +221,6 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
 
     observer.observe(probe);
 
-    // Re-sample periodically when inside a taller tablet emulator frame so parent scroll updates immediately
     const interval = window.setInterval(() => {
       if (!probe) return;
       observer.unobserve(probe);
@@ -176,11 +243,6 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
           ? 'wash-danger-rose'
           : 'wash-default-forest';
 
-  const isRouteActive = (href: string) => {
-    if (href === '/') return pathname === '/';
-    return pathname === href || pathname.startsWith(`${href}/`);
-  };
-
   return (
     <div
       className={cn(
@@ -195,10 +257,10 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
         className="fixed inset-0 pointer-events-none -z-10"
       />
 
-      {/* Ambient Deep Forest Green (#133829) Background Touches (Subtle & Balanced on Mobile) */}
+      {/* Ambient Deep Forest Green (#133829) Background Touches */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 pointer-events-none overflow-hidden z-0"
+        className="fixed inset-0 pointer-events-none overflow-hidden z-0 print:hidden"
       >
         <div className="absolute -top-20 -right-16 h-[220px] w-[220px] sm:h-[380px] sm:w-[380px] rounded-full bg-[#133829]/[0.04] sm:bg-[#133829]/[0.065] blur-3xl" />
         <div className="hidden sm:block absolute -top-24 -left-20 h-[340px] w-[340px] rounded-full bg-[#133829]/[0.05] blur-3xl" />
@@ -209,7 +271,7 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
       {/* ====================================================================
           TOP HEADER BAR (Brand Wordmark | বাংলা/EN Switcher)
          ==================================================================== */}
-      <header className="relative z-10 mx-auto w-full max-w-[540px] md:max-w-4xl lg:max-w-6xl xl:max-w-7xl px-4 pt-3.5 pb-1 sm:px-6 lg:px-10 lg:pt-5 flex items-center justify-between gap-4">
+      <header className="relative z-10 mx-auto w-full max-w-[540px] md:max-w-4xl lg:max-w-6xl xl:max-w-7xl px-4 pt-3.5 pb-1 sm:px-6 lg:px-10 lg:pt-5 flex items-center justify-between gap-4 print:hidden">
         {/* Left: Brand Wordmark */}
         <Link
           href="/"
@@ -229,59 +291,46 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
           </span>
         </Link>
 
-        {/* Right: Language Pill Switcher (বাংলা | EN) with Smooth Sliding Pill */}
+        {/* Right: Language Pill Switcher (বাংলা | EN) */}
         <div
           role="group"
           aria-label="Language Toggle"
-          className="bg-white/90 backdrop-blur-md rounded-full p-1 border border-[#D5E1DA] inline-flex items-center gap-0.5 shrink-0 shadow-2xs"
+          className="relative bg-white/90 backdrop-blur-md rounded-full p-1 border border-[#D5E1DA] inline-grid grid-cols-2 items-center shrink-0 shadow-2xs"
         >
+          <motion.span
+            initial={false}
+            animate={{ x: language === 'bn' ? '0%' : '100%' }}
+            transition={{
+              type: 'spring',
+              stiffness: 500,
+              damping: 36,
+              mass: 0.6,
+            }}
+            className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-[#133829]"
+          />
           <button
             type="button"
             onClick={() => setLanguage('bn')}
             className={cn(
-              'relative rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-150 cursor-pointer font-bangla whitespace-nowrap',
+              'relative z-10 rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-150 cursor-pointer font-bangla whitespace-nowrap text-center',
               language === 'bn'
                 ? 'text-white'
                 : 'text-[#53645C] hover:text-[#111815]'
             )}
           >
-            {language === 'bn' && (
-              <motion.span
-                layoutId="lang-toggle-pill"
-                transition={{
-                  type: 'spring',
-                  stiffness: 520,
-                  damping: 36,
-                  mass: 0.6,
-                }}
-                className="absolute inset-0 rounded-full bg-[#133829]"
-              />
-            )}
-            <span className="relative z-10">বাংলা</span>
+            বাংলা
           </button>
           <button
             type="button"
             onClick={() => setLanguage('en')}
             className={cn(
-              'relative rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap',
+              'relative z-10 rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap text-center',
               language === 'en'
                 ? 'text-white'
                 : 'text-[#53645C] hover:text-[#111815]'
             )}
           >
-            {language === 'en' && (
-              <motion.span
-                layoutId="lang-toggle-pill"
-                transition={{
-                  type: 'spring',
-                  stiffness: 520,
-                  damping: 36,
-                  mass: 0.6,
-                }}
-                className="absolute inset-0 rounded-full bg-[#133829]"
-              />
-            )}
-            <span className="relative z-10">EN</span>
+            EN
           </button>
         </div>
       </header>
@@ -307,41 +356,56 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
 
       {/* ====================================================================
           SINGLE FLOATING PILL NAVBAR AT THE BOTTOM OF THE VISIBLE SCREEN
-          - Mobile (< 640px): Icon-only buttons (no text) for clean spacing
-          - Tablet & Desktop (>= 640px): Icon + label pill buttons
+          Uses a single persistent horizontal indicator (`x` + `width` only)
+          so switching tabs from left-to-right or right-to-left glides
+          purely horizontally and never jumps up from beneath.
          ==================================================================== */}
       <div
         style={{ bottom: `${16 + clippedBottomOffset}px` }}
-        className="fixed inset-x-0 z-50 flex justify-center px-4 pointer-events-none transition-[bottom] duration-150 ease-out"
+        className="fixed inset-x-0 z-50 flex justify-center px-4 pointer-events-none print:hidden"
       >
         <nav
+          ref={navContainerRef}
           aria-label="Primary Navigation"
-          className="pointer-events-auto inline-flex items-center justify-center gap-2 sm:gap-1 rounded-full bg-white/95 backdrop-blur-xl border border-[#DCE5DF] p-1.5 shadow-[0_14px_34px_-10px_rgba(19,56,41,0.2)]"
+          className="relative pointer-events-auto inline-flex items-center justify-center gap-2 sm:gap-1 rounded-full bg-white/95 backdrop-blur-xl border border-[#DCE5DF] p-1.5 shadow-[0_14px_34px_-10px_rgba(19,56,41,0.2)]"
         >
-          {NAV_ITEMS.map((item) => {
-            const active = isRouteActive(item.href);
+          {pillMetrics.ready && pillMetrics.width > 0 && (
+            <motion.span
+              initial={false}
+              animate={{
+                x: pillMetrics.left,
+                width: pillMetrics.width,
+              }}
+              transition={{
+                type: 'spring',
+                stiffness: 440,
+                damping: 34,
+                mass: 0.65,
+              }}
+              className="pointer-events-none absolute top-1.5 bottom-1.5 left-0 rounded-full bg-[#133829] shadow-xs"
+            />
+          )}
+
+          {NAV_ITEMS.map((item, idx) => {
+            const active = idx === activeTabIndex;
             const Icon = item.icon;
             const label = language === 'bn' ? item.labelBn : item.labelEn;
             return (
               <Link
                 key={item.href}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
                 href={item.href}
                 aria-label={label}
                 title={label}
                 className={cn(
-                  'relative inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 sm:px-4 sm:py-2 text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 select-none',
+                  'relative z-10 inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 sm:px-4 sm:py-2 text-[13px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 select-none',
                   active
                     ? 'text-white'
                     : 'text-[#53645C] hover:text-[#111815]'
                 )}
               >
-                {active && (
-                  <motion.span
-                    layoutId="floating-bottom-nav-pill"
-                    transition={LIQUID_SPRING}
-                    className="absolute inset-0 rounded-full bg-[#133829] shadow-xs"
-                  />
-                )}
                 <Icon className="relative z-10 h-5 w-5 sm:h-4 sm:w-4 shrink-0" />
                 <span className="relative z-10 hidden sm:inline">
                   {label}

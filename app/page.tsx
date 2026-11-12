@@ -194,10 +194,10 @@ export default function VerifyMedicinePage() {
         ) : (
           <motion.div
             key="verify-intake"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className="space-y-6 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-8 md:items-stretch md:pt-2"
           >
             {/* Left Column on Tablet & Desktop: Patient Selector, Editorial Heading, Clinical Context & Verify CTA */}
@@ -214,24 +214,14 @@ export default function VerifyMedicinePage() {
                 </div>
 
                 {/* Editorial Two-Line Heading */}
-                <motion.h1
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.05 }}
-                  className="text-[34px] lg:text-[42px] leading-[1.12] font-bold tracking-tight text-[#111815] whitespace-pre-line"
-                >
+                <h1 className="text-[34px] lg:text-[42px] leading-[1.12] font-bold tracking-tight text-[#111815] whitespace-pre-line">
                   {language === 'bn'
                     ? 'নিজের ঔষধ\nযাচাই করুন'
                     : 'Check before\nyou take.'}
-                </motion.h1>
+                </h1>
 
                 {/* Active Patient Safety Context Card (Visible on Tablet & Desktop) */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.1 }}
-                  className="hidden md:block glass-card p-5 space-y-3"
-                >
+                <div className="hidden md:block glass-card p-5 space-y-3">
                   {profiles.length > 0 ? (
                     <>
                       <div className="relative z-10 flex items-center justify-between">
@@ -338,7 +328,7 @@ export default function VerifyMedicinePage() {
                       </span>
                     </div>
                   </div>
-                </motion.div>
+                </div>
               </div>
 
               {/* Mobile-only Concentric Camera Upload Tray */}
@@ -352,12 +342,7 @@ export default function VerifyMedicinePage() {
               </div>
 
               {/* Bottom Controls: Voice/Text Input Bar + Primary Verify CTA in Crisp White Card on Mobile & Desktop */}
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, delay: 0.14 }}
-                className="space-y-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#E4EAE6] shadow-2xs"
-              >
+              <div className="space-y-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#E4EAE6] shadow-2xs">
                 <p className="block text-[12px] font-semibold uppercase tracking-wider text-[#64706A]">
                   {language === 'bn'
                     ? 'লক্ষণ বা ঔষধের নাম (ঐচ্ছিক)'
@@ -428,23 +413,18 @@ export default function VerifyMedicinePage() {
                     </>
                   )}
                 </button>
-              </motion.div>
+              </div>
             </div>
 
             {/* Right Column on Tablet & Desktop: Glassmorphic Concentric Circle Camera & 12-Image Upload Studio */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.35, delay: 0.06 }}
-              className="hidden md:flex md:col-span-6 flex-col justify-center min-h-[430px]"
-            >
+            <div className="hidden md:flex md:col-span-6 flex-col justify-center min-h-[430px]">
               <SmartUploadTray
                 images={images}
                 onImagesChange={setImages}
                 language={language}
                 maxImages={12}
               />
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

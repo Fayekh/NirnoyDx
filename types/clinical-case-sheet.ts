@@ -1,18 +1,27 @@
 export type SpecialtyKey =
-  | 'GASTROENTEROLOGY'
-  | 'HEPATOBILIARY_SURGERY'
   | 'INTERNAL_MEDICINE'
   | 'CARDIOLOGY'
+  | 'GASTROENTEROLOGY'
+  | 'HEPATOBILIARY_SURGERY'
+  | 'HEPATOLOGY'
+  | 'GENERAL_SURGERY'
+  | 'COLORECTAL_SURGERY'
   | 'GYNECOLOGY'
-  | 'NEPHROLOGY'
-  | 'PULMONOLOGY'
-  | 'NEUROMEDICINE'
-  | 'ORTHOPEDICS'
   | 'PEDIATRICS'
-  | 'DERMATOLOGY'
+  | 'ORTHOPEDICS'
   | 'ENT'
+  | 'OPHTHALMOLOGY'
+  | 'DERMATOLOGY'
+  | 'NEUROMEDICINE'
+  | 'NEUROSURGERY'
+  | 'NEPHROLOGY'
   | 'UROLOGY'
-  | 'ONCOLOGY';
+  | 'PULMONOLOGY'
+  | 'ENDOCRINOLOGY'
+  | 'PHYSICAL_MEDICINE'
+  | 'ONCOLOGY'
+  | 'PSYCHIATRY'
+  | 'DENTISTRY';
 
 export type BangladeshDivision =
   | 'Dhaka'
@@ -23,6 +32,21 @@ export type BangladeshDivision =
   | 'Rangpur'
   | 'Barishal'
   | 'Mymensingh';
+
+export type DoctorBangladeshCitySlug =
+  | 'dhaka'
+  | 'chittagong'
+  | 'rajshahi'
+  | 'khulna'
+  | 'sylhet'
+  | 'rangpur'
+  | 'barisal'
+  | 'mymensingh'
+  | 'comilla'
+  | 'bogra'
+  | 'narayanganj'
+  | 'pabna'
+  | 'kushtia';
 
 export type CoreComorbidityChip =
   | 'Gastric/PUD'
@@ -70,7 +94,7 @@ export interface MemberBackgroundVault {
 }
 
 /**
- * Tier 1: Persistent Member Profile (Set Once, Auto-Enriched Over Time)
+ * Persistent Member Profile (Set Once, Progressively Updated Over Time)
  */
 export interface MemberProfile {
   id: string;
@@ -84,6 +108,7 @@ export interface MemberProfile {
   pregnancyOrLactation?: boolean;
   isPregnantOrLactating?: boolean;
   preferredDivision: BangladeshDivision;
+  preferredCitySlug?: DoctorBangladeshCitySlug;
   conditions: string[];
   chronicConditions: string[];
   allergies: string[];
@@ -165,7 +190,7 @@ export interface TriageOutputStructured {
 }
 
 /**
- * Tier 2: Episode-Specific Case Sheet (Created Per Check-Up Visit)
+ * Episode-Specific Case Sheet (Created Per Check-Up Visit)
  */
 export interface ClinicalCaseSheet {
   id: string;
@@ -217,6 +242,7 @@ export interface ProfileAutoUpdatePayload {
   address?: string;
   city?: string;
   preferredDivision?: BangladeshDivision;
+  preferredCitySlug?: DoctorBangladeshCitySlug;
   pastSurgicalHistoryToAdd?: string[];
   personalHabitsToAdd?: string[];
   familyHistoryToAdd?: string[];
@@ -268,12 +294,26 @@ export interface ClinicalTriageResponsePayload {
   modelUsed: string;
 }
 
+export interface DoctorChamberEntry {
+  chamberName: string;
+  address: string;
+  visitingHours: string;
+  appointmentPhone: string;
+  clinicUrl?: string;
+  lat?: number;
+  lng?: number;
+  distanceMeters?: number;
+}
+
 export interface SpecialistDoctorItem {
   id: string;
   nameEn: string;
   nameBn: string;
   doctor_name?: string;
+  bmdc_reg_no?: string;
   qualifications: string;
+  experience_years?: string;
+  specialty_summary?: string;
   specialtyKey: SpecialtyKey;
   specialty_key?: SpecialtyKey;
   specialtyTitleEn: string;
@@ -282,11 +322,16 @@ export interface SpecialistDoctorItem {
   institute?: string;
   designationAndHospitalEn: string;
   designationAndHospitalBn: string;
+  rating?: number;
+  review_count?: number;
+  profile_url?: string;
+  photo_url?: string;
   chamber_name?: string;
   chamber_address?: string;
   chamberNameAndAddressEn: string;
   chamberNameAndAddressBn: string;
   city: string;
+  city_slug?: DoctorBangladeshCitySlug | string;
   division?: string;
   visiting_hours?: string;
   visitingHoursEn: string;
@@ -295,4 +340,35 @@ export interface SpecialistDoctorItem {
   serialPhone: string;
   source_url?: string;
   consultationFeeBdt?: number;
+  chambers?: DoctorChamberEntry[];
+  lat?: number;
+  lng?: number;
+  distance_meters?: number;
+}
+
+export interface ClinicRosterDoctorItem {
+  doctor_name: string;
+  qualifications: string;
+  specialty_summary?: string;
+  designation?: string;
+  institute?: string;
+  experience_years?: string;
+  profile_url?: string;
+  photo_url?: string;
+}
+
+export interface ClinicDirectoryItem {
+  id: string;
+  name: string;
+  city_slug: DoctorBangladeshCitySlug | string;
+  city_label_en: string;
+  city_label_bn: string;
+  clinic_url: string;
+  address: string;
+  contact_phone: string;
+  lat: number;
+  lng: number;
+  distance_meters?: number;
+  osm_matched?: boolean;
+  doctors_roster?: ClinicRosterDoctorItem[];
 }

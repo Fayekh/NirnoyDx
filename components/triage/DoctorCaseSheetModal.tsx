@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
@@ -144,11 +145,14 @@ export function DoctorCaseSheetModal({
   const fever = caseSheet.hpiStructured.fever;
   const vomiting = caseSheet.hpiStructured.vomiting;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-2 sm:p-4 overflow-y-auto print:static print:bg-white print:p-0 print:block">
-      <div className="relative w-full max-w-3xl bg-white rounded-3xl border border-[#E4EAE6] shadow-xl overflow-hidden my-auto max-h-[92vh] flex flex-col print:max-w-none print:max-h-none print:rounded-none print:border-none print:shadow-none">
+  const modalContent = (
+    <div
+      id="case-sheet-print-portal"
+      className="fixed inset-0 z-[100] flex items-start sm:items-center justify-center bg-black/60 p-0 sm:p-4 overflow-y-auto print:static print:bg-white print:p-0 print:m-0 print:block print:w-full"
+    >
+      <div className="relative w-full sm:w-[210mm] max-w-[210mm] bg-white sm:rounded-2xl border border-[#E4EAE6] shadow-2xl overflow-hidden my-0 sm:my-auto max-h-dvh sm:max-h-[94vh] flex flex-col print:w-full print:max-w-none print:max-h-none print:rounded-none print:border-none print:shadow-none print:m-0">
         {/* Top Modal Action Bar (Hidden in Print) */}
-        <div className="px-5 py-3.5 bg-[#F4F6F4] border-b border-[#E4EAE6] flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="px-5 py-3.5 bg-[#F4F6F4] border-b border-[#E4EAE6] flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-full bg-[#133829] text-white flex items-center justify-center">
               <FileText className="w-4 h-4" />
@@ -322,10 +326,10 @@ export function DoctorCaseSheetModal({
           </div>
         )}
 
-        {/* Printable Case Sheet Document Body */}
+        {/* Printable Case Sheet Document Body (A4 Standard: 210mm x 297mm) */}
         <div
           id="printable-clinical-case-sheet"
-          className="p-5 sm:p-7 space-y-5 overflow-y-auto text-[#111815] print:overflow-visible print:p-4 print:space-y-4"
+          className="w-full min-h-[297mm] p-5 sm:p-8 space-y-5 overflow-y-auto text-[#111815] bg-white print:min-h-0 print:w-full print:max-w-none print:overflow-visible print:p-0 print:m-0 print:space-y-4"
         >
           {/* 1. Clinical Header Block */}
           <div className="border-b-2 border-[#133829] pb-3.5 space-y-2">
@@ -613,4 +617,9 @@ export function DoctorCaseSheetModal({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 }
