@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { createPortal } from 'react-dom';
 import {
   Search,
   ChevronRight,
@@ -12,7 +12,7 @@ import {
   AlertCircle,
   Sparkles,
   WifiOff,
-  Radio,
+  Store,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -47,7 +47,6 @@ const CATEGORIES: {
 ];
 
 export default function MedicinesDatabasePage() {
-  const router = useRouter();
   const {
     profiles,
     activeProfile,
@@ -74,6 +73,15 @@ export default function MedicinesDatabasePage() {
   );
   const [radarMedicine, setRadarMedicine] =
     useState<RadarTargetMedicine | null>(null);
+
+  useEffect(() => {
+    if (!selectedMed || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [selectedMed]);
 
   const loadFromOfflineVault = useCallback(
     async (query: string, category: string) => {
@@ -421,11 +429,11 @@ export default function MedicinesDatabasePage() {
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
                       >
-                        <Radio className="w-3 h-3" />
+                        <Store className="w-3 h-3" />
                         <span>
                           {language === 'bn'
-                            ? 'স্টক রাডার'
-                            : 'Check Nearby Stock'}
+                            ? 'নিকটস্থ ফার্মেসি'
+                            : 'Nearby Pharmacy'}
                         </span>
                       </button>
                     </div>
@@ -482,99 +490,105 @@ export default function MedicinesDatabasePage() {
         )}
       </div>
 
-      {/* Medicine Detail Sheet / Modal */}
-      <AnimatePresence>
-        {selectedMed && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
-            onClick={() => setSelectedMed(null)}
-          >
-            <motion.div
-              initial={{ opacity: 0, y: 24, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 20, scale: 0.98 }}
-              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[540px] lg:max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl p-6 lg:p-7 border border-[#E4EAE6] max-h-[88dvh] overflow-y-auto space-y-5 shadow-xl"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-[22px] lg:text-[26px] font-bold text-[#111815]">
-                      {sanitizeClinicalText(selectedMed.brandName, 80)}
-                    </h2>
-                    {selectedMed.strength && (
-                      <span className="px-3 py-0.5 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold tabular-nums">
-                        {sanitizeClinicalText(selectedMed.strength, 40)}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[14px] font-medium text-[#5C6862] mt-0.5">
-                    {sanitizeClinicalText(selectedMed.genericName, 90)} ·{' '}
-                    {sanitizeClinicalText(selectedMed.dosageForm, 50)}
-                  </p>
-                  <p className="text-[12px] text-[#75827B] flex items-center gap-1.5 mt-1">
-                    <Building2 className="w-3.5 h-3.5" />
-                    {sanitizeClinicalText(selectedMed.manufacturer, 80)}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedMed(null)}
-                  className="w-9 h-9 rounded-full bg-[#F4F6F4] text-[#111815] flex items-center justify-center hover:bg-[#E4EAE6] cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Price & Pack Banner */}
-              <div className="bg-[#133829] text-white rounded-xl p-4 flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] uppercase tracking-wider text-white/70 block">
-                    {language === 'bn' ? 'একক মূল্য (DGDA)' : 'Unit price (DGDA)'}
-                  </span>
-                  <span className="text-[20px] font-bold tabular-nums">
-                    ৳{(selectedMed.unitPrice || 5.0).toFixed(2)}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="text-[11px] uppercase tracking-wider text-white/70 block">
-                    {language === 'bn' ? 'পাতার আনুমানিক মূল্য (১০টি)' : 'Est. strip price (10x)'}
-                  </span>
-                  <span className="text-[16px] font-semibold tabular-nums">
-                    ৳{((selectedMed.unitPrice || 5.0) * 10).toFixed(2)}
-                  </span>
-                </div>
-              </div>
-
-              {/* 1-Tap Nearby Pharmacy Stock Radar CTA inside Detail Sheet */}
-              <button
-                type="button"
-                onClick={() => {
-                  const medToCheck: RadarTargetMedicine = {
-                    brandId: selectedMed.brandId,
-                    brandName: selectedMed.brandName,
-                    genericName: selectedMed.genericName,
-                    strength: selectedMed.strength,
-                    dosageForm: selectedMed.dosageForm,
-                  };
-                  setSelectedMed(null);
-                  setRadarMedicine(medToCheck);
-                }}
-                className="w-full py-3.5 px-4 rounded-xl bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white border border-[#133829]/15 text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+      {/* Medicine Detail Sheet / Modal (Portaled to document.body) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {selectedMed && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="fixed inset-0 z-[100] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+                onClick={() => setSelectedMed(null)}
               >
-                <Radio className="w-4 h-4" />
-                <span>
-                  {language === 'bn'
-                    ? 'নিকটস্থ ফার্মেসিতে লাইভ স্টক যাচাই করুন'
-                    : 'Check Nearby Pharmacy Stock (Live Radar)'}
-                </span>
-              </button>
+                <motion.div
+                  initial={{ opacity: 0, y: 24, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 20, scale: 0.98 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-[540px] lg:max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl p-6 lg:p-7 border border-[#E4EAE6] max-h-[88dvh] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden space-y-5 shadow-xl"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-[22px] lg:text-[26px] font-bold text-[#111815]">
+                          {sanitizeClinicalText(selectedMed.brandName, 80)}
+                        </h2>
+                        {selectedMed.strength && (
+                          <span className="px-3 py-0.5 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold tabular-nums">
+                            {sanitizeClinicalText(selectedMed.strength, 40)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[14px] font-medium text-[#5C6862] mt-0.5">
+                        {sanitizeClinicalText(selectedMed.genericName, 90)} ·{' '}
+                        {sanitizeClinicalText(selectedMed.dosageForm, 50)}
+                      </p>
+                      <p className="text-[12px] text-[#75827B] flex items-center gap-1.5 mt-1">
+                        <Building2 className="w-3.5 h-3.5" />
+                        {sanitizeClinicalText(selectedMed.manufacturer, 80)}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMed(null)}
+                      className="w-9 h-9 rounded-full bg-[#F4F6F4] text-[#111815] flex items-center justify-center hover:bg-[#E4EAE6] cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Price & Pack Banner */}
+                  <div className="bg-[#133829] text-white rounded-xl p-4 flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] uppercase tracking-wider text-white/70 block">
+                        {language === 'bn'
+                          ? 'একক মূল্য (DGDA)'
+                          : 'Unit price (DGDA)'}
+                      </span>
+                      <span className="text-[20px] font-bold tabular-nums">
+                        ৳{(selectedMed.unitPrice || 5.0).toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[11px] uppercase tracking-wider text-white/70 block">
+                        {language === 'bn'
+                          ? 'পাতার আনুমানিক মূল্য (১০টি)'
+                          : 'Est. strip price (10x)'}
+                      </span>
+                      <span className="text-[16px] font-semibold tabular-nums">
+                        ৳{((selectedMed.unitPrice || 5.0) * 10).toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Nearby Pharmacy Stock CTA inside Detail Sheet */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const medToCheck: RadarTargetMedicine = {
+                        brandId: selectedMed.brandId,
+                        brandName: selectedMed.brandName,
+                        genericName: selectedMed.genericName,
+                        strength: selectedMed.strength,
+                        dosageForm: selectedMed.dosageForm,
+                      };
+                      setSelectedMed(null);
+                      setRadarMedicine(medToCheck);
+                    }}
+                    className="w-full py-3.5 px-4 rounded-xl bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white border border-[#133829]/15 text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Store className="w-4 h-4" />
+                    <span>
+                      {language === 'bn'
+                        ? 'নিকটস্থ ফার্মেসিতে স্টক যাচাই করুন'
+                        : 'Check Nearby Pharmacy'}
+                    </span>
+                  </button>
 
               {/* Clinical Details (Side-by-Side 2-Column Grid on Desktop) */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
@@ -669,18 +683,19 @@ export default function MedicinesDatabasePage() {
                   </div>
                 </div>
               )}
-            </motion.div>
-          </motion.div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
 
-      {/* Nearby Pharmacy Stock Radar Drawer */}
+      {/* Nearby Pharmacy Drawer */}
       <PharmacyRadarDrawer
         isOpen={Boolean(radarMedicine)}
         onClose={() => setRadarMedicine(null)}
         medicine={radarMedicine}
         language={language}
-        onOpenPartnerMode={() => router.push('/profiles?mode=partner')}
       />
     </GlassContainer>
   );

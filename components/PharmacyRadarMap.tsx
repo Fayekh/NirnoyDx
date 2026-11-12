@@ -11,6 +11,7 @@ import {
 export interface PharmacyRadarMapProps {
   patientLat: number;
   patientLng: number;
+  radiusKm?: number;
   pharmacies: RadarPharmacyItem[];
   selectedPharmacyId: string | null;
   onSelectPharmacy: (pharmacyId: string) => void;
@@ -92,6 +93,7 @@ function getPinColors(status: PharmacyStockStatusType | null | undefined): {
 export default function PharmacyRadarMap({
   patientLat,
   patientLng,
+  radiusKm = 1.5,
   pharmacies,
   selectedPharmacyId,
   onSelectPharmacy,
@@ -108,7 +110,7 @@ export default function PharmacyRadarMap({
 
     const map = L.map(el, {
       center: [patientLat, patientLng],
-      zoom: 15,
+      zoom: 14,
       zoomControl: true,
       attributionControl: false,
     });
@@ -121,7 +123,7 @@ export default function PharmacyRadarMap({
     mapRef.current = map;
     markersLayerRef.current = layerGroup;
 
-    // Ensure proper tile sizing after drawer open animation
+    // Ensure proper tile sizing after modal open animation
     const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
     }, 240);
@@ -141,6 +143,18 @@ export default function PharmacyRadarMap({
     if (!map || !layerGroup) return;
 
     layerGroup.clearLayers();
+
+    // 0. Search Radius Circle (1.5km / 3km / 10km)
+    const radiusCircle = L.circle([patientLat, patientLng], {
+      radius: Math.max(0.5, radiusKm) * 1000,
+      color: '#133829',
+      weight: 1.5,
+      opacity: 0.45,
+      fillColor: '#133829',
+      fillOpacity: 0.06,
+      dashArray: '4 4',
+    });
+    radiusCircle.addTo(layerGroup);
 
     // 1. Patient location marker
     const patientIcon = L.divIcon({
@@ -165,11 +179,8 @@ export default function PharmacyRadarMap({
     patientMarker.addTo(layerGroup);
 
     // 2. Pharmacy markers
-    const boundsPoints: [number, number][] = [[patientLat, patientLng]];
-
     for (const pharm of pharmacies) {
       if (!Number.isFinite(pharm.lat) || !Number.isFinite(pharm.lng)) continue;
-      boundsPoints.push([pharm.lat, pharm.lng]);
 
       const isSelected = pharm.id === selectedPharmacyId;
       const status = pharm.stock_status?.status ?? null;
@@ -230,15 +241,19 @@ export default function PharmacyRadarMap({
       }
     }
 
-    if (boundsPoints.length > 1) {
-      const bounds = L.latLngBounds(boundsPoints);
-      map.fitBounds(bounds, { padding: [32, 32], maxZoom: 16 });
-    } else {
-      map.setView([patientLat, patientLng], 15);
-    }
+    // Fit map view to the selected radius circle so 1.5km / 3km / 10km visibly zooms the map
+    const circleBounds = radiusCircle.getBounds();
+    const maxZoomForRadius =
+      radiusKm <= 1.5 ? 15 : radiusKm <= 3 ? 13 : 11;
+    map.fitBounds(circleBounds, {
+      padding: [20, 20],
+      maxZoom: maxZoomForRadius,
+      animate: true,
+    });
   }, [
     patientLat,
     patientLng,
+    radiusKm,
     pharmacies,
     selectedPharmacyId,
     onSelectPharmacy,

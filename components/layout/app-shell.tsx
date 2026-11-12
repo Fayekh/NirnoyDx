@@ -340,7 +340,7 @@ export function AppShell({ wash = 'none', children }: AppShellProps) {
          ==================================================================== */}
       <main
         ref={mainRef}
-        className="relative z-10 min-w-0 will-change-[opacity,transform]"
+        className="relative z-10 min-w-0"
       >
         {typeof children === 'function'
           ? children({

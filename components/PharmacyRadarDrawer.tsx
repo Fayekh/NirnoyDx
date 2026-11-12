@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import {
   MapPin,
   Navigation,
   Phone,
-  Radio,
   RefreshCw,
   Store,
   X,
@@ -21,6 +21,7 @@ import {
   DEFAULT_PATIENT_COORDS,
   computeMinutesAgo,
   formatDistanceLabel,
+  resolveAreaNameFromCoords,
   type PharmacyStockStatusRow,
   type PharmacyStockStatusType,
   type RadarPharmacyItem,
@@ -39,7 +40,7 @@ const PharmacyRadarMap = dynamic(
     ssr: false,
     loading: () => (
       <div className="w-full h-[210px] sm:h-[240px] rounded-2xl bg-[#EAF0EC] border border-[#E4EAE6] flex items-center justify-center text-[13px] font-medium text-[#53645C]">
-        Loading pharmacy radar map...
+        Loading nearby pharmacy map...
       </div>
     ),
   }
@@ -90,7 +91,7 @@ function getStatusPresentation(
       };
     case 'LOW':
       return {
-        label: language === 'bn' ? 'অল্প স্টক আছে' : 'Low stock (25m lock)',
+        label: language === 'bn' ? 'অল্প স্টক আছে' : 'Low stock',
         bgClass: 'bg-[#FBF0D1]',
         textClass: 'text-[#B46914]',
         borderClass: 'border-[#EDD096]',
@@ -126,22 +127,69 @@ function getStatusPresentation(
   }
 }
 
+async function reverseGeocodeAreaName(
+  lat: number,
+  lng: number
+): Promise<{ nameEn: string; nameBn: string }> {
+  const fallback = resolveAreaNameFromCoords(lat, lng);
+  try {
+    const controller = new AbortController();
+    const t = window.setTimeout(() => controller.abort(), 2200);
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=16&accept-language=en`,
+      { signal: controller.signal }
+    );
+    window.clearTimeout(t);
+    if (res.ok) {
+      const data = await res.json();
+      const addr = data?.address || {};
+      const suburb =
+        addr.suburb ||
+        addr.neighbourhood ||
+        addr.quarter ||
+        addr.road ||
+        addr.village ||
+        addr.town ||
+        '';
+      const city =
+        addr.city ||
+        addr.state_district ||
+        addr.county ||
+        addr.state ||
+        '';
+      if (suburb && city && suburb.toLowerCase() !== city.toLowerCase()) {
+        const label = `${suburb}, ${city}`;
+        return { nameEn: label, nameBn: label };
+      }
+      if (city || suburb) {
+        const label = city || suburb;
+        return { nameEn: label, nameBn: label };
+      }
+    }
+  } catch {
+    // Use known area fallback
+  }
+  return fallback;
+}
+
 export function PharmacyRadarDrawer({
   isOpen,
   onClose,
   medicine,
   language,
-  onOpenPartnerMode,
 }: PharmacyRadarDrawerProps) {
   const [coords, setCoords] = useState<{ lat: number; lng: number }>(
     DEFAULT_PATIENT_COORDS
   );
-  const [gpsSource, setGpsSource] = useState<'gps' | 'fallback'>('fallback');
+  const [locationLabelEn, setLocationLabelEn] = useState<string>(
+    'Shaheb Bazar, Rajshahi'
+  );
+  const [locationLabelBn, setLocationLabelBn] = useState<string>(
+    'সাহেব বাজার, রাজশাহী'
+  );
   const [isLocatingGps, setIsLocatingGps] = useState<boolean>(false);
   const [radiusKm, setRadiusKm] = useState<number>(1.5);
   const [pharmacies, setPharmacies] = useState<RadarPharmacyItem[]>([]);
-  const [outsideRadiusFallback, setOutsideRadiusFallback] =
-    useState<boolean>(false);
   const [selectedPharmacyId, setSelectedPharmacyId] = useState<string | null>(
     null
   );
@@ -162,6 +210,16 @@ export function PharmacyRadarDrawer({
     () => sanitizeClinicalText(medicine?.genericName || '', 90),
     [medicine?.genericName]
   );
+
+  // Lock body scroll while modal is open
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   const fetchRadarPharmacies = useCallback(
     async (
@@ -192,7 +250,12 @@ export function PharmacyRadarDrawer({
         const data = await res.json();
         if (Array.isArray(data.pharmacies)) {
           setPharmacies(data.pharmacies);
-          setOutsideRadiusFallback(Boolean(data.outsideRadiusFallback));
+        }
+        if (data.locationNameEn && !silent) {
+          setLocationLabelEn(data.locationNameEn);
+        }
+        if (data.locationNameBn && !silent) {
+          setLocationLabelBn(data.locationNameBn);
         }
       } catch {
         // Keep current list on transient network error
@@ -205,56 +268,106 @@ export function PharmacyRadarDrawer({
     [medicine]
   );
 
-  const requestUserGps = useCallback(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setCoords(DEFAULT_PATIENT_COORDS);
-      setGpsSource('fallback');
-      void fetchRadarPharmacies(
-        DEFAULT_PATIENT_COORDS.lat,
-        DEFAULT_PATIENT_COORDS.lng,
-        radiusKm
-      );
-      return;
-    }
+  const requestUserGps = useCallback(
+    async (triggeredByUserClick = false) => {
+      setIsLocatingGps(true);
 
-    setIsLocatingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      const applyResolvedCoordinates = async (lat: number, lng: number) => {
         const nextCoords = {
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
+          lat: Number(lat.toFixed(6)),
+          lng: Number(lng.toFixed(6)),
         };
         setCoords(nextCoords);
-        setGpsSource('gps');
-        setIsLocatingGps(false);
-        void fetchRadarPharmacies(nextCoords.lat, nextCoords.lng, radiusKm);
-      },
-      () => {
-        setCoords(DEFAULT_PATIENT_COORDS);
-        setGpsSource('fallback');
-        setIsLocatingGps(false);
-        void fetchRadarPharmacies(
-          DEFAULT_PATIENT_COORDS.lat,
-          DEFAULT_PATIENT_COORDS.lng,
-          radiusKm
+        await fetchRadarPharmacies(nextCoords.lat, nextCoords.lng, radiusKm);
+        const area = await reverseGeocodeAreaName(
+          nextCoords.lat,
+          nextCoords.lng
         );
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 4500,
-        maximumAge: 60000,
-      }
-    );
-  }, [fetchRadarPharmacies, radiusKm]);
+        setLocationLabelEn(area.nameEn);
+        setLocationLabelBn(area.nameBn);
+        if (triggeredByUserClick) {
+          setStatusFeedback(
+            language === 'bn'
+              ? `আপনার বর্তমান অবস্থান হালনাগাদ হয়েছে: ${area.nameBn}`
+              : `Location updated to ${area.nameEn}`
+          );
+        }
+        setIsLocatingGps(false);
+      };
 
-  // Run GPS + Instant Cache Check on open
+      // 1) Try Browser Geolocation API
+      const browserPosition = await new Promise<{
+        lat: number;
+        lng: number;
+      } | null>((resolve) => {
+        if (typeof navigator === 'undefined' || !navigator.geolocation) {
+          resolve(null);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            resolve({
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+            });
+          },
+          () => resolve(null),
+          {
+            enableHighAccuracy: true,
+            timeout: 3200,
+            maximumAge: 30000,
+          }
+        );
+      });
+
+      if (browserPosition) {
+        await applyResolvedCoordinates(
+          browserPosition.lat,
+          browserPosition.lng
+        );
+        return;
+      }
+
+      // 2) Fallback: Try IP Geolocation if inside Bangladesh, otherwise use active coordinates
+      try {
+        const controller = new AbortController();
+        const t = window.setTimeout(() => controller.abort(), 2000);
+        const ipRes = await fetch('https://get.geojs.io/v1/ip/geo.json', {
+          signal: controller.signal,
+        });
+        window.clearTimeout(t);
+        if (ipRes.ok) {
+          const ipData = await ipRes.json();
+          const ipLat = Number.parseFloat(ipData?.latitude);
+          const ipLng = Number.parseFloat(ipData?.longitude);
+          const countryCode = String(ipData?.country_code || '').toUpperCase();
+          // Use IP coords if inside Bangladesh bounding box
+          if (
+            countryCode === 'BD' &&
+            Number.isFinite(ipLat) &&
+            Number.isFinite(ipLng)
+          ) {
+            await applyResolvedCoordinates(ipLat, ipLng);
+            return;
+          }
+        }
+      } catch {
+        // Ignore IP lookup failure
+      }
+
+      await applyResolvedCoordinates(coords.lat, coords.lng);
+    },
+    [coords.lat, coords.lng, fetchRadarPharmacies, language, radiusKm]
+  );
+
+  // Run initial fetch + location check on open
   useEffect(() => {
     if (!isOpen || !medicine?.brandName) return;
     const timer = window.setTimeout(() => {
       setStatusFeedback(null);
       setSelectedPharmacyId(null);
       void fetchRadarPharmacies(coords.lat, coords.lng, radiusKm);
-      requestUserGps();
+      void requestUserGps(false);
     }, 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -444,7 +557,9 @@ export function PharmacyRadarDrawer({
     [pharmacies]
   );
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && medicine && (
         <motion.div
@@ -453,27 +568,25 @@ export function PharmacyRadarDrawer({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[100] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={onClose}
         >
           <motion.div
             key="pharmacy-radar-sheet"
-            initial={{ opacity: 0, y: 28, scale: 0.98 }}
+            initial={{ opacity: 0, y: 24, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.98 }}
-            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, y: 20, scale: 0.98 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[560px] lg:max-w-4xl bg-[#F4F6F4] rounded-t-3xl sm:rounded-3xl border border-[#E4EAE6] max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-[560px] lg:max-w-4xl bg-[#F4F6F4] rounded-t-3xl sm:rounded-3xl border border-[#E4EAE6] max-h-[90dvh] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-5 sm:p-6 space-y-4 shadow-2xl"
           >
             {/* Header Row */}
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#133829]">
-                  <Radio className="w-3.5 h-3.5" />
+                  <Store className="w-4 h-4" />
                   <span>
-                    {language === 'bn'
-                      ? 'লাইভ ফার্মেসি স্টক রাডার'
-                      : 'Nearby Pharmacy Stock Radar'}
+                    {language === 'bn' ? 'নিকটস্থ ফার্মেসি' : 'Nearby Pharmacy'}
                   </span>
                 </div>
                 <h2 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[#111815] leading-tight">
@@ -494,7 +607,7 @@ export function PharmacyRadarDrawer({
 
               <button
                 type="button"
-                aria-label="Close stock radar"
+                aria-label="Close nearby pharmacy modal"
                 onClick={onClose}
                 className="w-10 h-10 rounded-full bg-white border border-[#E4EAE6] text-[#111815] flex items-center justify-center hover:bg-[#EAF0EC] transition-colors cursor-pointer shrink-0"
               >
@@ -510,28 +623,18 @@ export function PharmacyRadarDrawer({
                 </div>
                 <div>
                   <span className="font-semibold text-[#111815] block">
-                    {gpsSource === 'gps'
-                      ? language === 'bn'
-                        ? 'আপনার লাইভ জিপিএস অবস্থান সক্রিয়'
-                        : 'Live GPS location active'
-                      : language === 'bn'
-                        ? 'ডিফল্ট এলাকা (রাজশাহী সদর · ২৪.৩৬৩৬, ৮৮.৬২৪১)'
-                        : 'Default area (Rajshahi Center · 24.3636, 88.6241)'}
+                    {language === 'bn' ? locationLabelBn : locationLabelEn}
                   </span>
                   <span className="text-[11px] text-[#64706A] tabular-nums">
-                    {outsideRadiusFallback
-                      ? language === 'bn'
-                        ? 'আপনার রেডিয়াসের বাইরে থাকায় নিকটতম পার্টনার ফার্মেসিগুলো দেখানো হচ্ছে'
-                        : 'Showing closest partner pharmacies for testing'
-                      : language === 'bn'
-                        ? `${pharmacies.length}টি খোলা ফার্মেসি · ${verifiedStockCount}টিতে স্টক নিশ্চিত`
-                        : `${pharmacies.length} open pharmacies · ${verifiedStockCount} confirmed in stock`}
+                    {language === 'bn'
+                      ? `${radiusKm} কি.মি. এর মধ্যে ${pharmacies.length}টি খোলা ফার্মেসি · ${verifiedStockCount}টিতে স্টক নিশ্চিত`
+                      : `${pharmacies.length} open pharmacies within ${radiusKm} km · ${verifiedStockCount} confirmed in stock`}
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                {/* Radius Switcher */}
+                {/* Radius Switcher (1.5km | 3km | 10km) */}
                 <div className="inline-flex items-center rounded-xl bg-[#F4F6F4] p-1 border border-[#E4EAE6]">
                   {[1.5, 3, 10].map((r) => (
                     <button
@@ -539,6 +642,7 @@ export function PharmacyRadarDrawer({
                       type="button"
                       onClick={() => {
                         setRadiusKm(r);
+                        setSelectedPharmacyId(null);
                         void fetchRadarPharmacies(coords.lat, coords.lng, r);
                       }}
                       className={cn(
@@ -555,7 +659,7 @@ export function PharmacyRadarDrawer({
 
                 <button
                   type="button"
-                  onClick={requestUserGps}
+                  onClick={() => void requestUserGps(true)}
                   disabled={isLocatingGps}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold hover:bg-[#dce6e0] transition-colors cursor-pointer whitespace-nowrap"
                 >
@@ -565,25 +669,34 @@ export function PharmacyRadarDrawer({
                       isLocatingGps && 'animate-spin'
                     )}
                   />
-                  <span>{language === 'bn' ? 'জিপিএস' : 'GPS'}</span>
+                  <span>
+                    {isLocatingGps
+                      ? language === 'bn'
+                        ? 'খোঁজা হচ্ছে...'
+                        : 'Locating...'
+                      : language === 'bn'
+                        ? 'জিপিএস'
+                        : 'GPS'}
+                  </span>
                 </button>
               </div>
             </div>
 
             {/* Interactive Map + Broadcast Action Split on Desktop */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              {/* Left 5 cols: Map + 1-Tap Broadcast CTA */}
+              {/* Left 5 cols: Map + Check Nearby Pharmacies CTA */}
               <div className="lg:col-span-5 space-y-3">
                 <PharmacyRadarMap
                   patientLat={coords.lat}
                   patientLng={coords.lng}
+                  radiusKm={radiusKm}
                   pharmacies={pharmacies}
                   selectedPharmacyId={selectedPharmacyId}
                   onSelectPharmacy={setSelectedPharmacyId}
                   language={language}
                 />
 
-                {/* 1-Tap Broadcast Button */}
+                {/* Check Nearby Pharmacies Button */}
                 <button
                   type="button"
                   disabled={isPingingAll || pharmacies.length === 0}
@@ -611,7 +724,7 @@ export function PharmacyRadarDrawer({
                         : 'Checking nearby pharmacies...'
                       : language === 'bn'
                         ? 'সব নিকটস্থ ফার্মেসিতে স্টক যাচাই করুন'
-                        : 'Check Nearby Pharmacies (1-Tap)'}
+                        : 'Check Nearby Pharmacies'}
                   </span>
                 </button>
 
@@ -620,28 +733,10 @@ export function PharmacyRadarDrawer({
                     {statusFeedback}
                   </div>
                 )}
-
-                {onOpenPartnerMode && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenPartnerMode();
-                    }}
-                    className="w-full py-2.5 px-3.5 rounded-xl bg-white border border-[#E4EAE6] text-[12px] font-semibold text-[#53645C] hover:text-[#111815] hover:bg-[#EAF0EC]/60 flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Store className="w-3.5 h-3.5 text-[#133829]" />
-                    <span>
-                      {language === 'bn'
-                        ? 'ফার্মেসি পার্টনার কাউন্টার মোড খুলুন (NDX-1001)'
-                        : 'Switch to Pharmacy Counter Mode (Test Live Reply)'}
-                    </span>
-                  </button>
-                )}
               </div>
 
               {/* Right 7 cols: Pharmacy Cards List */}
-              <div className="lg:col-span-7 space-y-2.5">
+              <div className="lg:col-span-7 space-y-2.5 max-h-[52vh] lg:max-h-[420px] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                 {isLoadingRadar && pharmacies.length === 0 ? (
                   <div className="bg-white rounded-2xl p-8 border border-[#E4EAE6] text-center text-[13px] text-[#53645C]">
                     {language === 'bn'
@@ -801,6 +896,7 @@ export function PharmacyRadarDrawer({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }

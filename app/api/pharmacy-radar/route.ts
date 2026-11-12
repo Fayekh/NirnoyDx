@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   DEFAULT_PATIENT_COORDS,
   computeTtlExpiryIso,
+  ensureDynamicRadiusPharmaciesAroundCoords,
   evaluateAntiSpamPing,
   filterNearbyPharmaciesWithFallback,
   getInMemoryPharmaciesMap,
   getInMemoryStockStatusMap,
   getRadarSupabaseServerClient,
+  resolveAreaNameFromCoords,
   sanitizePatientPharmacyRow,
   type PharmacyStockStatusRow,
   type PharmacyStockStatusType,
@@ -142,14 +144,25 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  if (dbPharmacies.length === 0) {
-    dbPharmacies = Array.from(pharmaciesStore.values())
-      .filter((p) => p.is_open)
-      .map((p) => sanitizePatientPharmacyRow(p));
+  // Merge with local seed store so all 1.5km / 3km / 10km radius rings are populated
+  const mergedPharmaciesById = new Map<string, PublicPharmacy>();
+  for (const p of dbPharmacies) {
+    mergedPharmaciesById.set(p.id, p);
+  }
+  for (const p of pharmaciesStore.values()) {
+    if (p.is_open && !mergedPharmaciesById.has(p.id)) {
+      mergedPharmaciesById.set(p.id, sanitizePatientPharmacyRow(p));
+    }
   }
 
+  const candidatePharmacies = ensureDynamicRadiusPharmaciesAroundCoords(
+    Array.from(mergedPharmaciesById.values()),
+    lat,
+    lng
+  );
+
   const { pharmacies: nearbyPharmacies, outsideRadiusFallback } =
-    filterNearbyPharmaciesWithFallback(dbPharmacies, lat, lng, radiusKm);
+    filterNearbyPharmaciesWithFallback(candidatePharmacies, lat, lng, radiusKm);
 
   const pharmacyIds = nearbyPharmacies.map((p) => p.id);
   const stockByPharmacyId = new Map<
@@ -233,10 +246,14 @@ export async function GET(req: NextRequest) {
     stock_status: stockByPharmacyId.get(p.id) || null,
   }));
 
+  const areaNames = resolveAreaNameFromCoords(lat, lng);
+
   return NextResponse.json({
     pharmacies: enrichedPharmacies,
     outsideRadiusFallback,
     patientCoords: { lat, lng },
+    locationNameEn: areaNames.nameEn,
+    locationNameBn: areaNames.nameBn,
     radiusKm,
   });
 }

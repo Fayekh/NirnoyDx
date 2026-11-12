@@ -777,8 +777,8 @@ export function PharmacyPartnerMode({
                 </h3>
                 <span className="text-[11px] text-[#64706A]">
                   {language === 'bn'
-                    ? '১-ট্যাপে উত্তর দিন'
-                    : '1-Tap Instant Reply'}
+                    ? 'তাৎক্ষণিক উত্তর দিন'
+                    : 'Instant Reply'}
                 </span>
               </div>
 

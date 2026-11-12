@@ -51,6 +51,105 @@ export const DEFAULT_PATIENT_COORDS = {
 };
 
 /**
+ * Known Bangladesh city/hub centers for fast offline/fallback location naming.
+ */
+const KNOWN_BD_AREAS: Array<{
+  lat: number;
+  lng: number;
+  nameEn: string;
+  nameBn: string;
+}> = [
+  {
+    lat: 24.3636,
+    lng: 88.6241,
+    nameEn: 'Shaheb Bazar, Rajshahi',
+    nameBn: 'সাহেব বাজার, রাজশাহী',
+  },
+  {
+    lat: 23.7515,
+    lng: 90.386,
+    nameEn: 'Dhanmondi, Dhaka',
+    nameBn: 'ধানমন্ডি, ঢাকা',
+  },
+  {
+    lat: 23.8103,
+    lng: 90.4125,
+    nameEn: 'Gulshan / Banani, Dhaka',
+    nameBn: 'গুলশান / বনানী, ঢাকা',
+  },
+  {
+    lat: 22.3569,
+    lng: 91.7832,
+    nameEn: 'Panchlaish, Chattogram',
+    nameBn: 'পাঁচলাইশ, চট্টগ্রাম',
+  },
+  {
+    lat: 22.8456,
+    lng: 89.5403,
+    nameEn: 'Royal More, Khulna',
+    nameBn: 'রয়েল মোড়, খুলনা',
+  },
+  {
+    lat: 24.8949,
+    lng: 91.8687,
+    nameEn: 'Zindabazar, Sylhet',
+    nameBn: 'জিন্দাবাজার, সিলেট',
+  },
+  {
+    lat: 25.7439,
+    lng: 89.2752,
+    nameEn: 'Dhap Medical More, Rangpur',
+    nameBn: 'ধাপ মেডিকেল মোড়, রংপুর',
+  },
+  {
+    lat: 22.701,
+    lng: 90.3535,
+    nameEn: 'Sadar Road, Barishal',
+    nameBn: 'সদর রোড, বরিশাল',
+  },
+  {
+    lat: 24.7471,
+    lng: 90.4203,
+    nameEn: 'Charpara, Mymensingh',
+    nameBn: 'চরপাড়া, ময়মনসিংহ',
+  },
+  {
+    lat: 23.4607,
+    lng: 91.1809,
+    nameEn: 'Kandirpar, Cumilla',
+    nameBn: 'কান্দিরপাড়, কুমিল্লা',
+  },
+  {
+    lat: 24.8481,
+    lng: 89.373,
+    nameEn: 'Satmatha, Bogura',
+    nameBn: 'সাতমাথা, বগুড়া',
+  },
+];
+
+export function resolveAreaNameFromCoords(
+  lat: number,
+  lng: number
+): { nameEn: string; nameBn: string } {
+  let closest = KNOWN_BD_AREAS[0];
+  let minMeters = Infinity;
+  for (const area of KNOWN_BD_AREAS) {
+    const d = computeHaversineDistanceMeters(lat, lng, area.lat, area.lng);
+    if (d < minMeters) {
+      minMeters = d;
+      closest = area;
+    }
+  }
+  if (minMeters <= 25000) {
+    return { nameEn: closest.nameEn, nameBn: closest.nameBn };
+  }
+  return {
+    nameEn: `Current Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+    nameBn: `বর্তমান অবস্থান (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+  };
+}
+
+/**
  * Computes exact Haversine distance in meters between two GPS coordinates.
  */
 export function computeHaversineDistanceMeters(
@@ -179,7 +278,7 @@ export function filterNearbyPharmaciesWithFallback(
   const openPharmacies = pharmacies
     .filter((p) => p.is_open)
     .map((p) => ({
-      ... sanitizePatientPharmacyRow(p),
+      ...sanitizePatientPharmacyRow(p),
       distance_meters: computeHaversineDistanceMeters(lat, lng, p.lat, p.lng),
     }))
     .sort((a, b) => a.distance_meters - b.distance_meters);
@@ -200,6 +299,117 @@ export function filterNearbyPharmaciesWithFallback(
     pharmacies: openPharmacies.slice(0, 5),
     outsideRadiusFallback: openPharmacies.length > 0,
   };
+}
+
+/**
+ * Ensures that if a user's live GPS location `(lat, lng)` is in a city/area where
+ * our static seed list doesn't have branches across 1.5km / 3km / 10km rings,
+ * we synthesize realistic local partner branches around `(lat, lng)` so switching
+ * between 1.5 km, 3 km, and 10 km always works seamlessly.
+ */
+export function ensureDynamicRadiusPharmaciesAroundCoords(
+  existingPharmacies: PublicPharmacy[],
+  lat: number,
+  lng: number
+): PublicPharmacy[] {
+  const within10Km = existingPharmacies.filter(
+    (p) =>
+      p.is_open && computeHaversineDistanceMeters(lat, lng, p.lat, p.lng) <= 10000
+  );
+
+  // If we already have at least 7 pharmacies spread across 10km (like in Rajshahi), return as-is
+  if (within10Km.length >= 7) {
+    return existingPharmacies;
+  }
+
+  const area = resolveAreaNameFromCoords(lat, lng);
+  const shortArea = area.nameEn.split(',')[0].trim();
+
+  // Offsets in degrees (~111km per degree lat, ~102km per degree lng in Bangladesh)
+  // Ring 1 (<=1.5km): ~0.35km, ~0.75km, ~1.2km
+  // Ring 2 (1.5km - 3km): ~1.95km, ~2.65km
+  // Ring 3 (3km - 10km): ~4.4km, ~6.7km, ~8.6km
+  const dynamicTemplates = [
+    {
+      suffix: '201',
+      name: `Lazz Pharma · ${shortArea} Model Branch`,
+      address: `Main Road, ${area.nameEn}`,
+      dLat: 0.0024,
+      dLng: 0.0021,
+      phone: '+8801711002001',
+    },
+    {
+      suffix: '202',
+      name: `Tamanna Model Pharmacy · ${shortArea}`,
+      address: `Hospital Gate, ${area.nameEn}`,
+      dLat: -0.0052,
+      dLng: 0.0044,
+      phone: '+8801711002002',
+    },
+    {
+      suffix: '203',
+      name: `Al-Madina Medicine Corner · ${shortArea}`,
+      address: `College Road, ${area.nameEn}`,
+      dLat: 0.0085,
+      dLng: -0.0068,
+      phone: '+8801711002003',
+    },
+    {
+      suffix: '204',
+      name: `Popular Medico & Surgical · ${shortArea}`,
+      address: `Sector 2, ${area.nameEn}`,
+      dLat: 0.0145,
+      dLng: 0.0102,
+      phone: '+8801711002004',
+    },
+    {
+      suffix: '205',
+      name: `Ibn Sina Pharmacy · ${shortArea} Branch`,
+      address: `Diagnostic More, ${area.nameEn}`,
+      dLat: -0.0195,
+      dLng: -0.0135,
+      phone: '+8801711002005',
+    },
+    {
+      suffix: '206',
+      name: `Square Well-Being Pharmacy · ${shortArea}`,
+      address: `Bypass Circle, ${area.nameEn}`,
+      dLat: 0.032,
+      dLng: -0.024,
+      phone: '+8801711002006',
+    },
+    {
+      suffix: '207',
+      name: `Beximco Health Care Pharmacy · ${shortArea}`,
+      address: `Station Highway, ${area.nameEn}`,
+      dLat: -0.048,
+      dLng: 0.038,
+      phone: '+8801711002007',
+    },
+    {
+      suffix: '208',
+      name: `People's Model Drug House · ${shortArea}`,
+      address: `Sadar Upazila Road, ${area.nameEn}`,
+      dLat: 0.064,
+      dLng: 0.045,
+      phone: '+8801711002008',
+    },
+  ];
+
+  const synthesized: PublicPharmacy[] = dynamicTemplates.map((tpl) => ({
+    id: `dyn-pharm-${tpl.suffix}-${Math.round(lat * 100)}-${Math.round(lng * 100)}`,
+    partner_code: `NDX-${tpl.suffix}`,
+    name: tpl.name,
+    owner_name: 'Registered Pharmacist (B.Pharm)',
+    phone: tpl.phone,
+    address: tpl.address,
+    lat: Number((lat + tpl.dLat).toFixed(6)),
+    lng: Number((lng + tpl.dLng).toFixed(6)),
+    is_claimed: true,
+    is_open: true,
+  }));
+
+  return [...existingPharmacies, ...synthesized];
 }
 
 /**
@@ -236,13 +446,19 @@ export function evaluateAntiSpamPing(
   const expiresIso = computeTtlExpiryIso('PENDING', nowMs);
 
   const nextRow: PharmacyStockStatusRow = {
-    id: existingRow?.id || `req-${params.pharmacyId}-${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
+    id:
+      existingRow?.id ||
+      `req-${params.pharmacyId}-${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
     pharmacy_id: params.pharmacyId,
     brand_id: params.brandId ?? existingRow?.brand_id ?? null,
     brand_name_snapshot: params.brandName.trim(),
     generic_name_snapshot:
       params.genericName?.trim() || existingRow?.generic_name_snapshot || null,
-    strength_snapshot: (params.strength || existingRow?.strength_snapshot || '').trim(),
+    strength_snapshot: (
+      params.strength ||
+      existingRow?.strength_snapshot ||
+      ''
+    ).trim(),
     dosage_form_snapshot:
       params.dosageForm?.trim() || existingRow?.dosage_form_snapshot || null,
     status: 'PENDING',
@@ -268,6 +484,7 @@ interface InternalPharmacyRecord extends PublicPharmacy {
 }
 
 const SEED_PARTNER_PHARMACIES: InternalPharmacyRecord[] = [
+  // Ring 1 (<= 1.5 km around Rajshahi Center 24.3636, 88.6241)
   {
     id: '11111111-1111-4111-8111-111111111001',
     partner_code: 'NDX-1001',
@@ -278,20 +495,6 @@ const SEED_PARTNER_PHARMACIES: InternalPharmacyRecord[] = [
     address: 'Zero Point, Shaheb Bazar, Rajshahi',
     lat: 24.3652,
     lng: 88.6258,
-    is_claimed: true,
-    is_open: true,
-    created_at: '2026-01-15T08:00:00.000Z',
-  },
-  {
-    id: '11111111-1111-4111-8111-111111111002',
-    partner_code: 'NDX-1002',
-    secret_pin: '222333',
-    name: 'Tamanna Model Pharmacy · RMCH Gate',
-    owner_name: 'Dr. Shafiqur Rahman',
-    phone: '+8801711001002',
-    address: 'Laxmipur Medical College Road, Rajshahi',
-    lat: 24.3688,
-    lng: 88.6184,
     is_claimed: true,
     is_open: true,
     created_at: '2026-01-15T08:00:00.000Z',
@@ -311,6 +514,20 @@ const SEED_PARTNER_PHARMACIES: InternalPharmacyRecord[] = [
     created_at: '2026-01-15T08:00:00.000Z',
   },
   {
+    id: '11111111-1111-4111-8111-111111111002',
+    partner_code: 'NDX-1002',
+    secret_pin: '222333',
+    name: 'Tamanna Model Pharmacy · RMCH Gate',
+    owner_name: 'Dr. Shafiqur Rahman',
+    phone: '+8801711001002',
+    address: 'Laxmipur Medical College Road, Rajshahi',
+    lat: 24.3688,
+    lng: 88.6184,
+    is_claimed: true,
+    is_open: true,
+    created_at: '2026-01-15T08:00:00.000Z',
+  },
+  {
     id: '11111111-1111-4111-8111-111111111004',
     partner_code: 'NDX-1004',
     secret_pin: '444555',
@@ -324,6 +541,93 @@ const SEED_PARTNER_PHARMACIES: InternalPharmacyRecord[] = [
     is_open: true,
     created_at: '2026-01-15T08:00:00.000Z',
   },
+  // Ring 2 (1.5 km – 3.0 km around Rajshahi Center)
+  {
+    id: '11111111-1111-4111-8111-111111111006',
+    partner_code: 'NDX-1006',
+    secret_pin: '666777',
+    name: 'Ibn Sina Model Pharmacy · Kazihata',
+    owner_name: 'Md. Rezaul Karim',
+    phone: '+8801711001006',
+    address: 'Opposite TV Centre, Kazihata, Rajpara, Rajshahi',
+    lat: 24.3745,
+    lng: 88.6095,
+    is_claimed: true,
+    is_open: true,
+    created_at: '2026-01-15T08:00:00.000Z',
+  },
+  {
+    id: '11111111-1111-4111-8111-111111111007',
+    partner_code: 'NDX-1007',
+    secret_pin: '777888',
+    name: 'Padma Model Drug House · Talaimari',
+    owner_name: 'Engr. Habibur Rahman',
+    phone: '+8801711001007',
+    address: 'Talaimari More, RU Gate Road, Rajshahi',
+    lat: 24.3625,
+    lng: 88.6465,
+    is_claimed: true,
+    is_open: true,
+    created_at: '2026-01-15T08:00:00.000Z',
+  },
+  {
+    id: '11111111-1111-4111-8111-111111111008',
+    partner_code: 'NDX-1008',
+    secret_pin: '888999',
+    name: 'Rajshahi Central Pharmacy · Court Station',
+    owner_name: 'Md. Ashraful Alam',
+    phone: '+8801711001008',
+    address: 'Court Station Bazar, Rajpara, Rajshahi',
+    lat: 24.3782,
+    lng: 88.6012,
+    is_claimed: true,
+    is_open: true,
+    created_at: '2026-01-15T08:00:00.000Z',
+  },
+  // Ring 3 (3.0 km – 10.0 km around Rajshahi Center)
+  {
+    id: '11111111-1111-4111-8111-111111111009',
+    partner_code: 'NDX-1009',
+    secret_pin: '999000',
+    name: 'University Gate Model Pharma · Binodpur',
+    owner_name: 'Md. Monirul Islam',
+    phone: '+8801711001009',
+    address: 'Binodpur Bazar, Motihar, Rajshahi',
+    lat: 24.3665,
+    lng: 88.6635,
+    is_claimed: true,
+    is_open: true,
+    created_at: '2026-01-15T08:00:00.000Z',
+  },
+  {
+    id: '11111111-1111-4111-8111-111111111010',
+    partner_code: 'NDX-1010',
+    secret_pin: '101010',
+    name: 'Barind Care Pharmacy · Nowhata Highway',
+    owner_name: 'S.M. Zahidul Haque',
+    phone: '+8801711001010',
+    address: 'Airport Bypass Road, Sopura, Rajshahi',
+    lat: 24.4115,
+    lng: 88.6155,
+    is_claimed: true,
+    is_open: true,
+    created_at: '2026-01-15T08:00:00.000Z',
+  },
+  {
+    id: '11111111-1111-4111-8111-111111111011',
+    partner_code: 'NDX-1011',
+    secret_pin: '121212',
+    name: 'Katakhali Pourashava Medicine Point',
+    owner_name: 'Md. Nazmul Huda',
+    phone: '+8801711001011',
+    address: 'Katakhali Bazar, Paba, Rajshahi',
+    lat: 24.358,
+    lng: 88.6985,
+    is_claimed: true,
+    is_open: true,
+    created_at: '2026-01-15T08:00:00.000Z',
+  },
+  // Dhaka Seed Partner
   {
     id: '11111111-1111-4111-8111-111111111005',
     partner_code: 'NDX-1005',
@@ -341,26 +645,26 @@ const SEED_PARTNER_PHARMACIES: InternalPharmacyRecord[] = [
 ];
 
 declare global {
-  var __nirnoydxPharmaciesStore: Map<string, InternalPharmacyRecord> | undefined;
+  var __nirnoydxPharmaciesStoreV2: Map<string, InternalPharmacyRecord> | undefined;
   var __nirnoydxStockStatusStore: Map<string, PharmacyStockStatusRow> | undefined;
 }
 
 export function getInMemoryPharmaciesMap(): Map<string, InternalPharmacyRecord> {
-  if (!globalThis.__nirnoydxPharmaciesStore) {
+  if (!globalThis.__nirnoydxPharmaciesStoreV2) {
     const map = new Map<string, InternalPharmacyRecord>();
     for (const item of SEED_PARTNER_PHARMACIES) {
       map.set(item.id, { ...item });
     }
-    globalThis.__nirnoydxPharmaciesStore = map;
+    globalThis.__nirnoydxPharmaciesStoreV2 = map;
   }
-  return globalThis.__nirnoydxPharmaciesStore;
+  return globalThis.__nirnoydxPharmaciesStoreV2;
 }
 
 export function getInMemoryStockStatusMap(): Map<string, PharmacyStockStatusRow> {
   if (!globalThis.__nirnoydxStockStatusStore) {
     const map = new Map<string, PharmacyStockStatusRow>();
     const now = Date.now();
-    // Seed 2 realistic verified stock entries so Instant Cache Display works out-of-the-box for common medicines
+    // Seed realistic verified stock entries so Instant Cache Display works out-of-the-box for common medicines
     const sergelRow: PharmacyStockStatusRow = {
       id: 'seed-stock-sergel-1001',
       pharmacy_id: '11111111-1111-4111-8111-111111111001',

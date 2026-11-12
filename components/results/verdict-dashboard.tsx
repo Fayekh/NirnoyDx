@@ -12,7 +12,7 @@ import {
   Stethoscope,
   Camera,
   Info,
-  Radio,
+  Store,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -278,7 +278,7 @@ export function VerdictDashboard({
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#B46914]">
                 {language === 'bn'
                   ? 'নিরাপত্তা যাচাই প্রশ্ন'
-                  : '1-Tap Safety Check'}
+                  : 'Safety Check'}
               </p>
               <p className="text-[15px] font-semibold text-[#111815]">
                 {sanitizeClinicalText(
@@ -799,11 +799,11 @@ function AuditedMedicineCard({
           }
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white text-[12px] font-semibold transition-colors cursor-pointer"
         >
-          <Radio className="w-3.5 h-3.5" />
+          <Store className="w-3.5 h-3.5" />
           <span>
             {language === 'bn'
-              ? 'নিকটস্থ ফার্মেসিতে স্টক'
-              : 'Check Nearby Stock'}
+              ? 'নিকটস্থ ফার্মেসি'
+              : 'Nearby Pharmacy'}
           </span>
         </button>
       </div>

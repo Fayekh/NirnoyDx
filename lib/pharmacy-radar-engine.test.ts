@@ -172,3 +172,4 @@ describe('Pharmacy Radar Engine — Haversine, Security, Anti-Spam TTL & Fallbac
     assert.equal(farRes.pharmacies.length, 2);
   });
 });
+
