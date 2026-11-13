@@ -1288,12 +1288,24 @@ export function applyRoundAnswersToState(
           break;
         case 'profile.lmpAndPregnancy':
           profileUpdates.lmpDate = joined;
+          if (/regular/i.test(joined)) {
+            profileUpdates.cycleRegularity = 'Regular';
+          } else if (/post-menopausal|menopause/i.test(joined)) {
+            profileUpdates.cycleRegularity = 'Menopause';
+          } else if (/irregular/i.test(joined)) {
+            profileUpdates.cycleRegularity = 'Irregular';
+          }
           if (/missed|overdue|pregnant|গর্ভবতী/i.test(joined)) {
             profileUpdates.isPregnantOrBreastfeeding = true;
           }
           break;
         case 'profile.menstrualDetails':
-          profileUpdates.cycleRegularity = joined;
+          profileUpdates.flowDurationDays = joined;
+          if (/regular/i.test(joined) && !/irregular/i.test(joined)) {
+            profileUpdates.cycleRegularity = 'Regular';
+          } else if (/irregular/i.test(joined)) {
+            profileUpdates.cycleRegularity = 'Irregular';
+          }
           break;
         case 'profile.pastSurgicalHistory':
           if (values.includes('None') && values.length === 1) {
@@ -1735,9 +1747,9 @@ export function buildNextMicroRoundQuestions(
     candidateQuestions.push({
       id: 'q_female_lmp',
       questionEn:
-        'When was the Last Menstrual Period (L.M.P), or could she be pregnant?',
+        'When was the Last Menstrual Period (LMP), or could she be pregnant?',
       questionBn:
-        'সর্বশেষ মাসিক (L.M.P) কবে হয়েছিল বা গর্ভাবস্থার সম্ভাবনা আছে কি?',
+        'সর্বশেষ মাসিক (LMP) কবে হয়েছিল বা গর্ভাবস্থার সম্ভাবনা আছে কি?',
       targetField: 'profile.lmpAndPregnancy',
       targetTier: 'PROFILE',
       options: [
@@ -1760,6 +1772,51 @@ export function buildNextMicroRoundQuestions(
           labelEn: 'Post-menopausal',
           labelBn: 'মেনোপজ (মাসিক বন্ধ)',
           value: 'Post-menopausal',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  if (
+    profile.sex === 'Female' &&
+    profile.age >= 12 &&
+    profile.age <= 52 &&
+    !profile.backgroundVault.femaleHistory.flowDurationDays &&
+    !answered.has('profile.menstrualDetails') &&
+    (isAbdominalOrGi ||
+      /menstrual|period|bleed|pelvic|lower abdomen|weak|dizz|মাসিক|তলপেট|দুর্বল/i.test(
+        lower
+      ))
+  ) {
+    candidateQuestions.push({
+      id: 'q_female_menstrual_flow',
+      questionEn:
+        'How is the menstrual cycle and flow pattern normally? (Saves to profile)',
+      questionBn:
+        'মাসিক চক্র ও রক্তপাতের ধরন সাধারণত কেমন থাকে? (প্রোফাইলে সংরক্ষিত থাকবে)',
+      targetField: 'profile.menstrualDetails',
+      targetTier: 'PROFILE',
+      options: [
+        {
+          labelEn: 'Regular (3–5 days, normal flow)',
+          labelBn: 'নিয়মিত (৩–৫ দিন, স্বাভাবিক প্রবাহ)',
+          value: 'Regular (3–5 days, normal flow)',
+        },
+        {
+          labelEn: 'Heavy flow (> 7 days or clots)',
+          labelBn: 'অতিরিক্ত রক্তপাত (> ৭ দিন বা চাকা)',
+          value: 'Heavy flow (> 7 days)',
+        },
+        {
+          labelEn: 'Irregular / Scanty flow',
+          labelBn: 'অনিয়মিত বা পরিমাণে কম',
+          value: 'Irregular / Light flow',
+        },
+        {
+          labelEn: 'Painful periods (Cramping)',
+          labelBn: 'মাসিকের সময় তীব্র পেট ব্যথা',
+          value: 'Painful periods (Dysmenorrhea)',
         },
       ],
       allowCustomText: true,
@@ -1974,6 +2031,18 @@ export function generateClinicalProseHPI(
       sentences.push('No medicine has been taken for this problem yet.');
     } else {
       sentences.push(`Already took ${meds} for this problem.`);
+    }
+  }
+
+  // Female menstrual history sentence: ONLY state if recorded by the patient
+  if (profile.sex === 'Female') {
+    const fh = profile.backgroundVault.femaleHistory;
+    const mParts: string[] = [];
+    if (fh?.cycleRegularity) mParts.push(`cycle: ${fh.cycleRegularity}`);
+    if (fh?.lmpDate) mParts.push(`LMP: ${fh.lmpDate}`);
+    if (fh?.flowDurationDays) mParts.push(`flow: ${fh.flowDurationDays}`);
+    if (mParts.length > 0) {
+      sentences.push(`Menstrual history (${mParts.join(', ')}).`);
     }
   }
 

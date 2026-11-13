@@ -475,6 +475,9 @@ export default function TriagePage() {
     occupation?: string;
     maritalStatus?: 'Unmarried' | 'Married' | 'Widowed' | 'Divorced' | '';
     address?: string;
+    lmpDate?: string;
+    cycleRegularity?: string;
+    flowDurationDays?: string;
   }) => {
     upsertProfile({
       ...activeProfile,
@@ -492,6 +495,23 @@ export default function TriagePage() {
           patch.address !== undefined
             ? patch.address
             : activeMemberProfile.backgroundVault.address,
+        femaleHistory: {
+          ...activeMemberProfile.backgroundVault.femaleHistory,
+          lmpDate:
+            patch.lmpDate !== undefined
+              ? patch.lmpDate
+              : activeMemberProfile.backgroundVault.femaleHistory?.lmpDate,
+          cycleRegularity:
+            patch.cycleRegularity !== undefined
+              ? patch.cycleRegularity
+              : activeMemberProfile.backgroundVault.femaleHistory
+                  ?.cycleRegularity,
+          flowDurationDays:
+            patch.flowDurationDays !== undefined
+              ? patch.flowDurationDays
+              : activeMemberProfile.backgroundVault.femaleHistory
+                  ?.flowDurationDays,
+        },
       },
     });
   };

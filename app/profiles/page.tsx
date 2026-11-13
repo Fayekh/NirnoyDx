@@ -999,7 +999,14 @@ export default function FamilyProfilesPage() {
                                 </div>
 
                                 {(regMeds.length > 0 ||
-                                  surgeries.length > 0) && (
+                                  surgeries.length > 0 ||
+                                  (profile.gender === 'Female' &&
+                                    (profile.backgroundVault?.femaleHistory
+                                      ?.cycleRegularity ||
+                                      profile.backgroundVault?.femaleHistory
+                                        ?.lmpDate ||
+                                      profile.backgroundVault?.femaleHistory
+                                        ?.flowDurationDays))) && (
                                   <div className="text-[11px] text-[#53645C] space-y-0.5">
                                     {regMeds.length > 0 && (
                                       <p>
@@ -1021,6 +1028,33 @@ export default function FamilyProfilesPage() {
                                         {surgeries.join(', ')}
                                       </p>
                                     )}
+                                    {profile.gender === 'Female' &&
+                                      (profile.backgroundVault?.femaleHistory
+                                        ?.cycleRegularity ||
+                                        profile.backgroundVault?.femaleHistory
+                                          ?.lmpDate ||
+                                        profile.backgroundVault?.femaleHistory
+                                          ?.flowDurationDays) && (
+                                        <p>
+                                          <strong className="text-[#133829]">
+                                            {language === 'bn'
+                                              ? 'মাসিকের ইতিহাস: '
+                                              : 'Menstrual History: '}
+                                          </strong>
+                                          {[
+                                            profile.backgroundVault
+                                              ?.femaleHistory?.cycleRegularity,
+                                            profile.backgroundVault
+                                              ?.femaleHistory?.lmpDate
+                                              ? `LMP: ${profile.backgroundVault.femaleHistory.lmpDate}`
+                                              : '',
+                                            profile.backgroundVault
+                                              ?.femaleHistory?.flowDurationDays,
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                        </p>
+                                      )}
                                   </div>
                                 )}
 
@@ -1996,13 +2030,13 @@ export default function FamilyProfilesPage() {
                                   </div>
                                 </div>
 
-                                {/* Women's Health (Only when Female) */}
+                                {/* History of Menstruation & Women's Health (Only when Female) */}
                                 {editingProfile.gender === 'Female' && (
-                                  <div className="rounded-2xl bg-[#F4F6F4] p-3.5 border border-[#E4EAE6] space-y-2.5">
-                                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#133829] block">
+                                  <div className="rounded-2xl bg-[#F4F6F4] p-4 border border-[#E4EAE6] space-y-3">
+                                    <span className="text-[12px] font-bold text-[#133829] block">
                                       {language === 'bn'
-                                        ? 'নারী স্বাস্থ্য ও মাসিক তথ্য'
-                                        : "Women's Health"}
+                                        ? 'মাসিক ও প্রসূতি ইতিহাস (History of Menstruation)'
+                                        : 'History of Menstruation & Obstetric History'}
                                     </span>
 
                                     {editingProfile.age >= 12 &&
@@ -2040,8 +2074,8 @@ export default function FamilyProfilesPage() {
                                           >
                                             {editingProfile.pregnancyOrLactation
                                               ? language === 'bn'
-                                                ? 'হ্যাঁ (YES)'
-                                                : 'YES'
+                                                ? 'হ্যাঁ (Yes)'
+                                                : 'Yes'
                                               : language === 'bn'
                                                 ? 'না (No)'
                                                 : 'No'}
@@ -2049,17 +2083,19 @@ export default function FamilyProfilesPage() {
                                         </button>
                                       )}
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                       <div>
-                                        <span className="text-[10px] font-semibold uppercase text-[#64706A] block mb-1">
-                                          Cycle Regularity
+                                        <span className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                                          {language === 'bn'
+                                            ? 'মাসিক চক্র (Menstrual Cycle)'
+                                            : 'Menstrual Cycle'}
                                         </span>
-                                        <div className="flex flex-wrap gap-1">
+                                        <div className="flex flex-wrap gap-1.5">
                                           {(
                                             [
                                               'Regular',
                                               'Irregular',
-                                              'Post-menopausal',
+                                              'Menopause',
                                             ] as const
                                           ).map((cyc) => {
                                             const active =
@@ -2088,7 +2124,7 @@ export default function FamilyProfilesPage() {
                                                   });
                                                 }}
                                                 className={cn(
-                                                  'px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer',
+                                                  'px-3 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer',
                                                   active
                                                     ? 'bg-[#133829] text-white border-[#133829]'
                                                     : 'bg-white text-[#53645C] border-[#E4EAE6]'
@@ -2102,8 +2138,10 @@ export default function FamilyProfilesPage() {
                                       </div>
 
                                       <div>
-                                        <label className="text-[10px] font-semibold uppercase text-[#64706A] block mb-1">
-                                          Last Menstrual Period (L.M.P)
+                                        <label className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                                          {language === 'bn'
+                                            ? 'সর্বশেষ মাসিক (Last Menstrual Period)'
+                                            : 'Last Menstrual Period (LMP)'}
                                         </label>
                                         <input
                                           type="text"
@@ -2126,7 +2164,162 @@ export default function FamilyProfilesPage() {
                                               },
                                             });
                                           }}
-                                          placeholder="e.g. 2 weeks ago / Regular"
+                                          placeholder="e.g. 2 weeks ago / Delayed"
+                                          className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#E4EAE6] text-[12px] text-[#111815]"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    {/* Flow Duration & Pattern */}
+                                    <div className="space-y-1.5">
+                                      <span className="text-[11px] font-semibold text-[#53645C] block">
+                                        {language === 'bn'
+                                          ? 'মাসিকের স্থায়িত্ব ও প্রবাহ (Flow Duration & Pattern)'
+                                          : 'Flow Duration & Pattern'}
+                                      </span>
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {(
+                                          [
+                                            '3–5 days (Normal)',
+                                            'Heavy flow (> 7 days)',
+                                            'Light / Scanty flow',
+                                            'Painful periods (Cramping)',
+                                          ] as const
+                                        ).map((flowOpt) => {
+                                          const currentFlow =
+                                            editingProfile.backgroundVault
+                                              ?.femaleHistory
+                                              ?.flowDurationDays || '';
+                                          const active =
+                                            currentFlow === flowOpt;
+                                          return (
+                                            <button
+                                              key={flowOpt}
+                                              type="button"
+                                              onClick={() => {
+                                                const vault =
+                                                  editingProfile.backgroundVault ||
+                                                  createDefaultBackgroundVault();
+                                                setEditingProfile({
+                                                  ...editingProfile,
+                                                  backgroundVault: {
+                                                    ...vault,
+                                                    femaleHistory: {
+                                                      ...vault.femaleHistory,
+                                                      flowDurationDays: active
+                                                        ? ''
+                                                        : flowOpt,
+                                                    },
+                                                  },
+                                                });
+                                              }}
+                                              className={cn(
+                                                'px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer',
+                                                active
+                                                  ? 'bg-[#133829] text-white border-[#133829]'
+                                                  : 'bg-white text-[#53645C] border-[#E4EAE6]'
+                                              )}
+                                            >
+                                              {flowOpt}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                      <input
+                                        type="text"
+                                        value={
+                                          editingProfile.backgroundVault
+                                            ?.femaleHistory?.flowDurationDays ||
+                                          ''
+                                        }
+                                        onChange={(e) => {
+                                          const vault =
+                                            editingProfile.backgroundVault ||
+                                            createDefaultBackgroundVault();
+                                          setEditingProfile({
+                                            ...editingProfile,
+                                            backgroundVault: {
+                                              ...vault,
+                                              femaleHistory: {
+                                                ...vault.femaleHistory,
+                                                flowDurationDays: e.target.value,
+                                              },
+                                            },
+                                          });
+                                        }}
+                                        placeholder={
+                                          language === 'bn'
+                                            ? 'যেমন: ৪-৫ দিন, স্বাভাবিক প্রবাহ...'
+                                            : 'Or type custom flow duration & notes...'
+                                        }
+                                        className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#E4EAE6] text-[12px] text-[#111815]"
+                                      />
+                                    </div>
+
+                                    {/* Optional Menarche & Last Child Age */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                      <div>
+                                        <label className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                                          {language === 'bn'
+                                            ? 'প্রথম মাসিকের বয়স (ঐচ্ছিক)'
+                                            : 'Age at First Period (Optional)'}
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={
+                                            editingProfile.backgroundVault
+                                              ?.femaleHistory?.ageOfMenarche ||
+                                            ''
+                                          }
+                                          onChange={(e) => {
+                                            const vault =
+                                              editingProfile.backgroundVault ||
+                                              createDefaultBackgroundVault();
+                                            setEditingProfile({
+                                              ...editingProfile,
+                                              backgroundVault: {
+                                                ...vault,
+                                                femaleHistory: {
+                                                  ...vault.femaleHistory,
+                                                  ageOfMenarche: e.target.value,
+                                                },
+                                              },
+                                            });
+                                          }}
+                                          placeholder="e.g. 13 years"
+                                          className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#E4EAE6] text-[12px] text-[#111815]"
+                                        />
+                                      </div>
+
+                                      <div>
+                                        <label className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                                          {language === 'bn'
+                                            ? 'ছোট সন্তানের বয়স (ঐচ্ছিক)'
+                                            : 'Age of Last Child (Optional)'}
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={
+                                            editingProfile.backgroundVault
+                                              ?.femaleHistory?.ageOfLastChild ||
+                                            ''
+                                          }
+                                          onChange={(e) => {
+                                            const vault =
+                                              editingProfile.backgroundVault ||
+                                              createDefaultBackgroundVault();
+                                            setEditingProfile({
+                                              ...editingProfile,
+                                              backgroundVault: {
+                                                ...vault,
+                                                femaleHistory: {
+                                                  ...vault.femaleHistory,
+                                                  ageOfLastChild: e.target.value,
+                                                },
+                                              },
+                                            });
+                                          }}
+                                          placeholder="e.g. 4 years"
                                           className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#E4EAE6] text-[12px] text-[#111815]"
                                         />
                                       </div>
@@ -2421,7 +2614,46 @@ export default function FamilyProfilesPage() {
             ) || profiles[0]
           )}
           language={language}
-          onUpdateParticulars={() => {}}
+          onUpdateParticulars={(patch) => {
+            const targetProfile =
+              profiles.find(
+                (p) => p.id === selectedCaseSheetForModal.memberId
+              ) || profiles[0];
+            if (!targetProfile) return;
+            const vault =
+              targetProfile.backgroundVault || createDefaultBackgroundVault();
+            upsertProfile({
+              ...targetProfile,
+              backgroundVault: {
+                ...vault,
+                occupation:
+                  patch.occupation !== undefined
+                    ? patch.occupation
+                    : vault.occupation,
+                maritalStatus:
+                  patch.maritalStatus !== undefined
+                    ? patch.maritalStatus
+                    : vault.maritalStatus,
+                address:
+                  patch.address !== undefined ? patch.address : vault.address,
+                femaleHistory: {
+                  ...vault.femaleHistory,
+                  lmpDate:
+                    patch.lmpDate !== undefined
+                      ? patch.lmpDate
+                      : vault.femaleHistory?.lmpDate,
+                  cycleRegularity:
+                    patch.cycleRegularity !== undefined
+                      ? patch.cycleRegularity
+                      : vault.femaleHistory?.cycleRegularity,
+                  flowDurationDays:
+                    patch.flowDurationDays !== undefined
+                      ? patch.flowDurationDays
+                      : vault.femaleHistory?.flowDurationDays,
+                },
+              },
+            });
+          }}
           onShareCodeSaved={(updated) => {
             saveCaseSheet(updated);
             setSelectedCaseSheetForModal(updated);

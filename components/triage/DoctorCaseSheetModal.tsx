@@ -3,14 +3,11 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlertTriangle,
   Check,
   Copy,
   Download,
   FileText,
   Share2,
-  ShieldAlert,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type {
@@ -19,17 +16,22 @@ import type {
 } from '@/types/clinical-case-sheet';
 import { cn } from '@/lib/utils';
 
+export interface CaseSheetParticularsPatch {
+  occupation?: string;
+  maritalStatus?: 'Unmarried' | 'Married' | 'Widowed' | 'Divorced' | '';
+  address?: string;
+  lmpDate?: string;
+  cycleRegularity?: string;
+  flowDurationDays?: string;
+}
+
 interface DoctorCaseSheetModalProps {
   isOpen: boolean;
   onClose: () => void;
   caseSheet: ClinicalCaseSheet;
   memberProfile: MemberProfile;
   language: 'bn' | 'en';
-  onUpdateParticulars: (patch: {
-    occupation?: string;
-    maritalStatus?: 'Unmarried' | 'Married' | 'Widowed' | 'Divorced' | '';
-    address?: string;
-  }) => void;
+  onUpdateParticulars: (patch: CaseSheetParticularsPatch) => void;
   onShareCodeSaved?: (updatedSheet: ClinicalCaseSheet, synced: boolean) => void;
 }
 
@@ -81,7 +83,7 @@ function resolveHonestCaseSheetFields(
       ? memberProfile.conditions.join(', ')
       : memberProfile.conditionsConfirmedNone ||
           answered.has('profile.comorbidities')
-        ? 'No Chronic Conditions'
+        ? 'No chronic conditions'
         : 'Not mentioned';
 
   const pastSurgeryText =
@@ -89,14 +91,14 @@ function resolveHonestCaseSheetFields(
       ? vault.pastSurgicalHistory.join(', ')
       : memberProfile.surgeriesConfirmedNone ||
           answered.has('profile.pastSurgicalHistory')
-        ? 'No Past Surgery'
+        ? 'No past surgery'
         : 'Not mentioned';
 
   const regularMedsText =
     memberProfile.regularMedications.length > 0
       ? memberProfile.regularMedications.join(', ')
       : memberProfile.regularMedsConfirmedNone
-        ? 'No Regular Medicines'
+        ? 'No regular medicines'
         : 'Not mentioned';
 
   const episodeMedsText =
@@ -118,12 +120,12 @@ function resolveHonestCaseSheetFields(
     allergyStatus === 'HAS_ALLERGY'
       ? memberProfile.allergies.join(', ')
       : allergyStatus === 'CONFIRMED_NKDA'
-        ? 'No Drug Allergies'
+        ? 'No drug allergies'
         : 'Not mentioned';
 
   const habitsAndFamilyList = [
     ...(vault.personalHabits || []),
-    ...(vault.familyHistory || []).map((f) => `Family Hx: ${f}`),
+    ...(vault.familyHistory || []).map((f) => `Family history: ${f}`),
   ];
   const habitsAndFamilyText =
     habitsAndFamilyList.length > 0
@@ -145,7 +147,7 @@ function resolveHonestCaseSheetFields(
 
 /**
  * Generates a true A4 (1240 x 1754 px, 210:297 aspect ratio) high-resolution PNG Blob
- * of the Clinical Case Sheet with full-width content and zero extra side margins.
+ * of the Clinical Case Sheet formatted as a clean, box-free clinical sheet without all-caps.
  */
 async function generateA4CaseSheetBlob(
   caseSheet: ClinicalCaseSheet,
@@ -160,209 +162,216 @@ async function generateA4CaseSheetBlob(
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const padX = 56;
+  const padX = 64;
   const contentW = W - padX * 2;
   const vault = memberProfile.backgroundVault;
   const honest = resolveHonestCaseSheetFields(caseSheet, memberProfile);
 
-  // White A4 Page Canvas
+  // Clean White A4 Sheet
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
 
-  // Top Forest Green Banner Block
-  ctx.fillStyle = '#133829';
-  ctx.fillRect(0, 0, W, 136);
+  let y = 64;
 
-  ctx.fillStyle = '#DFF5E8';
-  ctx.font = 'bold 17px Poppins, sans-serif';
-  ctx.fillText('NIRNOYDX · DOCTOR CASE SHEET (A4)', padX, 44);
+  // Top Header Line
+  ctx.fillStyle = '#133829';
+  ctx.font = '600 18px Poppins, sans-serif';
+  ctx.fillText('NirnoyDx · Medical Case Sheet', padX, y);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 20px Poppins, sans-serif';
-  ctx.fillText(`REF: ${caseSheet.shareCode}`, W - padX, 44);
-
+  ctx.fillStyle = '#53645C';
+  ctx.font = '600 18px Poppins, sans-serif';
+  ctx.fillText(`Ref: ${caseSheet.shareCode}   ·   ${formattedExamDate}`, W - padX, y);
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
+
+  y += 44;
+
+  // Patient Name & Vitals
+  ctx.fillStyle = '#111815';
   ctx.font = 'bold 34px Poppins, sans-serif';
-  const vitalsSuffix = [
+  const vitalsParts = [
     `${memberProfile.age} yrs`,
     memberProfile.sex,
-    memberProfile.bloodGroup ? `Blood: ${memberProfile.bloodGroup}` : '',
+    memberProfile.bloodGroup ? `Blood group: ${memberProfile.bloodGroup}` : '',
     memberProfile.weightKg ? `${memberProfile.weightKg} kg` : '',
-  ]
-    .filter(Boolean)
-    .join('  •  ');
+  ].filter(Boolean);
   ctx.fillText(
-    `${memberProfile.name || 'General Patient'}  (${vitalsSuffix})`,
+    `${memberProfile.name || 'General Patient'}   (${vitalsParts.join(' · ')})`,
     padX,
-    92
+    y
   );
 
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#DFF5E8';
-  ctx.font = '600 18px Poppins, sans-serif';
-  ctx.fillText(`Date: ${formattedExamDate}`, W - padX, 92);
-  ctx.textAlign = 'left';
-
-  let y = 156;
-
-  // High-Contrast Patient Particulars Bar
-  ctx.fillStyle = '#EAF0EC';
-  ctx.fillRect(padX, y, contentW, 56);
-  ctx.strokeStyle = '#133829';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(padX, y, contentW, 56);
+  y += 34;
 
   const addrText = vault.address
     ? `${vault.address}, ${vault.city || 'Rajshahi'}`
     : vault.city || 'Rajshahi';
-  ctx.fillStyle = '#111815';
-  ctx.font = 'bold 18px Poppins, sans-serif';
+  ctx.fillStyle = '#33423B';
+  ctx.font = '600 18px Poppins, sans-serif';
   ctx.fillText(
-    `Marital Status: ${vault.maritalStatus || 'Not mentioned'}    |    Occupation: ${vault.occupation || 'Not mentioned'}    |    Address: ${addrText}`,
-    padX + 20,
-    y + 35
+    `Marital status: ${vault.maritalStatus || 'Not mentioned'}   ·   Occupation: ${vault.occupation || 'Not mentioned'}   ·   Address: ${addrText}`,
+    padX,
+    y
   );
 
-  y += 78;
+  y += 22;
+  ctx.strokeStyle = '#133829';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(padX, y);
+  ctx.lineTo(W - padX, y);
+  ctx.stroke();
 
-  // Helper to draw high-contrast dark green section header bar
-  const drawSectionBar = (title: string) => {
+  y += 40;
+
+  // Helper to draw a simple underlined section heading (no box, no all-caps)
+  const drawSectionHeading = (title: string) => {
     ctx.fillStyle = '#133829';
-    ctx.fillRect(padX, y, contentW, 38);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 18px Poppins, sans-serif';
-    ctx.fillText(title, padX + 16, y + 26);
-    y += 58;
+    ctx.font = 'bold 21px Poppins, sans-serif';
+    ctx.fillText(title, padX, y);
+    y += 10;
+    ctx.strokeStyle = '#C8D6CE';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(padX, y);
+    ctx.lineTo(W - padX, y);
+    ctx.stroke();
+    y += 28;
   };
 
-  // Section 1: Problems & Symptoms Reported
-  drawSectionBar('1. PROBLEMS & SYMPTOMS REPORTED');
+  // Section 1: Presenting Complaints
+  drawSectionHeading('Presenting Complaints');
 
   if (caseSheet.patientStatement) {
-    ctx.fillStyle = '#133829';
-    ctx.font = 'bold 19px Poppins, sans-serif';
+    ctx.fillStyle = '#33423B';
+    ctx.font = '600 18px Poppins, sans-serif';
     y = drawWrappedText(
       ctx,
-      `Patient Said: “${caseSheet.patientStatement}”`,
-      padX + 8,
+      `Patient's words: “${caseSheet.patientStatement}”`,
+      padX,
       y,
-      contentW - 16,
-      28
+      contentW,
+      27
     );
-    y += 4;
+    y += 6;
   }
 
   ctx.fillStyle = '#111815';
-  ctx.font = 'bold 21px Poppins, sans-serif';
+  ctx.font = 'bold 20px Poppins, sans-serif';
   caseSheet.chiefComplaints.forEach((cc, idx) => {
+    const durLabel = cc.durationAssumed
+      ? 'Duration not mentioned'
+      : `For ${cc.duration}`;
+    const formattedSymptom = cc.symptom
+      ? cc.symptom.charAt(0).toUpperCase() + cc.symptom.slice(1)
+      : '';
     y = drawWrappedText(
       ctx,
-      `${idx + 1}. ${cc.symptom}  —  ${cc.duration}`,
-      padX + 8,
+      `${idx + 1}. ${formattedSymptom}  —  ${durLabel}`,
+      padX,
       y,
-      contentW - 16,
-      30
+      contentW,
+      29
     );
   });
 
-  // High-Contrast Assumptions Box First (Before Technical Details)
+  // Assumptions (Simple Left Line, No Box)
   if (
     caseSheet.clinicalAssumptions &&
     caseSheet.clinicalAssumptions.length > 0
   ) {
     y += 10;
-    const assumpLines = caseSheet.clinicalAssumptions.slice(0, 3);
-    const boxH = 38 + assumpLines.length * 28;
-    ctx.fillStyle = '#FFF8E6';
-    ctx.fillRect(padX, y, contentW, boxH);
-    ctx.strokeStyle = '#D9822B';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(padX, y, contentW, boxH);
+    const startAssumpY = y - 14;
+    ctx.fillStyle = '#8A4D0B';
+    ctx.font = 'bold 18px Poppins, sans-serif';
+    ctx.fillText('What we assumed (in simple words):', padX + 16, y);
+    y += 26;
 
-    ctx.fillStyle = '#6E3B04';
-    ctx.font = 'bold 17px Poppins, sans-serif';
-    ctx.fillText('WHAT WE ASSUMED (IN SIMPLE WORDS):', padX + 16, y + 26);
-    let ay = y + 52;
     ctx.fillStyle = '#3D2000';
-    ctx.font = '600 16px Poppins, sans-serif';
-    assumpLines.forEach((assump) => {
-      ay = drawWrappedText(
+    ctx.font = '500 17px Poppins, sans-serif';
+    caseSheet.clinicalAssumptions.slice(0, 3).forEach((assump) => {
+      y = drawWrappedText(
         ctx,
         `• ${assump}`,
         padX + 16,
-        ay,
-        contentW - 32,
-        24
+        y,
+        contentW - 20,
+        25
       );
     });
-    y += boxH + 18;
+
+    ctx.strokeStyle = '#D9822B';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(padX + 2, startAssumpY);
+    ctx.lineTo(padX + 2, y - 12);
+    ctx.stroke();
+    y += 16;
   } else {
-    y += 14;
+    y += 16;
   }
 
-  // Section 2: Summary of Present Illness
-  drawSectionBar('2. SUMMARY OF PRESENT ILLNESS');
+  // Section 2: History of Present Illness
+  drawSectionHeading('History of Present Illness');
 
   ctx.fillStyle = '#111815';
-  ctx.font = '600 20px Poppins, sans-serif';
-  y = drawWrappedText(
-    ctx,
-    caseSheet.hpiClinicalProse,
-    padX + 8,
-    y,
-    contentW - 16,
-    30
-  );
+  ctx.font = '500 19px Poppins, sans-serif';
+  y = drawWrappedText(ctx, caseSheet.hpiClinicalProse, padX, y, contentW, 29);
 
   const socrates = caseSheet.hpiStructured.painAnalysis;
   if (socrates?.present) {
     y += 6;
     ctx.fillStyle = '#133829';
-    ctx.font = 'bold 18px Poppins, sans-serif';
+    ctx.font = '600 18px Poppins, sans-serif';
     y = drawWrappedText(
       ctx,
-      `Pain Details:  Site: ${socrates.site || 'Not mentioned'}  |  Onset: ${socrates.onset || 'Not mentioned'}  |  Character: ${socrates.character || 'Not mentioned'}  |  Radiation: ${socrates.radiation || 'Not mentioned'}  |  Severity: ${socrates.severity || 'Not mentioned'}`,
-      padX + 8,
+      `Pain details:  Site: ${socrates.site || 'Not mentioned'}  ·  Onset: ${socrates.onset || 'Not mentioned'}  ·  Character: ${socrates.character || 'Not mentioned'}  ·  Radiation: ${socrates.radiation || 'Not mentioned'}`,
+      padX,
       y,
-      contentW - 16,
+      contentW,
       27
     );
   }
 
-  y += 14;
+  y += 18;
 
-  // Section 3: Medical History, Medicines & Drug Allergies
-  drawSectionBar('3. MEDICAL HISTORY, REGULAR MEDICINES & DRUG ALLERGIES');
+  // Section 3: Medical, Surgical & Drug History
+  drawSectionHeading('Medical, Surgical & Drug History');
 
   ctx.fillStyle = '#111815';
-  ctx.font = 'bold 19px Poppins, sans-serif';
+  ctx.font = '600 18px Poppins, sans-serif';
   y = drawWrappedText(
     ctx,
-    `• Chronic Conditions: ${honest.chronicConditionsText}     |     Past Surgery: ${honest.pastSurgeryText}`,
-    padX + 8,
+    `Chronic conditions: ${honest.chronicConditionsText}     ·     Past surgery: ${honest.pastSurgeryText}`,
+    padX,
     y,
-    contentW - 16,
-    29
+    contentW,
+    28
   );
-
   y = drawWrappedText(
     ctx,
-    `• Regular Medicines: ${honest.regularMedsText}     |     Taken for This Problem: ${honest.episodeMedsText}`,
-    padX + 8,
+    `Regular medicines: ${honest.regularMedsText}     ·     Taken for this problem: ${honest.episodeMedsText}`,
+    padX,
     y,
-    contentW - 16,
-    29
+    contentW,
+    28
+  );
+  y = drawWrappedText(
+    ctx,
+    `Personal habits & family history: ${honest.habitsAndFamilyText}`,
+    padX,
+    y,
+    contentW,
+    28
   );
 
   if (memberProfile.baselineLabNotes) {
     y = drawWrappedText(
       ctx,
-      `• Recent Test Reports: ${memberProfile.baselineLabNotes}`,
-      padX + 8,
+      `Recent test reports: ${memberProfile.baselineLabNotes}`,
+      padX,
       y,
-      contentW - 16,
+      contentW,
       28
     );
   }
@@ -373,102 +382,111 @@ async function generateA4CaseSheetBlob(
       : honest.allergyStatus === 'CONFIRMED_NKDA'
         ? '#133829'
         : '#8A4D0B';
-  ctx.font = 'bold 20px Poppins, sans-serif';
-  y = drawWrappedText(
-    ctx,
-    `• DRUG ALLERGY: ${honest.allergyText}`,
-    padX + 8,
-    y + 4,
-    contentW - 16,
-    30
-  );
-
-  if (memberProfile.sex === 'Female') {
-    ctx.fillStyle = '#111815';
-    ctx.font = 'bold 18px Poppins, sans-serif';
-    y = drawWrappedText(
-      ctx,
-      `• Women's Health: Pregnant/Lactating: ${memberProfile.isPregnantOrBreastfeeding ? 'YES' : 'No'}  |  LMP: ${vault.femaleHistory?.lmpDate || 'Not mentioned'}  |  Cycle: ${vault.femaleHistory?.cycleRegularity || 'Not mentioned'}`,
-      padX + 8,
-      y + 2,
-      contentW - 16,
-      27
-    );
-  }
-
-  y += 14;
-
-  // Section 4: Doctor's Examination Box (O/E)
-  drawSectionBar("4. DOCTOR'S EXAMINATION (O/E — VITALS & FINDINGS)");
-  y -= 10;
-
-  ctx.fillStyle = '#F9FBF9';
-  ctx.fillRect(padX, y, contentW, 96);
-  ctx.strokeStyle = '#133829';
-  ctx.setLineDash([8, 6]);
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(padX, y, contentW, 96);
-  ctx.setLineDash([]);
-
-  ctx.fillStyle = '#111815';
-  ctx.font = 'bold 20px monospace';
-  ctx.fillText(
-    'BP: ______/______ mmHg   |   Pulse: ______ /min   |   Temp: ______ °F   |   SpO2: ______ %',
-    padX + 24,
-    y + 38
-  );
-  ctx.fillText(
-    'Anemia / Jaundice / Edema: ______________________   |   Chest / Abd: ______________________',
-    padX + 24,
-    y + 76
-  );
-
-  y += 120;
-
-  // Section 5: Possible Causes & Suggested Tests
-  drawSectionBar('5. POSSIBLE CAUSES & SUGGESTED TESTS');
-
-  ctx.fillStyle = '#111815';
   ctx.font = 'bold 19px Poppins, sans-serif';
   y = drawWrappedText(
     ctx,
-    `Recommended Specialist: ${caseSheet.triageOutput.recommendedSpecialtyTitleEn}  (${caseSheet.triageOutput.urgency})`,
-    padX + 8,
-    y,
-    contentW - 16,
-    28
+    `Drug allergies: ${honest.allergyText}`,
+    padX,
+    y + 2,
+    contentW,
+    29
   );
 
+  y += 16;
+
+  // Section 4: History of Menstruation & Obstetric History (Female)
+  if (memberProfile.sex === 'Female') {
+    drawSectionHeading('History of Menstruation & Obstetric History');
+    ctx.fillStyle = '#111815';
+    ctx.font = '600 18px Poppins, sans-serif';
+    y = drawWrappedText(
+      ctx,
+      `Menstrual cycle: ${vault.femaleHistory?.cycleRegularity || 'Not mentioned'}     ·     Last menstrual period: ${vault.femaleHistory?.lmpDate || 'Not mentioned'}`,
+      padX,
+      y,
+      contentW,
+      28
+    );
+    y = drawWrappedText(
+      ctx,
+      `Flow duration & pattern: ${vault.femaleHistory?.flowDurationDays || 'Not mentioned'}     ·     Pregnant or breastfeeding: ${memberProfile.isPregnantOrBreastfeeding ? 'Yes' : 'No'}`,
+      padX,
+      y,
+      contentW,
+      28
+    );
+    if (
+      vault.femaleHistory?.ageOfMenarche ||
+      vault.femaleHistory?.ageOfLastChild
+    ) {
+      y = drawWrappedText(
+        ctx,
+        `Age at menarche: ${vault.femaleHistory?.ageOfMenarche || 'Not mentioned'}     ·     Last child age: ${vault.femaleHistory?.ageOfLastChild || 'Not mentioned'}`,
+        padX,
+        y,
+        contentW,
+        28
+      );
+    }
+    y += 16;
+  }
+
+  // Section 5: On Examination (For Doctor)
+  drawSectionHeading('On Examination (For Doctor)');
+
+  ctx.fillStyle = '#111815';
+  ctx.font = '600 19px monospace';
+  ctx.fillText(
+    'BP: ______/______ mmHg     Pulse: ______ /min     Temp: ______ °F     SpO2: ______ %',
+    padX,
+    y + 6
+  );
+  y += 38;
+  ctx.fillText(
+    'Anemia / Jaundice / Edema: ______________________     Heart / Lungs / Abdomen: ______________________',
+    padX,
+    y + 6
+  );
+  y += 42;
+
+  // Section 6: Clinical Impression & Suggested Tests
+  drawSectionHeading('Clinical Impression & Suggested Tests');
+
+  ctx.fillStyle = '#111815';
+  ctx.font = 'bold 18px Poppins, sans-serif';
+  y = drawWrappedText(
+    ctx,
+    `Recommended specialist: ${caseSheet.triageOutput.recommendedSpecialtyTitleEn}`,
+    padX,
+    y,
+    contentW,
+    27
+  );
+
+  ctx.font = '600 18px Poppins, sans-serif';
   const diffs = caseSheet.triageOutput.differentialDiagnoses
     .map((d) => `${d.conditionNameEn} (${d.likelihood})`)
-    .join('   •   ');
-  y = drawWrappedText(
-    ctx,
-    `Possible Causes: ${diffs}`,
-    padX + 8,
-    y + 4,
-    contentW - 16,
-    28
-  );
+    .join('   ·   ');
+  y = drawWrappedText(ctx, `Possible causes: ${diffs}`, padX, y + 2, contentW, 27);
 
   const workup =
-    caseSheet.triageOutput.suggestedPreliminaryWorkup.join('   •   ');
-  y = drawWrappedText(
-    ctx,
-    `Suggested Tests: ${workup}`,
-    padX + 8,
-    y + 4,
-    contentW - 16,
-    28
-  );
+    caseSheet.triageOutput.suggestedPreliminaryWorkup.join('   ·   ');
+  y = drawWrappedText(ctx, `Suggested tests: ${workup}`, padX, y + 2, contentW, 27);
 
   // Footer
-  ctx.fillStyle = '#133829';
-  ctx.font = 'bold 15px Poppins, sans-serif';
+  ctx.strokeStyle = '#D5DFDA';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padX, H - 56);
+  ctx.lineTo(W - padX, H - 56);
+  ctx.stroke();
+
+  ctx.fillStyle = '#53645C';
+  ctx.font = '600 15px Poppins, sans-serif';
   ctx.fillText(
-    `NirnoyDx Case Sheet  •  Reference Code: ${caseSheet.shareCode}`,
+    `NirnoyDx Medical Case Sheet  ·  Reference: ${caseSheet.shareCode}`,
     padX,
-    H - 32
+    H - 30
   );
 
   return new Promise((resolve) => {
@@ -494,6 +512,15 @@ export function DoctorCaseSheetModal({
   const [addressInput, setAddressInput] = useState(
     memberProfile.backgroundVault.address || ''
   );
+  const [cycleInput, setCycleInput] = useState(
+    memberProfile.backgroundVault.femaleHistory?.cycleRegularity || ''
+  );
+  const [lmpInput, setLmpInput] = useState(
+    memberProfile.backgroundVault.femaleHistory?.lmpDate || ''
+  );
+  const [flowInput, setFlowInput] = useState(
+    memberProfile.backgroundVault.femaleHistory?.flowDurationDays || ''
+  );
   const [showParticularsEditor, setShowParticularsEditor] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
@@ -504,10 +531,15 @@ export function DoctorCaseSheetModal({
 
   const vault = memberProfile.backgroundVault;
   const honest = resolveHonestCaseSheetFields(caseSheet, memberProfile);
+  const hasMissingFemaleHistory =
+    memberProfile.sex === 'Female' &&
+    (!vault.femaleHistory?.cycleRegularity?.trim() ||
+      !vault.femaleHistory?.lmpDate?.trim());
   const hasMissingParticulars =
     !vault.occupation?.trim() ||
     !vault.maritalStatus?.trim() ||
-    !vault.address?.trim();
+    !vault.address?.trim() ||
+    hasMissingFemaleHistory;
 
   const formattedExamDate = (() => {
     try {
@@ -530,6 +562,13 @@ export function DoctorCaseSheetModal({
       occupation: occupationInput.trim(),
       maritalStatus: maritalInput,
       address: addressInput.trim(),
+      ...(memberProfile.sex === 'Female'
+        ? {
+            cycleRegularity: cycleInput.trim(),
+            lmpDate: lmpInput.trim(),
+            flowDurationDays: flowInput.trim(),
+          }
+        : {}),
     });
     setShowParticularsEditor(false);
   };
@@ -593,12 +632,12 @@ export function DoctorCaseSheetModal({
         .map((c) => `${c.symptom} (${c.duration})`)
         .join(', ');
       const shareSummaryText = [
-        `NirnoyDx Clinical Case Sheet (${caseSheet.shareCode})`,
+        `NirnoyDx Medical Case Sheet (${caseSheet.shareCode})`,
         `Patient: ${memberProfile.name || 'General Patient'} (${memberProfile.age}y / ${memberProfile.sex})`,
-        `Chief Complaints: ${complaintsText}`,
-        `HPI: ${caseSheet.hpiClinicalProse}`,
+        `Presenting Complaints: ${complaintsText}`,
+        `History of Present Illness: ${caseSheet.hpiClinicalProse}`,
         `Recommended Specialist: ${caseSheet.triageOutput.recommendedSpecialtyTitleEn}`,
-        `Suggested Workup: ${caseSheet.triageOutput.suggestedPreliminaryWorkup.join(', ')}`,
+        `Suggested Tests: ${caseSheet.triageOutput.suggestedPreliminaryWorkup.join(', ')}`,
       ].join('\n');
 
       const blob = await generateA4CaseSheetBlob(
@@ -617,7 +656,7 @@ export function DoctorCaseSheetModal({
             );
             if (navigator.canShare({ files: [file] })) {
               await navigator.share({
-                title: `Clinical Case Sheet (${caseSheet.shareCode})`,
+                title: `Medical Case Sheet (${caseSheet.shareCode})`,
                 text: shareSummaryText,
                 files: [file],
               });
@@ -631,7 +670,7 @@ export function DoctorCaseSheetModal({
           }
 
           await navigator.share({
-            title: `Clinical Case Sheet (${caseSheet.shareCode})`,
+            title: `Medical Case Sheet (${caseSheet.shareCode})`,
             text: shareSummaryText,
           });
           setStatusBanner(
@@ -675,26 +714,17 @@ export function DoctorCaseSheetModal({
       id="case-sheet-print-portal"
       className="fixed inset-0 z-[100] bg-black/60 flex flex-col sm:items-center sm:justify-center p-0 sm:p-4 overflow-hidden print:static print:bg-white print:p-0 print:m-0 print:block print:w-full"
     >
-      <div className="relative w-full h-dvh sm:h-auto sm:max-h-[92dvh] sm:w-[210mm] sm:max-w-[95vw] bg-white sm:rounded-2xl border-0 sm:border sm:border-[#E4EAE6] shadow-2xl flex flex-col overflow-hidden print:w-full print:max-w-none print:h-auto print:max-h-none print:rounded-none print:border-none print:shadow-none print:m-0">
-        {/* Sticky Top Modal Action Bar (Mobile + Desktop Responsive) */}
-        <div className="px-3.5 sm:px-5 py-3 bg-[#F4F6F4] border-b border-[#E4EAE6] flex items-center justify-between gap-2 shrink-0 print:hidden">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="hidden sm:flex w-8 h-8 rounded-full bg-[#133829] text-white items-center justify-center shrink-0">
-              <FileText className="w-4 h-4" />
-            </div>
+      <div className="relative w-full h-dvh sm:h-auto sm:max-h-[92dvh] sm:w-[210mm] sm:max-w-[95vw] bg-white border-0 sm:border sm:border-[#D5DFDA] shadow-2xl flex flex-col overflow-hidden print:w-full print:max-w-none print:h-auto print:max-h-none print:border-none print:shadow-none print:m-0">
+        {/* Sticky Top Modal Action Bar */}
+        <div className="px-4 sm:px-6 py-3 bg-[#F4F6F4] border-b border-[#D5DFDA] flex items-center justify-between gap-2 shrink-0 print:hidden">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FileText className="w-4 h-4 text-[#133829] shrink-0" />
             <div className="min-w-0">
               <h2 className="text-[14px] sm:text-[15px] font-bold text-[#111815] leading-tight">
-                {language === 'bn' ? (
-                  'কেস শিট'
-                ) : (
-                  <>
-                    <span className="hidden sm:inline">Clinical </span>Case Sheet
-                  </>
-                )}
+                {language === 'bn' ? 'ডাক্তারের কেস শিট' : 'Medical Case Sheet'}
               </h2>
               <p className="text-[11px] text-[#53645C] tabular-nums">
-                Ref:{' '}
-                <strong className="text-[#133829]">{caseSheet.shareCode}</strong>
+                Ref: <strong className="text-[#133829]">{caseSheet.shareCode}</strong>
               </p>
             </div>
           </div>
@@ -704,7 +734,7 @@ export function DoctorCaseSheetModal({
               type="button"
               onClick={() => void handleShareCaseSheet()}
               disabled={isSharing}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-white border border-[#E4EAE6] hover:bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-white border border-[#D5DFDA] hover:bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold transition-colors cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5 shrink-0" />
               <span>
@@ -722,7 +752,7 @@ export function DoctorCaseSheetModal({
               type="button"
               onClick={() => void handleDownloadCaseSheet()}
               disabled={isDownloading}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[12px] font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-[#133829] hover:bg-[#0e2a1f] text-white text-[12px] font-semibold transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
               <span>
@@ -740,7 +770,7 @@ export function DoctorCaseSheetModal({
               type="button"
               onClick={onClose}
               aria-label="Close case sheet"
-              className="w-8 h-8 rounded-full bg-white border border-[#E4EAE6] text-[#53645C] hover:text-[#111815] flex items-center justify-center cursor-pointer shrink-0"
+              className="w-8 h-8 bg-white border border-[#D5DFDA] text-[#53645C] hover:text-[#111815] flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -749,7 +779,7 @@ export function DoctorCaseSheetModal({
 
         {/* Share / Download Confirmation Banner */}
         {statusBanner && (
-          <div className="px-4 sm:px-5 py-2 bg-[#DFF5E8] border-b border-[#157F4B]/20 flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium text-[#133829] shrink-0 print:hidden">
+          <div className="px-4 sm:px-6 py-2 bg-[#DFF5E8] border-b border-[#157F4B]/20 flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium text-[#133829] shrink-0 print:hidden">
             <div className="flex items-center gap-1.5">
               <Check className="w-4 h-4 text-[#157F4B] shrink-0" />
               <span>{statusBanner}</span>
@@ -757,7 +787,7 @@ export function DoctorCaseSheetModal({
             <button
               type="button"
               onClick={handleCopyShareCode}
-              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white text-[#133829] text-[11px] font-semibold border border-[#157F4B]/30 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-white text-[#133829] text-[11px] font-semibold border border-[#157F4B]/30 cursor-pointer"
             >
               <Copy className="w-3 h-3" />
               <span>
@@ -767,21 +797,22 @@ export function DoctorCaseSheetModal({
           </div>
         )}
 
-        {/* Scrollable Case Sheet Body Container (Touch-Pan Enabled on Phone) */}
+        {/* Scrollable Case Sheet Body Container */}
         <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y bg-white">
-          {/* Optional Missing Particulars Bar */}
+          {/* Optional Missing Details Editor Bar */}
           {hasMissingParticulars && (
-            <div className="px-4 sm:px-5 py-2.5 bg-[#FBF0D1]/70 border-b border-[#B46914]/20 print:hidden">
+            <div className="px-4 sm:px-8 py-2.5 bg-[#F4F6F4] border-b border-[#D5DFDA] print:hidden">
               {!showParticularsEditor ? (
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[12px] text-[#7A4709]">
-                    <Sparkles className="w-3.5 h-3.5 text-[#B46914] shrink-0" />
-                    <span>
-                      {language === 'bn'
-                        ? 'কেস শিটে পেশা, বৈবাহিক অবস্থা বা ঠিকানা যোগ করুন (ঐচ্ছিক)'
+                  <span className="text-[12px] text-[#53645C]">
+                    {language === 'bn'
+                      ? memberProfile.sex === 'Female'
+                        ? 'কেস শিটে পেশা, বৈবাহিক অবস্থা, ঠিকানা বা মাসিকের তথ্য যোগ করতে পারেন (ঐচ্ছিক)'
+                        : 'কেস শিটে পেশা, বৈবাহিক অবস্থা বা ঠিকানা যোগ করতে পারেন (ঐচ্ছিক)'
+                      : memberProfile.sex === 'Female'
+                        ? 'Add occupation, marital status, address, or menstrual history (optional)'
                         : 'Add occupation, marital status, or address to case sheet (optional)'}
-                    </span>
-                  </div>
+                  </span>
                   <button
                     type="button"
                     onClick={() => setShowParticularsEditor(true)}
@@ -793,67 +824,127 @@ export function DoctorCaseSheetModal({
               ) : (
                 <form
                   onSubmit={handleSaveParticulars}
-                  className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1 items-end"
+                  className="space-y-3 pt-1 pb-1"
                 >
-                  <div>
-                    <label className="text-[10px] font-semibold uppercase text-[#53645C] block mb-0.5">
-                      Occupation
-                    </label>
-                    <input
-                      type="text"
-                      value={occupationInput}
-                      onChange={(e) => setOccupationInput(e.target.value)}
-                      placeholder="e.g. Teacher / Homemaker"
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E4EAE6] text-[12px] text-[#111815]"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-semibold uppercase text-[#53645C] block mb-0.5">
-                      Marital Status
-                    </label>
-                    <div className="grid grid-cols-2 gap-1">
-                      {(['Married', 'Unmarried'] as const).map((status) => (
-                        <button
-                          key={status}
-                          type="button"
-                          onClick={() => setMaritalInput(status)}
-                          className={cn(
-                            'px-2 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors',
-                            maritalInput === status
-                              ? 'bg-[#133829] text-white border-[#133829]'
-                              : 'bg-white text-[#53645C] border-[#E4EAE6]'
-                          )}
-                        >
-                          {status}
-                        </button>
-                      ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                        {language === 'bn' ? 'পেশা' : 'Occupation'}
+                      </label>
+                      <input
+                        type="text"
+                        value={occupationInput}
+                        onChange={(e) => setOccupationInput(e.target.value)}
+                        placeholder="e.g. Teacher / Homemaker"
+                        className="w-full px-2.5 py-1.5 bg-white border border-[#D5DFDA] text-[12px] text-[#111815]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                        {language === 'bn' ? 'বৈবাহিক অবস্থা' : 'Marital Status'}
+                      </label>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(['Married', 'Unmarried'] as const).map((status) => (
+                          <button
+                            key={status}
+                            type="button"
+                            onClick={() => setMaritalInput(status)}
+                            className={cn(
+                              'px-2 py-1.5 text-[11px] font-semibold border cursor-pointer transition-colors',
+                              maritalInput === status
+                                ? 'bg-[#133829] text-white border-[#133829]'
+                                : 'bg-white text-[#53645C] border-[#D5DFDA]'
+                            )}
+                          >
+                            {status}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                        {language === 'bn' ? 'ঠিকানা' : 'Address'}
+                      </label>
+                      <input
+                        type="text"
+                        value={addressInput}
+                        onChange={(e) => setAddressInput(e.target.value)}
+                        placeholder="e.g. Shaheb Bazar, Rajshahi"
+                        className="w-full px-2.5 py-1.5 bg-white border border-[#D5DFDA] text-[12px] text-[#111815]"
+                      />
                     </div>
                   </div>
-                  <div>
-                    <label className="text-[10px] font-semibold uppercase text-[#53645C] block mb-0.5">
-                      Address
-                    </label>
-                    <input
-                      type="text"
-                      value={addressInput}
-                      onChange={(e) => setAddressInput(e.target.value)}
-                      placeholder="e.g. Shaheb Bazar, Rajshahi"
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E4EAE6] text-[12px] text-[#111815]"
-                    />
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="submit"
-                      className="flex-1 py-1.5 px-3 rounded-lg bg-[#133829] text-white text-[12px] font-semibold cursor-pointer"
-                    >
-                      Save
-                    </button>
+
+                  {memberProfile.sex === 'Female' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-[#E4EAE6]">
+                      <div>
+                        <label className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                          {language === 'bn' ? 'মাসিকের নিয়মিততা' : 'Menstrual Cycle'}
+                        </label>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(['Regular', 'Irregular', 'Menopause'] as const).map(
+                            (cyc) => (
+                              <button
+                                key={cyc}
+                                type="button"
+                                onClick={() => setCycleInput(cyc)}
+                                className={cn(
+                                  'px-1.5 py-1.5 text-[11px] font-semibold border cursor-pointer transition-colors',
+                                  cycleInput === cyc
+                                    ? 'bg-[#133829] text-white border-[#133829]'
+                                    : 'bg-white text-[#53645C] border-[#D5DFDA]'
+                                )}
+                              >
+                                {cyc}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                          {language === 'bn'
+                            ? 'সর্বশেষ মাসিক (LMP)'
+                            : 'Last Menstrual Period'}
+                        </label>
+                        <input
+                          type="text"
+                          value={lmpInput}
+                          onChange={(e) => setLmpInput(e.target.value)}
+                          placeholder="e.g. 2 weeks ago"
+                          className="w-full px-2.5 py-1.5 bg-white border border-[#D5DFDA] text-[12px] text-[#111815]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-[#53645C] block mb-1">
+                          {language === 'bn'
+                            ? 'স্থায়িত্ব ও প্রবাহ'
+                            : 'Flow Duration & Pattern'}
+                        </label>
+                        <input
+                          type="text"
+                          value={flowInput}
+                          onChange={(e) => setFlowInput(e.target.value)}
+                          placeholder="e.g. 4–5 days, normal"
+                          className="w-full px-2.5 py-1.5 bg-white border border-[#D5DFDA] text-[12px] text-[#111815]"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setShowParticularsEditor(false)}
-                      className="py-1.5 px-2.5 rounded-lg bg-white border border-[#E4EAE6] text-[#53645C] text-[12px] cursor-pointer"
+                      className="py-1.5 px-3 bg-white border border-[#D5DFDA] text-[#53645C] text-[12px] cursor-pointer"
                     >
-                      Cancel
+                      {language === 'bn' ? 'বাতিল' : 'Cancel'}
+                    </button>
+                    <button
+                      type="submit"
+                      className="py-1.5 px-4 bg-[#133829] text-white text-[12px] font-semibold cursor-pointer"
+                    >
+                      {language === 'bn' ? 'সংরক্ষণ করুন' : 'Save'}
                     </button>
                   </div>
                 </form>
@@ -861,122 +952,91 @@ export function DoctorCaseSheetModal({
             </div>
           )}
 
-          {/* High-Contrast, Swift-Reading Case Sheet Document Body */}
+          {/* Clean, Box-Free Clinical Document Sheet (No Rounded Corners, No All-Caps) */}
           <div
             id="printable-clinical-case-sheet"
-            className="w-full p-4 sm:p-7 pb-12 space-y-5 text-[#111815] bg-white print:min-h-[297mm] print:w-full print:max-w-none print:overflow-visible print:p-0 print:m-0 print:space-y-4"
+            className="w-full p-5 sm:p-8 pb-12 space-y-6 text-[#111815] bg-white print:min-h-[297mm] print:w-full print:max-w-none print:overflow-visible print:p-0 print:m-0"
           >
-            {/* 1. High-Contrast Top Patient Banner */}
-            <div className="rounded-2xl border-2 border-[#133829] overflow-hidden shadow-2xs">
-              <div className="bg-[#133829] text-white px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-[#DFF5E8]">
-                    NIRNOYDX · DOCTOR CASE SHEET
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-[19px] sm:text-[22px] font-extrabold text-white leading-tight break-words">
-                      {memberProfile.name || 'General Patient'}
-                    </h1>
-                    <span className="px-2.5 py-0.5 rounded-full bg-white text-[#133829] text-[12px] sm:text-[13px] font-extrabold tabular-nums">
-                      {memberProfile.age} yrs · {memberProfile.sex}
-                    </span>
-                    {memberProfile.bloodGroup && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#FDE2E2] text-[#9B1C1C] text-[12px] font-extrabold tabular-nums">
-                        Blood: {memberProfile.bloodGroup}
-                      </span>
-                    )}
-                    {memberProfile.weightKg && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-white text-[12px] font-bold tabular-nums">
-                        {memberProfile.weightKg} kg
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="text-left sm:text-right tabular-nums shrink-0">
-                  <span className="inline-block px-3 py-1 rounded-lg bg-white text-[#133829] text-[12px] font-extrabold tracking-wide">
-                    REF: {caseSheet.shareCode}
-                  </span>
-                  <p className="text-[11px] sm:text-[12px] font-semibold text-[#DFF5E8] mt-1">
-                    {formattedExamDate}
-                  </p>
-                </div>
+            {/* Document Header */}
+            <div className="border-b-2 border-[#133829] pb-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] sm:text-[13px] text-[#53645C]">
+                <span className="font-semibold text-[#133829]">
+                  NirnoyDx · Medical Case Sheet
+                </span>
+                <span className="tabular-nums">
+                  Ref: <strong className="text-[#111815]">{caseSheet.shareCode}</strong> · {formattedExamDate}
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#C8D6CE] bg-[#EAF0EC] text-[13px]">
-                <div className="px-4 py-2.5 flex items-center justify-between sm:block">
-                  <span className="text-[#133829] font-bold text-[11px] uppercase tracking-wider block">
-                    Marital Status
-                  </span>
-                  <span className="font-extrabold text-[#111815] text-[13px] sm:text-[14px]">
-                    {vault.maritalStatus || 'Not mentioned'}
-                  </span>
-                </div>
-                <div className="px-4 py-2.5 flex items-center justify-between sm:block">
-                  <span className="text-[#133829] font-bold text-[11px] uppercase tracking-wider block">
-                    Occupation
-                  </span>
-                  <span className="font-extrabold text-[#111815] text-[13px] sm:text-[14px]">
-                    {vault.occupation || 'Not mentioned'}
-                  </span>
-                </div>
-                <div className="px-4 py-2.5 flex items-center justify-between sm:block">
-                  <span className="text-[#133829] font-bold text-[11px] uppercase tracking-wider block">
-                    Address
-                  </span>
-                  <span className="font-extrabold text-[#111815] text-[13px] sm:text-[14px] break-words">
-                    {vault.address
-                      ? `${vault.address}, ${vault.city || 'Rajshahi'}`
-                      : vault.city || 'Rajshahi'}
-                  </span>
-                </div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h1 className="text-[22px] sm:text-[26px] font-bold text-[#111815] leading-tight">
+                  {memberProfile.name || 'General Patient'}
+                </h1>
+                <p className="text-[14px] sm:text-[15px] font-semibold text-[#111815] tabular-nums">
+                  {memberProfile.age} yrs · {memberProfile.sex}
+                  {memberProfile.bloodGroup
+                    ? ` · Blood group: ${memberProfile.bloodGroup}`
+                    : ''}
+                  {memberProfile.weightKg
+                    ? ` · Weight: ${memberProfile.weightKg} kg`
+                    : ''}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-[13px] sm:text-[14px] text-[#33423B] pt-0.5">
+                <span>
+                  <strong className="text-[#111815]">Marital status:</strong>{' '}
+                  {vault.maritalStatus || 'Not mentioned'}
+                </span>
+                <span>
+                  <strong className="text-[#111815]">Occupation:</strong>{' '}
+                  {vault.occupation || 'Not mentioned'}
+                </span>
+                <span>
+                  <strong className="text-[#111815]">Address:</strong>{' '}
+                  {vault.address
+                    ? `${vault.address}, ${vault.city || 'Rajshahi'}`
+                    : vault.city || 'Rajshahi'}
+                </span>
               </div>
             </div>
 
-            {/* 2. Problems & Symptoms Reported (High-Contrast Spotlight) */}
-            <div className="rounded-2xl border-2 border-[#C8D6CE] overflow-hidden bg-white">
-              <div className="bg-[#133829] text-white px-4 py-2 flex items-center justify-between">
-                <h3 className="text-[12px] sm:text-[13px] font-extrabold uppercase tracking-wider">
-                  {language === 'bn'
-                    ? 'রোগীর বলা সমস্যা ও প্রধান লক্ষণ (Chief Complaints)'
-                    : 'Problems & Symptoms Reported (Chief Complaints)'}
-                </h3>
-              </div>
+            {/* Section 1: Presenting Complaints */}
+            <section className="space-y-2.5">
+              <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
+                {language === 'bn'
+                  ? 'রোগীর মূল সমস্যা (Presenting Complaints)'
+                  : 'Presenting Complaints'}
+              </h3>
 
-              <div className="p-4 space-y-3">
-                {caseSheet.patientStatement && (
-                  <div className="rounded-xl bg-[#F4F6F4] border-2 border-[#133829]/20 px-3.5 py-2.5">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#133829] block">
-                      {language === 'bn'
-                        ? 'রোগী যা বলেছেন:'
-                        : 'What Patient Said:'}
-                    </span>
-                    <p className="text-[14px] sm:text-[15px] font-bold text-[#111815] mt-0.5 break-words">
-                      “{caseSheet.patientStatement}”
-                    </p>
-                  </div>
-                )}
+              {caseSheet.patientStatement && (
+                <p className="text-[14px] sm:text-[15px] text-[#111815] leading-snug break-words">
+                  <span className="font-semibold text-[#53645C]">
+                    {language === 'bn' ? 'রোগীর নিজের কথায়: ' : "Patient's words: "}
+                  </span>
+                  <span className="font-semibold">
+                    “{caseSheet.patientStatement}”
+                  </span>
+                </p>
+              )}
 
-                <div className="space-y-2">
-                  {caseSheet.chiefComplaints.map((cc, i) => (
-                    <div
+              <ol className="divide-y divide-[#E4EAE6] text-[14px] sm:text-[15px]">
+                {caseSheet.chiefComplaints.map((cc, i) => {
+                  const formattedSymptom = cc.symptom
+                    ? cc.symptom.charAt(0).toUpperCase() + cc.symptom.slice(1)
+                    : '';
+                  return (
+                    <li
                       key={i}
-                      className="rounded-xl bg-[#EAF0EC] border-2 border-[#133829]/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+                      className="py-2 first:pt-1 last:pb-1 flex flex-wrap items-baseline justify-between gap-2"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-[#133829] text-white text-[12px] font-extrabold flex items-center justify-center shrink-0 tabular-nums">
-                          {i + 1}
-                        </span>
-                        <span className="text-[14px] sm:text-[15px] font-extrabold text-[#111815] break-words capitalize">
-                          {cc.symptom}
-                        </span>
-                      </div>
+                      <span className="font-bold text-[#111815] break-words">
+                        {i + 1}. {formattedSymptom}
+                      </span>
                       <span
                         className={cn(
-                          'px-2.5 py-1 rounded-lg text-[12px] font-extrabold shrink-0 tabular-nums',
-                          cc.durationAssumed
-                            ? 'bg-[#FFF3CD] text-[#6E3B04] border border-[#D9822B]'
-                            : 'bg-[#133829] text-white'
+                          'text-[13px] sm:text-[14px] font-semibold tabular-nums',
+                          cc.durationAssumed ? 'text-[#8A4D0B]' : 'text-[#133829]'
                         )}
                       >
                         {cc.durationAssumed
@@ -985,409 +1045,377 @@ export function DoctorCaseSheetModal({
                             : 'Duration not mentioned'
                           : `For ${cc.duration}`}
                       </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+                    </li>
+                  );
+                })}
+              </ol>
 
-            {/* 2B. Plain-Language Assumptions First (High-Contrast Amber Box) */}
-            {caseSheet.clinicalAssumptions &&
-              caseSheet.clinicalAssumptions.length > 0 && (
-                <div className="rounded-2xl bg-[#FFF8E6] border-2 border-[#D9822B] p-4 space-y-2">
-                  <div className="flex items-center gap-2 text-[12px] sm:text-[13px] font-extrabold uppercase tracking-wider text-[#6E3B04]">
-                    <AlertTriangle className="w-4 h-4 text-[#B46914] shrink-0" />
-                    <span>
+              {/* Plain-Language Assumptions (Simple Left Accent Line, No Box) */}
+              {caseSheet.clinicalAssumptions &&
+                caseSheet.clinicalAssumptions.length > 0 && (
+                  <div className="border-l-2 border-[#B46914] pl-3.5 py-1 mt-2 space-y-1">
+                    <p className="text-[13px] font-bold text-[#8A4D0B]">
                       {language === 'bn'
-                        ? 'আমরা যা ধরে নিয়েছি (সহজ ভাষায়)'
-                        : 'What We Assumed'}
-                    </span>
-                  </div>
-                  <ul className="space-y-1.5 text-[13px] sm:text-[14px] font-semibold text-[#3D2000] leading-snug">
-                    {caseSheet.clinicalAssumptions.map((item, idx) => (
-                      <li key={idx} className="flex items-start gap-2 break-words">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#B46914] mt-2 shrink-0" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-            {/* 3. Summary of Present Illness (High-Contrast Card) */}
-            <div className="rounded-2xl border-2 border-[#C8D6CE] overflow-hidden bg-white">
-              <div className="bg-[#133829] text-white px-4 py-2">
-                <h3 className="text-[12px] sm:text-[13px] font-extrabold uppercase tracking-wider">
-                  {language === 'bn'
-                    ? 'বর্তমান অসুস্থতার বিবরণ (History of Present Illness)'
-                    : 'History of Present Illness'}
-                </h3>
-              </div>
-
-              <div className="p-4 space-y-3">
-                <p className="text-[14px] sm:text-[15px] font-semibold leading-relaxed text-[#111815] bg-[#F4F6F4] p-3.5 rounded-xl border-2 border-[#D5DFDA] border-l-4 border-l-[#133829] break-words">
-                  {caseSheet.hpiClinicalProse}
-                </p>
-
-                {/* Pain & Associated Symptoms High-Contrast Grid */}
-                {(socrates?.present ||
-                  fever?.present !== null ||
-                  vomiting?.present !== null) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
-                    {socrates?.present && (
-                      <div className="p-3.5 rounded-xl border-2 border-[#D5DFDA] bg-white space-y-1.5">
-                        <span className="font-extrabold text-[#133829] uppercase tracking-wider text-[11px] block">
-                          Pain Details
-                        </span>
-                        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[13px]">
-                          <div>
-                            <span className="text-[#53645C] font-semibold">
-                              Site:{' '}
-                            </span>
-                            <span className="font-bold text-[#111815]">
-                              {socrates.site || 'Not mentioned'}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-[#53645C] font-semibold">
-                              Onset:{' '}
-                            </span>
-                            <span className="font-bold text-[#111815]">
-                              {socrates.onset || 'Not mentioned'}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-[#53645C] font-semibold">
-                              Feel:{' '}
-                            </span>
-                            <span className="font-bold text-[#111815]">
-                              {socrates.character || 'Not mentioned'}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-[#53645C] font-semibold">
-                              Spread:{' '}
-                            </span>
-                            <span className="font-bold text-[#111815]">
-                              {socrates.radiation || 'Not mentioned'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {(fever?.present !== null || vomiting?.present !== null) && (
-                      <div className="p-3.5 rounded-xl border-2 border-[#D5DFDA] bg-white space-y-1.5">
-                        <span className="font-extrabold text-[#133829] uppercase tracking-wider text-[11px] block">
-                          Associated Symptoms
-                        </span>
-                        <div className="space-y-1 text-[13px]">
-                          {fever?.present === true && (
-                            <p>
-                              <span className="text-[#53645C] font-semibold">
-                                Fever:{' '}
-                              </span>
-                              <span className="font-bold text-[#111815]">
-                                {fever.tempDetails || 'Present'}
-                                {fever.chillsOrRigors
-                                  ? ' (with chills/shivering)'
-                                  : ''}
-                              </span>
-                            </p>
-                          )}
-                          {fever?.present === false && (
-                            <p>
-                              <span className="text-[#53645C] font-semibold">
-                                Fever:{' '}
-                              </span>
-                              <span className="font-bold text-[#111815]">
-                                None
-                              </span>
-                            </p>
-                          )}
-                          {vomiting?.present === true && (
-                            <p>
-                              <span className="text-[#53645C] font-semibold">
-                                Vomiting:{' '}
-                              </span>
-                              <span className="font-bold text-[#111815]">
-                                {vomiting.contentAndColor || 'Present'}
-                              </span>
-                            </p>
-                          )}
-                          {vomiting?.present === false && (
-                            <p>
-                              <span className="text-[#53645C] font-semibold">
-                                Vomiting:{' '}
-                              </span>
-                              <span className="font-bold text-[#111815]">
-                                None
-                              </span>
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
+                        ? 'আমরা যা ধরে নিয়েছি (সহজ ভাষায়):'
+                        : 'What we assumed (in simple words):'}
+                    </p>
+                    <ul className="space-y-1 text-[13px] sm:text-[14px] text-[#3D2000] leading-snug list-disc pl-4">
+                      {caseSheet.clinicalAssumptions.map((item, idx) => (
+                        <li key={idx} className="break-words">
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
-              </div>
-            </div>
+            </section>
 
-            {/* 4 & 5. High-Contrast 2-Column Medical History & Medicines Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Medical & Surgical History Card */}
-              <div className="rounded-2xl border-2 border-[#C8D6CE] overflow-hidden bg-white">
-                <div className="bg-[#133829] text-white px-4 py-2">
-                  <h3 className="text-[12px] sm:text-[13px] font-extrabold uppercase tracking-wider">
-                    Medical & Surgical History
-                  </h3>
-                </div>
-                <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
-                  <div className="px-4 py-2.5 flex items-start justify-between gap-3">
-                    <span className="font-bold text-[#26352E] shrink-0">
-                      Chronic Conditions
-                    </span>
-                    <span
-                      className={cn(
-                        'font-extrabold text-right break-words',
-                        honest.chronicConditionsText.includes('Not mentioned')
-                          ? 'px-2 py-0.5 rounded-md bg-[#FFF3CD] text-[#6E3B04] text-[12px]'
-                          : 'text-[#111815]'
-                      )}
-                    >
-                      {honest.chronicConditionsText}
-                    </span>
-                  </div>
+            {/* Section 2: History of Present Illness */}
+            <section className="space-y-2.5">
+              <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
+                {language === 'bn'
+                  ? 'বর্তমান অসুস্থতার বিবরণ (History of Present Illness)'
+                  : 'History of Present Illness'}
+              </h3>
 
-                  <div className="px-4 py-2.5 flex items-start justify-between gap-3">
-                    <span className="font-bold text-[#26352E] shrink-0">
-                      Past Surgery
-                    </span>
-                    <span
-                      className={cn(
-                        'font-extrabold text-right break-words',
-                        honest.pastSurgeryText.includes('Not mentioned')
-                          ? 'px-2 py-0.5 rounded-md bg-[#FFF3CD] text-[#6E3B04] text-[12px]'
-                          : 'text-[#111815]'
-                      )}
-                    >
-                      {honest.pastSurgeryText}
-                    </span>
-                  </div>
+              <p className="text-[14px] sm:text-[15px] text-[#111815] leading-relaxed break-words">
+                {caseSheet.hpiClinicalProse}
+              </p>
 
-                  {memberProfile.baselineLabNotes && (
-                    <div className="px-4 py-2.5 space-y-0.5">
-                      <span className="font-bold text-[#26352E] block">
-                        Recent Test Reports
-                      </span>
-                      <p className="font-extrabold text-[#111815] break-words">
-                        {memberProfile.baselineLabNotes}
-                      </p>
-                    </div>
+              {(socrates?.present ||
+                fever?.present !== null ||
+                vomiting?.present !== null) && (
+                <div className="pt-1 space-y-1.5 text-[13px] sm:text-[14px] text-[#111815] border-t border-[#E4EAE6]">
+                  {socrates?.present && (
+                    <p className="leading-snug">
+                      <strong className="text-[#133829]">Pain details: </strong>
+                      Site: <strong>{socrates.site || 'Not mentioned'}</strong> ·{' '}
+                      Onset: <strong>{socrates.onset || 'Not mentioned'}</strong> ·{' '}
+                      Character:{' '}
+                      <strong>{socrates.character || 'Not mentioned'}</strong> ·{' '}
+                      Radiation:{' '}
+                      <strong>{socrates.radiation || 'Not mentioned'}</strong>
+                    </p>
                   )}
 
-                  <div className="px-4 py-2.5 flex items-start justify-between gap-3">
-                    <span className="font-bold text-[#26352E] shrink-0">
-                      Habits & Family
+                  {(fever?.present !== null || vomiting?.present !== null) && (
+                    <p className="leading-snug">
+                      <strong className="text-[#133829]">
+                        Associated symptoms:{' '}
+                      </strong>
+                      {fever?.present !== null && (
+                        <span>
+                          Fever:{' '}
+                          <strong>
+                            {fever?.present
+                              ? `${fever.tempDetails || 'Present'}${fever.chillsOrRigors ? ' (with chills)' : ''}`
+                              : 'None'}
+                          </strong>
+                        </span>
+                      )}
+                      {fever?.present !== null &&
+                        vomiting?.present !== null &&
+                        ' · '}
+                      {vomiting?.present !== null && (
+                        <span>
+                          Vomiting:{' '}
+                          <strong>
+                            {vomiting?.present
+                              ? vomiting.contentAndColor || 'Present'
+                              : 'None'}
+                          </strong>
+                        </span>
+                      )}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* Section 3: Medical, Surgical & Drug History */}
+            <section className="space-y-2">
+              <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
+                {language === 'bn'
+                  ? 'পূর্ববর্তী রোগ, অপারেশন ও ঔষধের ইতিহাস'
+                  : 'Medical, Surgical & Drug History'}
+              </h3>
+
+              <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
+                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-semibold text-[#53645C]">
+                    Chronic conditions
+                  </span>
+                  <span
+                    className={cn(
+                      'font-bold text-right break-words',
+                      honest.chronicConditionsText.includes('Not mentioned')
+                        ? 'text-[#8A4D0B]'
+                        : 'text-[#111815]'
+                    )}
+                  >
+                    {honest.chronicConditionsText}
+                  </span>
+                </div>
+
+                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-semibold text-[#53645C]">
+                    Past surgery
+                  </span>
+                  <span
+                    className={cn(
+                      'font-bold text-right break-words',
+                      honest.pastSurgeryText.includes('Not mentioned')
+                        ? 'text-[#8A4D0B]'
+                        : 'text-[#111815]'
+                    )}
+                  >
+                    {honest.pastSurgeryText}
+                  </span>
+                </div>
+
+                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-semibold text-[#53645C]">
+                    Regular medicines
+                  </span>
+                  <span
+                    className={cn(
+                      'font-bold text-right break-words',
+                      honest.regularMedsText.includes('Not mentioned')
+                        ? 'text-[#8A4D0B]'
+                        : 'text-[#111815]'
+                    )}
+                  >
+                    {honest.regularMedsText}
+                  </span>
+                </div>
+
+                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-semibold text-[#53645C]">
+                    Taken for this problem
+                  </span>
+                  <span
+                    className={cn(
+                      'font-bold text-right break-words',
+                      honest.episodeMedsText.includes('Not mentioned')
+                        ? 'text-[#8A4D0B]'
+                        : 'text-[#111815]'
+                    )}
+                  >
+                    {honest.episodeMedsText}
+                  </span>
+                </div>
+
+                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-semibold text-[#53645C]">
+                    Drug allergies
+                  </span>
+                  <span
+                    className={cn(
+                      'font-bold text-right break-words',
+                      honest.allergyStatus === 'HAS_ALLERGY'
+                        ? 'text-[#B91C1C]'
+                        : honest.allergyStatus === 'CONFIRMED_NKDA'
+                          ? 'text-[#133829]'
+                          : 'text-[#8A4D0B]'
+                    )}
+                  >
+                    {honest.allergyText}
+                  </span>
+                </div>
+
+                {memberProfile.baselineLabNotes && (
+                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-semibold text-[#53645C]">
+                      Recent test reports
+                    </span>
+                    <span className="font-bold text-[#111815] text-right break-words">
+                      {memberProfile.baselineLabNotes}
+                    </span>
+                  </div>
+                )}
+
+                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-semibold text-[#53645C]">
+                    Personal habits & family history
+                  </span>
+                  <span
+                    className={cn(
+                      'font-bold text-right break-words',
+                      honest.habitsAndFamilyText.includes('Not mentioned')
+                        ? 'text-[#8A4D0B]'
+                        : 'text-[#111815]'
+                    )}
+                  >
+                    {honest.habitsAndFamilyText}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* Section 4: History of Menstruation & Obstetric History (Female Only) */}
+            {memberProfile.sex === 'Female' && (
+              <section className="space-y-2">
+                <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
+                  {language === 'bn'
+                    ? 'মাসিক ও প্রসূতি ইতিহাস (History of Menstruation)'
+                    : 'History of Menstruation & Obstetric History'}
+                </h3>
+
+                <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
+                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-semibold text-[#53645C]">
+                      Menstrual cycle
                     </span>
                     <span
                       className={cn(
-                        'font-extrabold text-right break-words',
-                        honest.habitsAndFamilyText.includes('Not mentioned')
-                          ? 'px-2 py-0.5 rounded-md bg-[#FFF3CD] text-[#6E3B04] text-[12px]'
-                          : 'text-[#111815]'
+                        'font-bold text-right',
+                        vault.femaleHistory?.cycleRegularity
+                          ? 'text-[#111815]'
+                          : 'text-[#8A4D0B]'
                       )}
                     >
-                      {honest.habitsAndFamilyText}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Regular Medicines & Drug Allergies Card */}
-              <div className="rounded-2xl border-2 border-[#C8D6CE] overflow-hidden bg-white flex flex-col justify-between">
-                <div>
-                  <div className="bg-[#133829] text-white px-4 py-2">
-                    <h3 className="text-[12px] sm:text-[13px] font-extrabold uppercase tracking-wider">
-                      Regular Medicines & Allergies
-                    </h3>
-                  </div>
-                  <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
-                    <div className="px-4 py-2.5 flex items-start justify-between gap-3">
-                      <span className="font-bold text-[#26352E] shrink-0">
-                        Regular Medicines
-                      </span>
-                      <span
-                        className={cn(
-                          'font-extrabold text-right break-words',
-                          honest.regularMedsText.includes('Not mentioned')
-                            ? 'px-2 py-0.5 rounded-md bg-[#FFF3CD] text-[#6E3B04] text-[12px]'
-                            : 'text-[#111815]'
-                        )}
-                      >
-                        {honest.regularMedsText}
-                      </span>
-                    </div>
-
-                    <div className="px-4 py-2.5 flex items-start justify-between gap-3">
-                      <span className="font-bold text-[#26352E] shrink-0">
-                        Taken for This Problem
-                      </span>
-                      <span
-                        className={cn(
-                          'font-extrabold text-right break-words',
-                          honest.episodeMedsText.includes('Not mentioned')
-                            ? 'px-2 py-0.5 rounded-md bg-[#FFF3CD] text-[#6E3B04] text-[12px]'
-                            : 'text-[#111815]'
-                        )}
-                      >
-                        {honest.episodeMedsText}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-3">
-                  <div
-                    className={cn(
-                      'p-3 rounded-xl border-2 flex items-center gap-2.5 text-[13px] sm:text-[14px] font-extrabold',
-                      honest.allergyStatus === 'HAS_ALLERGY'
-                        ? 'bg-[#FDE2E2] border-[#C53030] text-[#9B1C1C]'
-                        : honest.allergyStatus === 'CONFIRMED_NKDA'
-                          ? 'bg-[#DFF5E8] border-[#157F4B] text-[#0E5A34]'
-                          : 'bg-[#FFF3CD] border-[#D9822B] text-[#6E3B04]'
-                    )}
-                  >
-                    <ShieldAlert className="w-4 h-4 shrink-0" />
-                    <span className="break-words">
-                      Drug Allergy: {honest.allergyText}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 6. Conditional Menstrual & Obstetric Summary (ONLY if sex === 'Female') */}
-            {memberProfile.sex === 'Female' && (
-              <div className="rounded-2xl border-2 border-[#C8D6CE] overflow-hidden bg-white">
-                <div className="bg-[#133829] text-white px-4 py-2">
-                  <h3 className="text-[12px] sm:text-[13px] font-extrabold uppercase tracking-wider">
-                    Women&apos;s Health & Menstrual History
-                  </h3>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#D5DFDA] text-[13px] bg-[#F4F6F4]">
-                  <div className="p-3">
-                    <span className="text-[#26352E] font-bold text-[11px] uppercase block">
-                      Pregnant / Nursing
-                    </span>
-                    <span className="font-extrabold text-[#111815] text-[14px]">
-                      {memberProfile.isPregnantOrBreastfeeding ? 'YES' : 'No'}
-                    </span>
-                  </div>
-                  <div className="p-3">
-                    <span className="text-[#26352E] font-bold text-[11px] uppercase block">
-                      LMP
-                    </span>
-                    <span className="font-extrabold text-[#111815] text-[14px]">
-                      {vault.femaleHistory?.lmpDate || 'Not mentioned'}
-                    </span>
-                  </div>
-                  <div className="p-3">
-                    <span className="text-[#26352E] font-bold text-[11px] uppercase block">
-                      Cycle
-                    </span>
-                    <span className="font-extrabold text-[#111815] text-[14px]">
                       {vault.femaleHistory?.cycleRegularity || 'Not mentioned'}
                     </span>
                   </div>
-                  <div className="p-3">
-                    <span className="text-[#26352E] font-bold text-[11px] uppercase block">
-                      Last Child Age
+
+                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-semibold text-[#53645C]">
+                      Last menstrual period
                     </span>
-                    <span className="font-extrabold text-[#111815] text-[14px]">
-                      {vault.femaleHistory?.ageOfLastChild || 'Not mentioned'}
+                    <span
+                      className={cn(
+                        'font-bold text-right',
+                        vault.femaleHistory?.lmpDate
+                          ? 'text-[#111815]'
+                          : 'text-[#8A4D0B]'
+                      )}
+                    >
+                      {vault.femaleHistory?.lmpDate || 'Not mentioned'}
                     </span>
                   </div>
+
+                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-semibold text-[#53645C]">
+                      Flow duration & pattern
+                    </span>
+                    <span
+                      className={cn(
+                        'font-bold text-right',
+                        vault.femaleHistory?.flowDurationDays
+                          ? 'text-[#111815]'
+                          : 'text-[#8A4D0B]'
+                      )}
+                    >
+                      {vault.femaleHistory?.flowDurationDays || 'Not mentioned'}
+                    </span>
+                  </div>
+
+                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-semibold text-[#53645C]">
+                      Currently pregnant or breastfeeding
+                    </span>
+                    <span className="font-bold text-[#111815] text-right">
+                      {memberProfile.isPregnantOrBreastfeeding ? 'Yes' : 'No'}
+                    </span>
+                  </div>
+
+                  {(vault.femaleHistory?.ageOfMenarche ||
+                    vault.femaleHistory?.ageOfLastChild) && (
+                    <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-semibold text-[#53645C]">
+                        Menarche / Last child age
+                      </span>
+                      <span className="font-bold text-[#111815] text-right">
+                        {[
+                          vault.femaleHistory?.ageOfMenarche
+                            ? `Menarche: ${vault.femaleHistory.ageOfMenarche}`
+                            : '',
+                          vault.femaleHistory?.ageOfLastChild
+                            ? `Last child: ${vault.femaleHistory.ageOfLastChild}`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </div>
+                  )}
                 </div>
-              </div>
+              </section>
             )}
 
-            {/* 7. Blank O/E (On Examination) Vitals Box (High-Contrast for Doctor) */}
-            <div className="rounded-2xl border-2 border-[#133829] overflow-hidden bg-white">
-              <div className="bg-[#133829] text-white px-4 py-2">
-                <h3 className="text-[12px] sm:text-[13px] font-extrabold uppercase tracking-wider">
-                  Doctor&apos;s Examination (O/E — Vitals & Findings)
-                </h3>
-              </div>
-              <div className="p-4 bg-[#F9FBF9] text-[13px] sm:text-[14px] font-mono font-bold text-[#111815] space-y-2.5">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div className="p-2 rounded-lg bg-white border border-[#C8D6CE]">
-                    BP: ____/____ mmHg
-                  </div>
-                  <div className="p-2 rounded-lg bg-white border border-[#C8D6CE]">
-                    Pulse: ____ /min
-                  </div>
-                  <div className="p-2 rounded-lg bg-white border border-[#C8D6CE]">
-                    Temp: ____ °F
-                  </div>
-                  <div className="p-2 rounded-lg bg-white border border-[#C8D6CE]">
-                    SpO2: ____ %
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="p-2 rounded-lg bg-white border border-[#C8D6CE]">
-                    Anemia / Jaundice / Edema: ____________
-                  </div>
-                  <div className="p-2 rounded-lg bg-white border border-[#C8D6CE]">
-                    Heart / Lungs / Abdomen: ____________
-                  </div>
-                </div>
-              </div>
-            </div>
+            {/* Section 5: On Examination (For Doctor) */}
+            <section className="space-y-2.5">
+              <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
+                {language === 'bn'
+                  ? 'ডাক্তারের পরীক্ষার ঘর (On Examination)'
+                  : 'On Examination (For Doctor)'}
+              </h3>
 
-            {/* 8. Possible Causes & Suggested Tests (High-Contrast Footer Grid) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="rounded-2xl border-2 border-[#C8D6CE] p-4 bg-white space-y-2">
-                <span className="font-extrabold uppercase tracking-wider text-[11px] text-[#133829] block">
-                  Possible Causes
-                </span>
-                <ul className="space-y-1.5 text-[13px] sm:text-[14px] text-[#111815]">
-                  {caseSheet.triageOutput.differentialDiagnoses.map(
-                    (d, idx) => (
-                      <li
-                        key={idx}
-                        className="flex items-center justify-between gap-2 break-words"
-                      >
-                        <span className="font-extrabold">
-                          {d.conditionNameEn}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md bg-[#EAF0EC] text-[#133829] text-[11px] font-extrabold shrink-0">
-                          {d.likelihood}
-                        </span>
-                      </li>
-                    )
-                  )}
-                </ul>
-              </div>
-
-              <div className="rounded-2xl border-2 border-[#C8D6CE] p-4 bg-white space-y-2">
-                <span className="font-extrabold uppercase tracking-wider text-[11px] text-[#133829] block">
-                  Suggested Tests
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {caseSheet.triageOutput.suggestedPreliminaryWorkup.map(
-                    (testName, idx) => (
-                      <span
-                        key={idx}
-                        className="px-3 py-1 rounded-lg bg-[#133829] text-white text-[12px] font-bold"
-                      >
-                        {testName}
-                      </span>
-                    )
-                  )}
+              <div className="text-[13px] sm:text-[14px] font-mono text-[#111815] space-y-2.5 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-dashed border-[#C8D6CE] pb-2">
+                  <span>BP: ______/______ mmHg</span>
+                  <span>Pulse: ______ /min</span>
+                  <span>Temp: ______ °F</span>
+                  <span>SpO2: ______ %</span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-dashed border-[#C8D6CE] pb-2">
+                  <span>Anemia / Jaundice / Edema: __________________</span>
+                  <span>Heart / Lungs / Abdomen: __________________</span>
                 </div>
               </div>
-            </div>
+            </section>
+
+            {/* Section 6: Clinical Impression & Suggested Tests */}
+            <section className="space-y-2">
+              <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
+                {language === 'bn'
+                  ? 'সম্ভাব্য কারণ ও প্রাথমিক পরীক্ষা'
+                  : 'Clinical Impression & Suggested Tests'}
+              </h3>
+
+              <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
+                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-semibold text-[#53645C]">
+                    Recommended specialist
+                  </span>
+                  <span className="font-bold text-[#133829] text-right">
+                    {caseSheet.triageOutput.recommendedSpecialtyTitleEn}
+                  </span>
+                </div>
+
+                <div className="py-2 space-y-1">
+                  <span className="font-semibold text-[#53645C] block">
+                    Possible causes
+                  </span>
+                  <ul className="space-y-1 text-[#111815]">
+                    {caseSheet.triageOutput.differentialDiagnoses.map(
+                      (d, idx) => (
+                        <li
+                          key={idx}
+                          className="flex items-baseline justify-between gap-2 break-words"
+                        >
+                          <span className="font-bold">{d.conditionNameEn}</span>
+                          <span className="text-[12px] font-semibold text-[#53645C] shrink-0">
+                            {d.likelihood}
+                          </span>
+                        </li>
+                      )
+                    )}
+                  </ul>
+                </div>
+
+                <div className="py-2 space-y-1">
+                  <span className="font-semibold text-[#53645C] block">
+                    Suggested tests
+                  </span>
+                  <p className="font-bold text-[#111815] leading-relaxed">
+                    {caseSheet.triageOutput.suggestedPreliminaryWorkup.join(
+                      '  ·  '
+                    )}
+                  </p>
+                </div>
+              </div>
+            </section>
           </div>
         </div>
       </div>
