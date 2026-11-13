@@ -226,10 +226,18 @@ export default function TriagePage() {
     labImages.length > 0;
 
   const buildCombinedInitialStatement = () => {
+    const text = symptomsText.trim();
     const selectedLabels = selectedSymptoms
-      .map((id) => SYMPTOM_CHIPS.find((c) => c.id === id)?.labelEn || '')
-      .filter(Boolean);
-    const parts = [symptomsText.trim(), ...selectedLabels].filter(Boolean);
+      .map((id) => SYMPTOM_CHIPS.find((c) => c.id === id))
+      .filter((c): c is SymptomChip => Boolean(c))
+      .filter(
+        (c) =>
+          !text.toLowerCase().includes(c.samplePhraseEn.toLowerCase()) &&
+          !text.toLowerCase().includes(c.samplePhraseBn.toLowerCase()) &&
+          !text.toLowerCase().includes(c.labelEn.toLowerCase())
+      )
+      .map((c) => (language === 'bn' ? c.labelBn : c.labelEn));
+    const parts = [text, ...selectedLabels].filter(Boolean);
     return Array.from(new Set(parts)).join('. ');
   };
 
@@ -267,7 +275,7 @@ export default function TriagePage() {
       payload.nextQuestions.length === 0;
 
     if (shouldFinalize) {
-      const sheet =
+      const baseSheet =
         payload.caseSheet ||
         generateTriageAndCaseSheet(
           activeMemberProfile,
@@ -278,11 +286,26 @@ export default function TriagePage() {
           payload.answeredFields || []
         );
 
+      const sheet: ClinicalCaseSheet = {
+        ...baseSheet,
+        patientStatement:
+          statement.trim() ||
+          baseSheet.patientStatement ||
+          baseSheet.chiefComplaints.map((c) => c.symptom).join(', '),
+      };
+
       setCompletedCaseSheet(sheet);
       saveCaseSheet(sheet);
       const symptomTitle = sheet.chiefComplaints
-        .map((c) => `${c.symptom} (${c.duration})`)
+        .map((c) =>
+          c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`
+        )
         .join(' · ');
+      const statedSummary =
+        sheet.patientStatement &&
+        sheet.patientStatement.toLowerCase() !== symptomTitle.toLowerCase()
+          ? `${sheet.patientStatement} — ${symptomTitle}`
+          : symptomTitle || sheet.patientStatement;
       const triageAuditReport = caseSheetToClinicalAuditResponse(
         sheet,
         activeProfile
@@ -305,9 +328,9 @@ export default function TriagePage() {
               ? 'ALL_CLEAR'
               : 'NEEDS_DOCTOR_REVIEW',
         summaryBn:
-          symptomTitle || sheet.triageOutput.urgencyHeadlineBn,
+          statedSummary || sheet.triageOutput.urgencyHeadlineBn,
         summaryEn:
-          symptomTitle || sheet.triageOutput.urgencyHeadlineEn,
+          statedSummary || sheet.triageOutput.urgencyHeadlineEn,
         medicineCount: 0,
       });
       setInterviewStep('RESULT');
@@ -619,6 +642,31 @@ export default function TriagePage() {
                             ? `রোগী: ${activeMemberProfile.name} (${activeMemberProfile.age} বছর, ${activeMemberProfile.sex})`
                             : `Patient: ${activeMemberProfile.name} (${activeMemberProfile.age}y, ${activeMemberProfile.sex})`}
                         </p>
+                      </div>
+
+                      {/* Problems / Symptoms Stated by User */}
+                      <div className="rounded-2xl bg-[#F4F6F4] border border-[#DCE5DF] p-3.5 space-y-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#133829]">
+                          {language === 'bn'
+                            ? 'আপনার বলা সমস্যা ও লক্ষণ'
+                            : 'Problems / Symptoms You Said'}
+                        </p>
+                        {completedCaseSheet.patientStatement && (
+                          <p className="text-[14px] font-bold text-[#111815] leading-snug">
+                            “{completedCaseSheet.patientStatement}”
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {completedCaseSheet.chiefComplaints.map((cc, idx) => (
+                            <span
+                              key={idx}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-[#D0DDD6] text-[12px] font-semibold text-[#133829]"
+                            >
+                              {cc.symptom}
+                              {!cc.durationAssumed ? ` · ${cc.duration}` : ''}
+                            </span>
+                          ))}
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-3 gap-2 pt-1">

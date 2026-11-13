@@ -239,6 +239,9 @@ export interface ClinicalAuditResponse {
     }[];
     questionsForDoctorBn?: string[];
     questionsForDoctorEn?: string[];
+    patientStatement?: string;
+    reportedSymptoms?: string[];
+    clinicalAssumptions?: string[];
   };
   disclaimerBn?: string;
   modelUsed?: string;

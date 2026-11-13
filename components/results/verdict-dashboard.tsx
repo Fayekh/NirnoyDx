@@ -459,6 +459,60 @@ export function VerdictDashboard({
             ))
           ) : triageCategories.length > 0 ? (
             <div className="space-y-4">
+              {/* Problems / Symptoms the User Said */}
+              {(result.triage?.patientStatement ||
+                (result.triage?.reportedSymptoms &&
+                  result.triage.reportedSymptoms.length > 0)) && (
+                <div className="bg-white rounded-2xl p-5 border-2 border-[#133829]/25 space-y-2.5 shadow-2xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#133829]">
+                    {language === 'bn'
+                      ? 'আপনার বলা সমস্যা ও লক্ষণ'
+                      : 'Problems / Symptoms You Said'}
+                  </p>
+                  {result.triage?.patientStatement && (
+                    <p className="text-[16px] font-bold text-[#111815] leading-snug">
+                      “{result.triage.patientStatement}”
+                    </p>
+                  )}
+                  {result.triage?.reportedSymptoms &&
+                    result.triage.reportedSymptoms.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        {result.triage.reportedSymptoms.map((sym, idx) => (
+                          <span
+                            key={idx}
+                            className="px-3 py-1 rounded-xl bg-[#EAF0EC] border border-[#133829]/20 text-[13px] font-bold text-[#133829]"
+                          >
+                            {sym}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                </div>
+              )}
+
+              {/* Simple-Words Assumptions First */}
+              {result.triage?.clinicalAssumptions &&
+                result.triage.clinicalAssumptions.length > 0 && (
+                  <div className="bg-[#FFF8E6] rounded-2xl p-5 border-2 border-[#D9822B]/50 space-y-2.5">
+                    <div className="flex items-center gap-2 text-[#6E3B04]">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-[#B46914]" />
+                      <p className="text-[12px] font-bold uppercase tracking-wider">
+                        {language === 'bn'
+                          ? 'আমরা যা ধরে নিয়েছি'
+                          : 'What we assumed'}
+                      </p>
+                    </div>
+                    <ul className="space-y-1.5 text-[13px] sm:text-[14px] font-medium text-[#5C3000] leading-relaxed">
+                      {result.triage.clinicalAssumptions.map((item, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#B46914] mt-2 shrink-0" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
               {(result.triage?.recommendedSpecialistBn ||
                 result.triage?.recommendedSpecialistEn) && (
                 <div className="bg-[#133829] text-white rounded-2xl p-5 flex items-center justify-between gap-4">
@@ -484,8 +538,8 @@ export function VerdictDashboard({
               <div className="bg-white rounded-2xl p-5 border border-[#E4EAE6] space-y-3.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
                   {language === 'bn'
-                    ? 'সম্ভাব্য কারণ ও বিশ্লেষণ'
-                    : 'Clinical assessment'}
+                    ? 'সম্ভাব্য কারণসমূহ'
+                    : 'Possible causes'}
                 </p>
                 <div className="divide-y divide-[#EFF3F0]">
                   {triageCategories.map((cat: any, idx: number) => (

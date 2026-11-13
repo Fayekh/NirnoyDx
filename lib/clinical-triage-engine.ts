@@ -2442,6 +2442,7 @@ export function generateTriageAndCaseSheet(
     memberId: profile.id,
     memberName: profile.name,
     examinedAt: nowIso,
+    patientStatement: statement.trim() || undefined,
     chiefComplaints,
     hpiStructured: hpi,
     hpiClinicalProse: hpiProse,
@@ -3086,12 +3087,22 @@ export function caseSheetToClinicalAuditResponse(
     ),
   ];
 
+  const symptomPills = sheet.chiefComplaints.map((c) =>
+    c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`
+  );
+
   return {
     detectedMode: 'SYMPTOM_TRIAGE',
     overallStatus,
     overallSafetyVerdict,
-    overallTitleEn: symptomSummary || sheet.triageOutput.urgencyHeadlineEn,
-    overallTitleBn: symptomSummary || sheet.triageOutput.urgencyHeadlineBn,
+    overallTitleEn:
+      sheet.patientStatement ||
+      symptomSummary ||
+      sheet.triageOutput.urgencyHeadlineEn,
+    overallTitleBn:
+      sheet.patientStatement ||
+      symptomSummary ||
+      sheet.triageOutput.urgencyHeadlineBn,
     overallSummaryEn: sheet.triageOutput.urgencyHeadlineEn,
     overallSummaryBn: sheet.triageOutput.urgencyHeadlineBn,
     patientSummaryEn: sheet.hpiClinicalProse,
@@ -3117,6 +3128,9 @@ export function caseSheetToClinicalAuditResponse(
       likelyCauses,
       questionsForDoctorEn: questionsEn,
       questionsForDoctorBn: questionsBn,
+      patientStatement: sheet.patientStatement,
+      reportedSymptoms: symptomPills,
+      clinicalAssumptions: sheet.clinicalAssumptions || [],
     },
     timestamp: sheet.examinedAt,
     processedAt: sheet.examinedAt,

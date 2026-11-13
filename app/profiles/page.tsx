@@ -251,19 +251,25 @@ export default function FamilyProfilesPage() {
         verdict: 'ALL_CLEAR' | 'NEEDS_DOCTOR_REVIEW' | 'HIGH_RISK_ALERT';
         summaryBn: string;
         summaryEn: string;
+        problemsSaid?: string;
+        symptomChips?: string[];
         report: ClinicalAuditResponse;
         caseSheet?: ClinicalCaseSheet;
       }
     >();
 
-    // 1. Add all completed Check-Ups from caseSheets so check-up histories always appear in Recent Checks
+    // 1. Add all completed Check-Ups from caseSheets so check-up histories always appear in Recent Checks with stated symptoms
     for (const sheet of caseSheets) {
       const matchedProfile = profiles.find((p) => p.id === sheet.memberId);
       const profileName =
         sheet.memberName || matchedProfile?.name || 'General Patient';
-      const symptomTitle = sheet.chiefComplaints
-        .map((c) => `${c.symptom} (${c.duration})`)
-        .join(' · ');
+      const symptomChips = sheet.chiefComplaints.map((c) =>
+        c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`
+      );
+      const symptomTitle = symptomChips.join(' · ');
+      const problemsSaid =
+        sheet.patientStatement ||
+        sheet.chiefComplaints.map((c) => c.symptom).join(', ');
       const urg = sheet.triageOutput.urgency;
       const verdict =
         urg === 'RED'
@@ -279,8 +285,12 @@ export default function FamilyProfilesPage() {
         profileName,
         checkType: 'CHECKUP',
         verdict,
-        summaryBn: symptomTitle || sheet.triageOutput.urgencyHeadlineBn,
-        summaryEn: symptomTitle || sheet.triageOutput.urgencyHeadlineEn,
+        summaryBn:
+          problemsSaid || symptomTitle || sheet.triageOutput.urgencyHeadlineBn,
+        summaryEn:
+          problemsSaid || symptomTitle || sheet.triageOutput.urgencyHeadlineEn,
+        problemsSaid,
+        symptomChips,
         report: caseSheetToClinicalAuditResponse(sheet, matchedProfile),
         caseSheet: sheet,
       });
@@ -288,6 +298,12 @@ export default function FamilyProfilesPage() {
 
     // 2. Merge offlineVerdicts (Medicine verifications + Symptom Check-Ups)
     for (const ov of offlineVerdicts) {
+      const existing = map.get(ov.id);
+      if (existing?.caseSheet) {
+        // Already populated with full ClinicalCaseSheet & stated symptoms from step 1
+        continue;
+      }
+
       const resp = ov.response as ClinicalAuditResponse;
       const medList = resp.auditedMedicines || resp.auditItems || [];
       const medNames = medList
@@ -314,7 +330,11 @@ export default function FamilyProfilesPage() {
             ? 'NEEDS_DOCTOR_REVIEW'
             : 'ALL_CLEAR');
 
-      const existing = map.get(ov.id);
+      const problemsSaid =
+        resp.triage?.patientStatement ||
+        (resp.triage?.reportedSymptoms || []).join(' · ') ||
+        (isCheckup ? resp.overallTitleEn : undefined);
+
       map.set(ov.id, {
         id: ov.id,
         timestamp: ov.createdAt,
@@ -323,17 +343,21 @@ export default function FamilyProfilesPage() {
         checkType: isCheckup ? 'CHECKUP' : 'MEDICINE',
         verdict,
         summaryBn:
+          problemsSaid ||
           medNames ||
           resp.overallTitleBn ||
           resp.patientSummaryBn ||
           (isCheckup ? 'লক্ষণ চেকআপ' : 'ঔষধ যাচাই'),
         summaryEn:
+          problemsSaid ||
           medNames ||
           resp.overallTitleEn ||
           resp.patientSummaryEn ||
           (isCheckup ? 'Symptom check-up' : 'Medicine verification'),
-        report: existing?.caseSheet ? existing.report : resp,
-        caseSheet: existing?.caseSheet,
+        problemsSaid,
+        symptomChips: resp.triage?.reportedSymptoms,
+        report: resp,
+        caseSheet: undefined,
       });
     }
 
@@ -343,6 +367,14 @@ export default function FamilyProfilesPage() {
         const isCheckup =
           item.mode === 'SYMPTOM_TRIAGE' || item.mode === 'CLINICAL_TRIAGE';
         const matchedSheet = caseSheets.find((s) => s.id === item.id);
+        const symptomChips = matchedSheet?.chiefComplaints.map((c) =>
+          c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`
+        );
+        const problemsSaid =
+          matchedSheet?.patientStatement ||
+          symptomChips?.join(' · ') ||
+          (isCheckup ? item.summaryEn : undefined);
+
         map.set(item.id, {
           id: item.id,
           timestamp: item.timestamp,
@@ -350,8 +382,10 @@ export default function FamilyProfilesPage() {
           profileName: item.profileName,
           checkType: isCheckup ? 'CHECKUP' : 'MEDICINE',
           verdict: item.verdict,
-          summaryBn: item.summaryBn,
-          summaryEn: item.summaryEn,
+          summaryBn: problemsSaid || item.summaryBn,
+          summaryEn: problemsSaid || item.summaryEn,
+          problemsSaid,
+          symptomChips,
           caseSheet: matchedSheet,
           report: matchedSheet
             ? caseSheetToClinicalAuditResponse(matchedSheet)
@@ -387,6 +421,8 @@ export default function FamilyProfilesPage() {
                             : 'SOON',
                       reasoningBn: item.summaryBn,
                       reasoningEn: item.summaryEn,
+                      patientStatement: item.summaryEn,
+                      reportedSymptoms: [item.summaryEn],
                     }
                   : undefined,
                 timestamp: item.timestamp,
@@ -2144,7 +2180,7 @@ export default function FamilyProfilesPage() {
                         </h2>
                       </div>
 
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
                         {caseSheets.slice(0, 5).map((sheet) => {
                           const urg = sheet.triageOutput.urgency;
                           const badgeColor =
@@ -2153,34 +2189,61 @@ export default function FamilyProfilesPage() {
                               : urg === 'GREEN'
                                 ? '#157F4B'
                                 : '#B46914';
+                          const symptomList = sheet.chiefComplaints.map((c) =>
+                            c.durationAssumed
+                              ? c.symptom
+                              : `${c.symptom} (${c.duration})`
+                          );
 
                           return (
                             <button
                               key={sheet.id}
                               type="button"
                               onClick={() => setSelectedCaseSheetForModal(sheet)}
-                              className="card-hover-slick w-full text-left bg-white rounded-2xl p-4 border border-[#E4EAE6] flex items-center justify-between gap-3 cursor-pointer"
+                              className="card-hover-slick w-full text-left bg-white rounded-2xl p-4 border border-[#E4EAE6] flex items-start justify-between gap-3 cursor-pointer"
                             >
-                              <div className="space-y-1 min-w-0">
-                                <div className="flex items-center gap-2">
+                              <div className="space-y-1.5 min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <span
-                                    className="w-2 h-2 rounded-full shrink-0"
+                                    className="w-2.5 h-2.5 rounded-full shrink-0"
                                     style={{ backgroundColor: badgeColor }}
                                   />
-                                  <span className="text-[11px] font-bold text-[#133829] bg-[#EAF0EC] px-2 py-0.5 rounded-md tabular-nums">
+                                  <span className="text-[11px] font-bold text-white bg-[#133829] px-2 py-0.5 rounded-md tabular-nums">
                                     {sheet.shareCode}
                                   </span>
-                                  <span className="text-[11px] text-[#64706A] tabular-nums">
+                                  {sheet.memberName && (
+                                    <span className="text-[11px] font-semibold text-[#133829] bg-[#EAF0EC] px-2 py-0.5 rounded-md">
+                                      {sheet.memberName}
+                                    </span>
+                                  )}
+                                  <span className="text-[11px] text-[#53645C] tabular-nums">
                                     {formatRelativeTimestamp(sheet.examinedAt)}
                                   </span>
                                 </div>
-                                <p className="text-[13px] font-bold text-[#111815] truncate">
-                                  {sheet.chiefComplaints
-                                    .map((c) => `${c.symptom} (${c.duration})`)
-                                    .join(', ')}
-                                </p>
+
+                                {sheet.patientStatement && (
+                                  <p className="text-[13px] font-bold text-[#111815] leading-snug break-words">
+                                    <span className="text-[#133829]">
+                                      {language === 'bn'
+                                        ? 'বলা সমস্যা: '
+                                        : 'Problems said: '}
+                                    </span>
+                                    “{sheet.patientStatement}”
+                                  </p>
+                                )}
+
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {symptomList.map((sym, idx) => (
+                                    <span
+                                      key={idx}
+                                      className="px-2.5 py-0.5 rounded-md bg-[#F4F6F4] border border-[#D5DFDA] text-[12px] font-semibold text-[#111815]"
+                                    >
+                                      {sym}
+                                    </span>
+                                  ))}
+                                </div>
                               </div>
-                              <FileText className="w-4 h-4 text-[#133829] shrink-0" />
+                              <FileText className="w-4 h-4 text-[#133829] shrink-0 mt-1" />
                             </button>
                           );
                         })}
@@ -2193,7 +2256,7 @@ export default function FamilyProfilesPage() {
                     <div className="flex items-center justify-between px-1">
                       <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
                         {language === 'bn'
-                          ? 'পূর্ববর্তী যাচাই'
+                          ? 'পূর্ববর্তী যাচাই ও চেকআপ'
                           : 'Recent checks'}
                       </h2>
                       {mergedRecentChecks.length > 0 && (
@@ -2251,7 +2314,7 @@ export default function FamilyProfilesPage() {
                             language === 'bn'
                               ? check.summaryBn
                               : check.summaryEn;
-                          const title = sanitizeClinicalText(rawTitle, 90);
+                          const title = sanitizeClinicalText(rawTitle, 110);
                           const isCheckup = check.checkType === 'CHECKUP';
 
                           return (
@@ -2264,21 +2327,21 @@ export default function FamilyProfilesPage() {
                                 }
                                 setSelectedVerdictReport(check.report);
                               }}
-                              className="card-hover-slick w-full text-left bg-white rounded-xl px-4 py-3.5 border border-[#E4EAE6] flex items-center justify-between gap-3 cursor-pointer"
+                              className="card-hover-slick w-full text-left bg-white rounded-2xl px-4 py-3.5 border border-[#E4EAE6] flex items-start justify-between gap-3 cursor-pointer"
                             >
-                              <div className="flex items-center gap-3 min-w-0">
+                              <div className="flex items-start gap-3 min-w-0 flex-1">
                                 <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5"
                                   style={{ backgroundColor: dotColor }}
                                 />
-                                <div className="min-w-0 space-y-0.5">
-                                  <div className="flex items-center gap-2">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
                                     <span
                                       className={cn(
                                         'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0',
                                         isCheckup
-                                          ? 'bg-[#EAF0EC] text-[#133829]'
-                                          : 'bg-[#F4F6F4] text-[#53645C]'
+                                          ? 'bg-[#133829] text-white'
+                                          : 'bg-[#EAF0EC] text-[#133829]'
                                       )}
                                     >
                                       {isCheckup
@@ -2289,20 +2352,49 @@ export default function FamilyProfilesPage() {
                                           ? 'ঔষধ যাচাই'
                                           : 'Medicine'}
                                     </span>
+                                    <span className="text-[12px] font-semibold text-[#53645C]">
+                                      {sanitizeClinicalText(
+                                        check.profileName,
+                                        40
+                                      )}{' '}
+                                      · {formatRelativeTimestamp(check.timestamp)}
+                                    </span>
+                                  </div>
+
+                                  {isCheckup ? (
+                                    <div className="space-y-1">
+                                      <p className="text-[13px] sm:text-[14px] font-bold text-[#111815] leading-snug break-words">
+                                        <span className="text-[#133829]">
+                                          {language === 'bn'
+                                            ? 'বলা সমস্যা: '
+                                            : 'Symptoms said: '}
+                                        </span>
+                                        {check.problemsSaid || title}
+                                      </p>
+                                      {check.symptomChips &&
+                                        check.symptomChips.length > 0 && (
+                                          <div className="flex flex-wrap gap-1">
+                                            {check.symptomChips.map(
+                                              (chip, idx) => (
+                                                <span
+                                                  key={idx}
+                                                  className="px-2 py-0.5 rounded-md bg-[#F4F6F4] border border-[#D5DFDA] text-[11px] font-semibold text-[#133829]"
+                                                >
+                                                  {chip}
+                                                </span>
+                                              )
+                                            )}
+                                          </div>
+                                        )}
+                                    </div>
+                                  ) : (
                                     <p className="text-[14px] font-bold text-[#111815] truncate">
                                       {title}
                                     </p>
-                                  </div>
-                                  <p className="text-[12px] text-[#64706A]">
-                                    {sanitizeClinicalText(
-                                      check.profileName,
-                                      40
-                                    )}{' '}
-                                    · {formatRelativeTimestamp(check.timestamp)}
-                                  </p>
+                                  )}
                                 </div>
                               </div>
-                              <ChevronRight className="w-4 h-4 text-[#64706A] shrink-0" />
+                              <ChevronRight className="w-4 h-4 text-[#64706A] shrink-0 mt-1.5" />
                             </button>
                           );
                         })}

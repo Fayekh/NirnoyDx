@@ -217,6 +217,7 @@ export interface ClinicalCaseSheet {
   memberId: string;
   memberName?: string;
   examinedAt: string;
+  patientStatement?: string;
   chiefComplaints: ChiefComplaintEntry[];
   hpiStructured: HPIStructured;
   hpiClinicalProse: string;
