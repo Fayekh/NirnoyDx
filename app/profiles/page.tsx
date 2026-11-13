@@ -3,15 +3,11 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import {
-  Activity,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Droplets,
   FileText,
-  HeartPulse,
   Pill,
   Plus,
   ShieldAlert,
@@ -173,84 +169,6 @@ const HABIT_PRESETS = [
   'Alcohol',
 ];
 
-function computeProfileCompleteness(profile: PatientProfile): {
-  percent: number;
-  missingLabelsEn: string[];
-  missingLabelsBn: string[];
-} {
-  let score = 0;
-  const total = 7;
-  const missingEn: string[] = [];
-  const missingBn: string[] = [];
-
-  if (profile.name?.trim() && profile.age > 0 && profile.gender) {
-    score += 1;
-  } else {
-    missingEn.push('Basic Identity');
-    missingBn.push('প্রাথমিক পরিচয়');
-  }
-
-  if (profile.bloodGroup) {
-    score += 1;
-  } else {
-    missingEn.push('Blood Group');
-    missingBn.push('রক্তের গ্রুপ');
-  }
-
-  if (profile.weightKg && profile.weightKg > 0) {
-    score += 1;
-  } else {
-    missingEn.push('Weight');
-    missingBn.push('ওজন');
-  }
-
-  if (
-    profile.chronicConditions.length > 0 ||
-    Boolean(profile.conditionsConfirmedNone)
-  ) {
-    score += 1;
-  } else {
-    missingEn.push('Chronic Conditions');
-    missingBn.push('দীর্ঘমেয়াদী রোগ');
-  }
-
-  if (profile.allergies.length > 0 || Boolean(profile.allergiesConfirmedNone)) {
-    score += 1;
-  } else {
-    missingEn.push('Drug Allergies');
-    missingBn.push('ঔষধের অ্যালার্জি');
-  }
-
-  if (
-    (profile.regularMedications && profile.regularMedications.length > 0) ||
-    Boolean(profile.regularMedsConfirmedNone)
-  ) {
-    score += 1;
-  } else {
-    missingEn.push('Regular Meds');
-    missingBn.push('নিয়মিত ঔষধ');
-  }
-
-  const vault = profile.backgroundVault;
-  if (
-    vault?.occupation?.trim() ||
-    vault?.maritalStatus ||
-    (vault?.pastSurgicalHistory && vault.pastSurgicalHistory.length > 0) ||
-    Boolean(profile.surgeriesConfirmedNone)
-  ) {
-    score += 1;
-  } else {
-    missingEn.push('Surgical / Social Hx');
-    missingBn.push('অস্ত্রোপচার / পেশা');
-  }
-
-  return {
-    percent: Math.round((score / total) * 100),
-    missingLabelsEn: missingEn,
-    missingLabelsBn: missingBn,
-  };
-}
-
 export default function FamilyProfilesPage() {
   const {
     profiles,
@@ -272,7 +190,6 @@ export default function FamilyProfilesPage() {
   const [editingProfile, setEditingProfile] = useState<PatientProfile | null>(
     null
   );
-  const [showVaultAdvanced, setShowVaultAdvanced] = useState(true);
   const [customConditionInput, setCustomConditionInput] = useState('');
   const [customAllergyInput, setCustomAllergyInput] = useState('');
   const [customRegularMedInput, setCustomRegularMedInput] = useState('');
@@ -495,7 +412,6 @@ export default function FamilyProfilesPage() {
     setCustomAllergyInput('');
     setCustomRegularMedInput('');
     setCustomSurgeryInput('');
-    setShowVaultAdvanced(true);
     setEditingProfile({
       id: `member-${new Date().getTime()}`,
       name: '',
@@ -781,14 +697,14 @@ export default function FamilyProfilesPage() {
                       ? 'ফার্মেসি পার্টনার'
                       : 'Pharmacy Partner'
                     : language === 'bn'
-                      ? 'রোগী ও পরিবারের মেডিকেল প্রোফাইল'
-                      : 'Patient & Family Medical Profiles'}
+                      ? 'পরিবারের প্রোফাইল'
+                      : 'Family Profiles'}
                 </h1>
                 {activeViewTab === 'patient' && (
                   <p className="text-[13px] text-[#53645C]">
                     {language === 'bn'
-                      ? 'সঠিক প্রেসক্রিপশন অডিট এবং নির্ভুল কেস শিটের জন্য সদস্যদের সম্পূর্ণ ক্লিনিক্যাল তথ্য সংরক্ষণ করুন।'
-                      : 'Complete baseline clinical records so prescription verification and doctor case sheets never rely on unverified assumptions.'}
+                      ? 'নিজের ও পরিবারের সদস্যদের স্বাস্থ্য তথ্য সংরক্ষণ করুন।'
+                      : 'Save health details for yourself and your family.'}
                   </p>
                 )}
               </div>
@@ -882,13 +798,13 @@ export default function FamilyProfilesPage() {
                       <div className="relative z-10 glass-card p-6 text-center space-y-2.5">
                         <p className="text-[16px] font-bold text-[#111815]">
                           {language === 'bn'
-                            ? 'এখনও কোনো রোগীর মেডিকেল প্রোফাইল তৈরি করা হয়নি'
-                            : 'No patient medical profiles created yet'}
+                            ? 'এখনও কোনো প্রোফাইল যোগ করা হয়নি'
+                            : 'No profiles added yet'}
                         </p>
                         <p className="text-[13px] text-[#53645C] max-w-md mx-auto">
                           {language === 'bn'
-                            ? 'বয়স, রক্তের গ্রুপ, দীর্ঘমেয়াদী রোগ, অ্যালার্জি ও নিয়মিত ঔষধের তথ্য দিয়ে প্রোফাইল তৈরি করুন যাতে কেস শিটে কোনো অনুমান করতে না হয়।'
-                            : 'Create a clinical profile with blood group, weight, chronic conditions, drug allergies, and ongoing medicines so your case sheets and prescription checks are 100% accurate.'}
+                            ? 'বয়স, রক্তের গ্রুপ, দীর্ঘমেয়াদী রোগ, অ্যালার্জি ও নিয়মিত ঔষধের তথ্য যোগ করুন।'
+                            : 'Add age, blood group, health conditions, allergies, and regular medicines.'}
                         </p>
                       </div>
                     )}
@@ -911,9 +827,6 @@ export default function FamilyProfilesPage() {
                                 : language === 'bn'
                                   ? 'অন্যান্য'
                                   : 'Other';
-
-                          const completeness =
-                            computeProfileCompleteness(profile);
 
                           const tags = [
                             ...profile.chronicConditions.map((c) => ({
@@ -1010,39 +923,6 @@ export default function FamilyProfilesPage() {
                                   </div>
                                 </div>
 
-                                {/* Clinical Profile Completeness Bar */}
-                                <div className="space-y-1">
-                                  <div className="flex items-center justify-between text-[11px]">
-                                    <span className="font-semibold text-[#53645C]">
-                                      {language === 'bn'
-                                        ? 'ক্লিনিক্যাল প্রোফাইল সম্পূর্ণতা'
-                                        : 'Clinical Profile Completeness'}
-                                    </span>
-                                    <span
-                                      className={cn(
-                                        'font-bold tabular-nums',
-                                        completeness.percent >= 80
-                                          ? 'text-[#157F4B]'
-                                          : 'text-[#B46914]'
-                                      )}
-                                    >
-                                      {completeness.percent}%
-                                    </span>
-                                  </div>
-                                  <div className="h-1.5 w-full rounded-full bg-[#E4EAE6] overflow-hidden">
-                                    <div
-                                      className="h-full rounded-full transition-all duration-300"
-                                      style={{
-                                        width: `${completeness.percent}%`,
-                                        backgroundColor:
-                                          completeness.percent >= 80
-                                            ? '#157F4B'
-                                            : '#B46914',
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-
                                 <div className="flex flex-wrap gap-1.5">
                                   {tags.map((tag, idx2) => (
                                     <span
@@ -1062,15 +942,15 @@ export default function FamilyProfilesPage() {
                                       <span className="px-2.5 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[11px] font-medium">
                                         {language === 'bn'
                                           ? 'দীর্ঘমেয়াদী রোগ নেই'
-                                          : 'Confirmed No Chronic Disease'}
+                                          : 'No Chronic Conditions'}
                                       </span>
                                     )}
                                   {profile.allergies.length === 0 &&
                                     profile.allergiesConfirmedNone && (
                                       <span className="px-2.5 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[11px] font-medium">
                                         {language === 'bn'
-                                          ? 'অ্যালার্জি নেই (NKDA)'
-                                          : 'Confirmed NKDA'}
+                                          ? 'ঔষধে অ্যালার্জি নেই'
+                                          : 'No Drug Allergies'}
                                       </span>
                                     )}
                                   {profile.pregnancyOrLactation && (
@@ -1088,7 +968,9 @@ export default function FamilyProfilesPage() {
                                     {regMeds.length > 0 && (
                                       <p>
                                         <strong className="text-[#133829]">
-                                          Regular Rx:{' '}
+                                          {language === 'bn'
+                                            ? 'নিয়মিত ঔষধ: '
+                                            : 'Regular Medicines: '}
                                         </strong>
                                         {regMeds.join(', ')}
                                       </p>
@@ -1096,7 +978,9 @@ export default function FamilyProfilesPage() {
                                     {surgeries.length > 0 && (
                                       <p>
                                         <strong className="text-[#133829]">
-                                          Surgery Hx:{' '}
+                                          {language === 'bn'
+                                            ? 'অপারেশন: '
+                                            : 'Past Surgery: '}
                                         </strong>
                                         {surgeries.join(', ')}
                                       </p>
@@ -1123,7 +1007,7 @@ export default function FamilyProfilesPage() {
                       </div>
                     )}
 
-                    {/* Dashed Add Family Member Button */}
+                    {/* Dashed Add Member Button */}
                     <button
                       type="button"
                       onClick={handleCreateNew}
@@ -1132,12 +1016,12 @@ export default function FamilyProfilesPage() {
                       <Plus className="w-4 h-4 text-[#133829]" />
                       <span>
                         {language === 'bn'
-                          ? 'নতুন রোগী বা পরিবারের সদস্যের প্রোফাইল তৈরি করুন'
-                          : 'Build New Patient / Family Medical Profile'}
+                          ? 'নতুন প্রোফাইল যোগ করুন'
+                          : 'Add Profile'}
                       </span>
                     </button>
 
-                    {/* Serious, Structured Clinical Profile Builder Form */}
+                    {/* Profile Form */}
                     <AnimatePresence>
                       {editingProfile && (
                         <motion.form
@@ -1148,77 +1032,26 @@ export default function FamilyProfilesPage() {
                           onSubmit={handleSaveProfile}
                           className="bg-white rounded-3xl p-5 sm:p-6 border-2 border-[#133829] space-y-5 shadow-md"
                         >
-                          {(() => {
-                            const completeness =
-                              computeProfileCompleteness(editingProfile);
-                            return (
-                              <div className="space-y-3 border-b border-[#E4EAE6] pb-4">
-                                <div className="flex items-start justify-between gap-3">
-                                  <div>
-                                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#133829] block">
-                                      {language === 'bn'
-                                        ? 'ক্লিনিক্যাল প্রোফাইল বিল্ডার'
-                                        : 'CLINICAL PATIENT PROFILE BUILDER'}
-                                    </span>
-                                    <h3 className="text-[18px] font-bold text-[#111815]">
-                                      {editingProfile.name.trim()
-                                        ? editingProfile.name
-                                        : language === 'bn'
-                                          ? 'নতুন সদস্যের মেডিকেল রেকর্ড'
-                                          : 'Patient Medical Baseline'}
-                                    </h3>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingProfile(null)}
-                                    className="w-8 h-8 rounded-full bg-[#F4F6F4] hover:bg-[#EAF0EC] transition-colors duration-150 flex items-center justify-center text-[#53645C] cursor-pointer shrink-0"
-                                  >
-                                    <X className="w-4 h-4" />
-                                  </button>
-                                </div>
+                          <div className="flex items-center justify-between gap-3">
+                            {editingProfile.name.trim() ? (
+                              <h3 className="text-[18px] font-bold text-[#111815]">
+                                {editingProfile.name}
+                              </h3>
+                            ) : (
+                              <span />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEditingProfile(null)}
+                              aria-label="Close form"
+                              className="w-8 h-8 rounded-full bg-[#F4F6F4] hover:bg-[#EAF0EC] transition-colors duration-150 flex items-center justify-center text-[#53645C] cursor-pointer shrink-0 ml-auto"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
 
-                                {/* Completeness Meter */}
-                                <div className="rounded-2xl bg-[#F4F6F4] p-3 border border-[#E4EAE6] space-y-1.5">
-                                  <div className="flex items-center justify-between text-[12px]">
-                                    <span className="font-semibold text-[#111815]">
-                                      {language === 'bn'
-                                        ? 'প্রোফাইল সম্পূর্ণতা (কোনো তথ্য অনুমান করা হবে না)'
-                                        : 'Baseline Verification Completeness'}
-                                    </span>
-                                    <span className="font-bold text-[#133829] tabular-nums">
-                                      {completeness.percent}%
-                                    </span>
-                                  </div>
-                                  <div className="h-2 w-full rounded-full bg-[#DCE2DF] overflow-hidden">
-                                    <div
-                                      className="h-full rounded-full bg-[#133829] transition-all duration-300"
-                                      style={{
-                                        width: `${completeness.percent}%`,
-                                      }}
-                                    />
-                                  </div>
-                                  {completeness.missingLabelsEn.length > 0 && (
-                                    <p className="text-[11px] text-[#53645C]">
-                                      {language === 'bn'
-                                        ? `অসম্পূর্ণ তথ্য: ${completeness.missingLabelsBn.join(' · ')}`
-                                        : `Still unverified: ${completeness.missingLabelsEn.join(' · ')}`}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })()}
-
-                          {/* SECTION 1: Identity, Relation & Core Vitals */}
+                          {/* Identity, Relation & Vitals (No numbered sub-heading) */}
                           <div className="space-y-3.5">
-                            <div className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-wider text-[#133829]">
-                              <Activity className="w-4 h-4" />
-                              <span>
-                                {language === 'bn'
-                                  ? '১. পরিচয় ও শারীরিক মাপ (Identity & Vitals)'
-                                  : '1. Identity & Baseline Vitals'}
-                              </span>
-                            </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                               <div className="sm:col-span-2">
@@ -1473,16 +1306,13 @@ export default function FamilyProfilesPage() {
                             />
                           </div>
 
-                          {/* SECTION 3: Chronic Conditions (with Explicit "Confirmed None" Option) */}
+                          {/* Chronic Conditions */}
                           <div className="space-y-2.5 border-t border-[#E4EAE6] pt-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[12px] font-bold uppercase tracking-wider text-[#133829] flex items-center gap-1.5">
-                                <HeartPulse className="w-4 h-4" />
-                                <span>
-                                  {language === 'bn'
-                                    ? '২. দীর্ঘমেয়াদী রোগ (Chronic Conditions)'
-                                    : '2. Chronic Medical Conditions'}
-                                </span>
+                              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                                {language === 'bn'
+                                  ? 'দীর্ঘমেয়াদী রোগ'
+                                  : 'Chronic Conditions'}
                               </span>
 
                               <button
@@ -1508,8 +1338,8 @@ export default function FamilyProfilesPage() {
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 <span>
                                   {language === 'bn'
-                                    ? 'কোনো দীর্ঘমেয়াদী রোগ নেই (নিশ্চিত)'
-                                    : 'Confirm No Chronic Conditions'}
+                                    ? 'দীর্ঘমেয়াদী রোগ নেই'
+                                    : 'No Chronic Conditions'}
                                 </span>
                               </button>
                             </div>
@@ -1570,7 +1400,7 @@ export default function FamilyProfilesPage() {
                                 placeholder={
                                   language === 'bn'
                                     ? 'অন্যান্য দীর্ঘমেয়াদী রোগ যোগ করুন (যেমন: থাইরয়েড)...'
-                                    : 'Add other chronic condition (e.g. Hypothyroidism)...'
+                                    : 'Add other condition (e.g. Hypothyroidism)...'
                                 }
                                 className="flex-1 px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] focus:outline-none focus:border-[#133829]"
                               />
@@ -1584,16 +1414,13 @@ export default function FamilyProfilesPage() {
                             </div>
                           </div>
 
-                          {/* SECTION 4: Drug Allergies (with Explicit "Confirmed NKDA" Option) */}
+                          {/* Drug Allergies */}
                           <div className="space-y-2.5 border-t border-[#E4EAE6] pt-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[12px] font-bold uppercase tracking-wider text-[#C53030] flex items-center gap-1.5">
-                                <ShieldAlert className="w-4 h-4" />
-                                <span>
-                                  {language === 'bn'
-                                    ? '৩. ঔষধে অ্যালার্জি (Drug Allergies)'
-                                    : '3. Drug Allergies'}
-                                </span>
+                              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                                {language === 'bn'
+                                  ? 'ঔষধে অ্যালার্জি'
+                                  : 'Drug Allergies'}
                               </span>
 
                               <button
@@ -1617,8 +1444,8 @@ export default function FamilyProfilesPage() {
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 <span>
                                   {language === 'bn'
-                                    ? 'কোনো ঔষধে অ্যালার্জি নেই (NKDA নিশ্চিত)'
-                                    : 'Confirm No Drug Allergy (NKDA)'}
+                                    ? 'ঔষধে অ্যালার্জি নেই'
+                                    : 'No Drug Allergies'}
                                 </span>
                               </button>
                             </div>
@@ -1691,16 +1518,13 @@ export default function FamilyProfilesPage() {
                             </div>
                           </div>
 
-                          {/* SECTION 5: Regular Daily Medications */}
+                          {/* Regular Medicines */}
                           <div className="space-y-2.5 border-t border-[#E4EAE6] pt-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[12px] font-bold uppercase tracking-wider text-[#133829] flex items-center gap-1.5">
-                                <Pill className="w-4 h-4" />
-                                <span>
-                                  {language === 'bn'
-                                    ? '৪. নিয়মিত চলমান ঔষধ (Regular Daily Medicines)'
-                                    : '4. Regular Daily Medications'}
-                                </span>
+                              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                                {language === 'bn'
+                                  ? 'নিয়মিত ঔষধ'
+                                  : 'Regular Medicines'}
                               </span>
 
                               <button
@@ -1725,8 +1549,8 @@ export default function FamilyProfilesPage() {
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 <span>
                                   {language === 'bn'
-                                    ? 'নিয়মিত কোনো ঔষধ চলে না'
-                                    : 'Confirm No Regular Medicines'}
+                                    ? 'নিয়মিত ঔষধ নেই'
+                                    : 'No Regular Medicines'}
                                 </span>
                               </button>
                             </div>
@@ -1827,12 +1651,12 @@ export default function FamilyProfilesPage() {
                             </div>
                           </div>
 
-                          {/* SECTION 6: Baseline Lab & Organ Notes */}
+                          {/* Recent Test Reports */}
                           <div className="space-y-1.5 border-t border-[#E4EAE6] pt-4">
                             <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block">
                               {language === 'bn'
-                                ? '৫. পূর্ববর্তী ল্যাব রিপোর্ট ও অঙ্গের তথ্য (Serum Creatinine, USG, ECG, HbA1c)'
-                                : '5. Baseline Organ & Lab Notes (Creatinine, USG, ECG, HbA1c)'}
+                                ? 'সাম্প্রতিক পরীক্ষার রিপোর্ট'
+                                : 'Recent Test Reports'}
                             </label>
                             <textarea
                               rows={2}
@@ -1857,173 +1681,150 @@ export default function FamilyProfilesPage() {
                             />
                           </div>
 
-                          {/* SECTION 7: Surgical, Social, Family & Female Obstetric History */}
-                          <div className="border-t border-[#E4EAE6] pt-3">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setShowVaultAdvanced((prev) => !prev)
-                              }
-                              className="w-full flex items-center justify-between text-[12px] font-bold text-[#133829] py-1 cursor-pointer"
-                            >
-                              <span>
+                          {/* Surgical, Social, Family & Women's Health Details (No numbered sub-heading) */}
+                          <div className="space-y-4 border-t border-[#E4EAE6] pt-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1">
+                                  {language === 'bn' ? 'পেশা' : 'Occupation'}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={
+                                    editingProfile.backgroundVault
+                                      ?.occupation || ''
+                                  }
+                                  onChange={(e) =>
+                                    setEditingProfile({
+                                      ...editingProfile,
+                                      backgroundVault: {
+                                        ...(editingProfile.backgroundVault ||
+                                          createDefaultBackgroundVault()),
+                                        occupation: e.target.value,
+                                      },
+                                    })
+                                  }
+                                  placeholder="e.g. Teacher / Homemaker / Engineer"
+                                  className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815]"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1">
+                                  {language === 'bn'
+                                    ? 'এলাকা / বাসা'
+                                    : 'Area / Street Address'}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={
+                                    editingProfile.backgroundVault?.address ||
+                                    ''
+                                  }
+                                  onChange={(e) =>
+                                    setEditingProfile({
+                                      ...editingProfile,
+                                      backgroundVault: {
+                                        ...(editingProfile.backgroundVault ||
+                                          createDefaultBackgroundVault()),
+                                        address: e.target.value,
+                                      },
+                                    })
+                                  }
+                                  placeholder="e.g. Laxmipur, Rajshahi"
+                                  className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815]"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Marital Status Buttons */}
+                            <div>
+                              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1.5">
                                 {language === 'bn'
-                                  ? '৬. অস্ত্রোপচার, পেশা, পারিবারিক ও ব্যক্তিগত ইতিহাস'
-                                  : '6. Surgical, Social, Family & Obstetric History'}
+                                  ? 'বৈবাহিক অবস্থা'
+                                  : 'Marital Status'}
                               </span>
-                              {showVaultAdvanced ? (
-                                <ChevronUp className="w-4 h-4" />
-                              ) : (
-                                <ChevronDown className="w-4 h-4" />
-                              )}
-                            </button>
-
-                            {showVaultAdvanced && (
-                              <div className="space-y-4 pt-3">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                  <div>
-                                    <label className="text-[10px] font-semibold uppercase text-[#64706A] block mb-1">
-                                      {language === 'bn'
-                                        ? 'পেশা (Occupation)'
-                                        : 'Occupation'}
-                                    </label>
-                                    <input
-                                      type="text"
-                                      value={
-                                        editingProfile.backgroundVault
-                                          ?.occupation || ''
-                                      }
-                                      onChange={(e) =>
-                                        setEditingProfile({
-                                          ...editingProfile,
-                                          backgroundVault: {
-                                            ...(editingProfile.backgroundVault ||
-                                              createDefaultBackgroundVault()),
-                                            occupation: e.target.value,
-                                          },
-                                        })
-                                      }
-                                      placeholder="e.g. Teacher / Homemaker / Engineer"
-                                      className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815]"
-                                    />
-                                  </div>
-
-                                  <div>
-                                    <label className="text-[10px] font-semibold uppercase text-[#64706A] block mb-1">
-                                      {language === 'bn'
-                                        ? 'ঠিকানা / এলাকা (Address)'
-                                        : 'Residential Area / Address'}
-                                    </label>
-                                    <input
-                                      type="text"
-                                      value={
-                                        editingProfile.backgroundVault
-                                          ?.address || ''
-                                      }
-                                      onChange={(e) =>
-                                        setEditingProfile({
-                                          ...editingProfile,
-                                          backgroundVault: {
-                                            ...(editingProfile.backgroundVault ||
-                                              createDefaultBackgroundVault()),
-                                            address: e.target.value,
-                                          },
-                                        })
-                                      }
-                                      placeholder="e.g. Laxmipur, Rajshahi"
-                                      className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815]"
-                                    />
-                                  </div>
-                                </div>
-
-                                {/* Marital Status Buttons */}
-                                <div>
-                                  <span className="text-[10px] font-semibold uppercase text-[#64706A] block mb-1.5">
-                                    {language === 'bn'
-                                      ? 'বৈবাহিক অবস্থা (Marital Status)'
-                                      : 'Marital Status'}
-                                  </span>
-                                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                                    {(
-                                      [
-                                        'Married',
-                                        'Unmarried',
-                                        'Widowed',
-                                        'Divorced',
-                                      ] as const
-                                    ).map((ms) => {
-                                      const active =
-                                        editingProfile.backgroundVault
-                                          ?.maritalStatus === ms;
-                                      return (
-                                        <button
-                                          key={ms}
-                                          type="button"
-                                          onClick={() =>
-                                            setEditingProfile({
-                                              ...editingProfile,
-                                              backgroundVault: {
-                                                ...(editingProfile.backgroundVault ||
-                                                  createDefaultBackgroundVault()),
-                                                maritalStatus: active ? '' : ms,
-                                              },
-                                            })
-                                          }
-                                          className={cn(
-                                            'py-1.5 px-2.5 rounded-xl text-[12px] font-semibold border cursor-pointer transition-colors',
-                                            active
-                                              ? 'bg-[#133829] text-white border-[#133829]'
-                                              : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6]'
-                                          )}
-                                        >
-                                          {ms}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-
-                                {/* Past Surgical History */}
-                                <div className="space-y-2">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="text-[10px] font-semibold uppercase text-[#64706A]">
-                                      {language === 'bn'
-                                        ? 'পূর্ববর্তী অস্ত্রোপচার (Past Surgical History)'
-                                        : 'Past Surgical History'}
-                                    </span>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                                {(
+                                  [
+                                    'Married',
+                                    'Unmarried',
+                                    'Widowed',
+                                    'Divorced',
+                                  ] as const
+                                ).map((ms) => {
+                                  const active =
+                                    editingProfile.backgroundVault
+                                      ?.maritalStatus === ms;
+                                  return (
                                     <button
+                                      key={ms}
                                       type="button"
                                       onClick={() =>
                                         setEditingProfile({
                                           ...editingProfile,
-                                          surgeriesConfirmedNone:
-                                            !editingProfile.surgeriesConfirmedNone,
                                           backgroundVault: {
                                             ...(editingProfile.backgroundVault ||
                                               createDefaultBackgroundVault()),
-                                            pastSurgicalHistory: [],
+                                            maritalStatus: active ? '' : ms,
                                           },
                                         })
                                       }
                                       className={cn(
-                                        'px-2.5 py-0.5 rounded-full text-[11px] font-bold border cursor-pointer inline-flex items-center gap-1',
-                                        editingProfile.surgeriesConfirmedNone &&
-                                          (
-                                            editingProfile.backgroundVault
-                                              ?.pastSurgicalHistory || []
-                                          ).length === 0
-                                          ? 'bg-[#157F4B] text-white border-[#157F4B]'
+                                        'py-1.5 px-2.5 rounded-xl text-[12px] font-semibold border cursor-pointer transition-colors',
+                                        active
+                                          ? 'bg-[#133829] text-white border-[#133829]'
                                           : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6]'
                                       )}
                                     >
-                                      <CheckCircle2 className="w-3 h-3" />
-                                      <span>
-                                        {language === 'bn'
-                                          ? 'কোনো অপারেশন হয়নি'
-                                          : 'Confirm No Prior Surgery'}
-                                      </span>
+                                      {ms}
                                     </button>
-                                  </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Past Surgery */}
+                            <div className="space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                                  {language === 'bn'
+                                    ? 'পূর্বে অপারেশন'
+                                    : 'Past Surgery'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingProfile({
+                                      ...editingProfile,
+                                      surgeriesConfirmedNone:
+                                        !editingProfile.surgeriesConfirmedNone,
+                                      backgroundVault: {
+                                        ...(editingProfile.backgroundVault ||
+                                          createDefaultBackgroundVault()),
+                                        pastSurgicalHistory: [],
+                                      },
+                                    })
+                                  }
+                                  className={cn(
+                                    'px-3 py-1 rounded-full text-[11px] font-bold border cursor-pointer inline-flex items-center gap-1',
+                                    editingProfile.surgeriesConfirmedNone &&
+                                      (
+                                        editingProfile.backgroundVault
+                                          ?.pastSurgicalHistory || []
+                                      ).length === 0
+                                      ? 'bg-[#157F4B] text-white border-[#157F4B]'
+                                      : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6]'
+                                  )}
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>
+                                    {language === 'bn'
+                                      ? 'পূর্বে অপারেশন হয়নি'
+                                      : 'No Past Surgery'}
+                                  </span>
+                                </button>
+                              </div>
 
                                   <div className="flex flex-wrap gap-1.5">
                                     {SURGERY_PRESETS.map((surg) => {
@@ -2159,13 +1960,13 @@ export default function FamilyProfilesPage() {
                                   </div>
                                 </div>
 
-                                {/* Female Obstetric & Menstrual Baseline (Only when Female) */}
+                                {/* Women's Health (Only when Female) */}
                                 {editingProfile.gender === 'Female' && (
                                   <div className="rounded-2xl bg-[#F4F6F4] p-3.5 border border-[#E4EAE6] space-y-2.5">
                                     <span className="text-[11px] font-bold uppercase tracking-wider text-[#133829] block">
                                       {language === 'bn'
-                                        ? 'নারী স্বাস্থ্য ও মাসিক তথ্য (Female Obstetric & Menstrual Baseline)'
-                                        : 'Female Obstetric & Menstrual Baseline'}
+                                        ? 'নারী স্বাস্থ্য ও মাসিক তথ্য'
+                                        : "Women's Health"}
                                     </span>
 
                                     {editingProfile.age >= 12 &&
@@ -2296,8 +2097,6 @@ export default function FamilyProfilesPage() {
                                     </div>
                                   </div>
                                 )}
-                              </div>
-                            )}
                           </div>
 
                           <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E4EAE6]">
@@ -2323,8 +2122,8 @@ export default function FamilyProfilesPage() {
                               className="ml-auto px-6 py-3 rounded-xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[13px] font-bold cursor-pointer shadow-xs transition-colors"
                             >
                               {language === 'bn'
-                                ? 'মেডিকেল প্রোফাইল সংরক্ষণ করুন'
-                                : 'Save Clinical Profile'}
+                                ? 'সংরক্ষণ করুন'
+                                : 'Save Profile'}
                             </button>
                           </div>
                         </motion.form>

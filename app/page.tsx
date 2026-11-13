@@ -345,8 +345,8 @@ export default function VerifyMedicinePage() {
               <div className="space-y-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#E4EAE6] shadow-2xs">
                 <p className="block text-[12px] font-semibold uppercase tracking-wider text-[#64706A]">
                   {language === 'bn'
-                    ? 'লক্ষণ বা ঔষধের নাম (ঐচ্ছিক)'
-                    : 'Symptoms or medicine note (optional)'}
+                    ? 'আপনার লক্ষণের সাথে ঔষধগুলো মিলিয়ে দেখুন'
+                    : 'Verify your symptoms with the medicines'}
                 </p>
 
                 <VoiceSymptomBar
@@ -361,8 +361,8 @@ export default function VerifyMedicinePage() {
                   language={language}
                   placeholder={
                     language === 'bn'
-                      ? 'লক্ষণ বলুন বা লিখুন...'
-                      : 'Write or speak symptoms...'
+                      ? 'আপনার লক্ষণ বলুন বা লিখুন...'
+                      : 'Write or speak your symptoms...'
                   }
                 />
 

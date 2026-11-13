@@ -81,30 +81,30 @@ function resolveHonestCaseSheetFields(
       ? memberProfile.conditions.join(', ')
       : memberProfile.conditionsConfirmedNone ||
           answered.has('profile.comorbidities')
-        ? 'Confirmed None (by patient)'
-        : 'Not asked / Not provided';
+        ? 'No Chronic Conditions'
+        : 'Not mentioned';
 
   const pastSurgeryText =
     vault.pastSurgicalHistory.length > 0
       ? vault.pastSurgicalHistory.join(', ')
       : memberProfile.surgeriesConfirmedNone ||
           answered.has('profile.pastSurgicalHistory')
-        ? 'Confirmed No Prior Surgery'
-        : 'Not asked / Not provided';
+        ? 'No Past Surgery'
+        : 'Not mentioned';
 
   const regularMedsText =
     memberProfile.regularMedications.length > 0
       ? memberProfile.regularMedications.join(', ')
       : memberProfile.regularMedsConfirmedNone
-        ? 'Confirmed None'
-        : 'Not asked / Not provided';
+        ? 'No Regular Medicines'
+        : 'Not mentioned';
 
   const episodeMedsText =
     caseSheet.hpiStructured.episodeSelfMedication.length > 0
       ? caseSheet.hpiStructured.episodeSelfMedication.join(', ')
       : answered.has('episodeSelfMedication')
-        ? 'Confirmed None taken'
-        : 'Not asked / Not provided';
+        ? 'None taken'
+        : 'Not mentioned';
 
   const allergyStatus: 'HAS_ALLERGY' | 'CONFIRMED_NKDA' | 'UNVERIFIED' =
     memberProfile.allergies.length > 0
@@ -118,8 +118,8 @@ function resolveHonestCaseSheetFields(
     allergyStatus === 'HAS_ALLERGY'
       ? memberProfile.allergies.join(', ')
       : allergyStatus === 'CONFIRMED_NKDA'
-        ? 'Confirmed No Known Drug Allergy (NKDA)'
-        : 'Not asked / Verify before prescribing';
+        ? 'No Drug Allergies'
+        : 'Not mentioned';
 
   const habitsAndFamilyList = [
     ...(vault.personalHabits || []),
@@ -129,8 +129,8 @@ function resolveHonestCaseSheetFields(
     habitsAndFamilyList.length > 0
       ? habitsAndFamilyList.join(', ')
       : answered.has('profile.personalHabits')
-        ? 'Confirmed None'
-        : 'Not asked / Not provided';
+        ? 'None'
+        : 'Not mentioned';
 
   return {
     chronicConditionsText,
@@ -231,7 +231,7 @@ async function generateA4CaseSheetBlob(
   ctx.fillStyle = '#111815';
   ctx.font = '600 18px Poppins, sans-serif';
   ctx.fillText(
-    `Marital Status: ${vault.maritalStatus || 'Not provided'}   |   Occupation: ${vault.occupation || 'Not provided'}   |   Division/Address: ${addrText}`,
+    `Marital Status: ${vault.maritalStatus || 'Not mentioned'}   |   Occupation: ${vault.occupation || 'Not mentioned'}   |   Address: ${addrText}`,
     padX + 20,
     y + 35
   );
@@ -241,7 +241,7 @@ async function generateA4CaseSheetBlob(
   // Section 1: C/C (Chief Complaints)
   ctx.fillStyle = '#133829';
   ctx.font = 'bold 20px Poppins, sans-serif';
-  ctx.fillText('1. C/C (CHIEF COMPLAINTS)', padX, y);
+  ctx.fillText('1. CHIEF COMPLAINTS', padX, y);
   y += 10;
   ctx.strokeStyle = '#E4EAE6';
   ctx.beginPath();
@@ -255,7 +255,7 @@ async function generateA4CaseSheetBlob(
   caseSheet.chiefComplaints.forEach((cc, idx) => {
     y = drawWrappedText(
       ctx,
-      `${idx + 1}. ${cc.symptom} — Duration: ${cc.duration}${cc.durationAssumed ? ' [Assumed for triage]' : ''}`,
+      `${idx + 1}. ${cc.symptom} — ${cc.duration}`,
       padX + 8,
       y,
       contentW - 16,
@@ -263,12 +263,29 @@ async function generateA4CaseSheetBlob(
     );
   });
 
+  // Plain-language Assumptions first before technical details
+  if (
+    caseSheet.clinicalAssumptions &&
+    caseSheet.clinicalAssumptions.length > 0
+  ) {
+    y += 14;
+    ctx.fillStyle = '#8A4D0B';
+    ctx.font = 'bold 17px Poppins, sans-serif';
+    ctx.fillText('WHAT WE ASSUMED:', padX, y);
+    y += 22;
+    ctx.fillStyle = '#53645C';
+    ctx.font = '500 16px Poppins, sans-serif';
+    caseSheet.clinicalAssumptions.slice(0, 3).forEach((assump) => {
+      y = drawWrappedText(ctx, `• ${assump}`, padX + 8, y, contentW - 16, 23);
+    });
+  }
+
   y += 16;
 
   // Section 2: HPI (History of Present Illness)
   ctx.fillStyle = '#133829';
   ctx.font = 'bold 20px Poppins, sans-serif';
-  ctx.fillText('2. H/O PRESENT ILLNESS (HPI — REPORTED ONLY)', padX, y);
+  ctx.fillText('2. HISTORY OF PRESENT ILLNESS', padX, y);
   y += 10;
   ctx.beginPath();
   ctx.moveTo(padX, y);
@@ -287,7 +304,7 @@ async function generateA4CaseSheetBlob(
     ctx.font = '600 18px Poppins, sans-serif';
     y = drawWrappedText(
       ctx,
-      `Pain Profile: Site: ${socrates.site || 'Not provided'} | Onset: ${socrates.onset || 'Not provided'} | Character: ${socrates.character || 'Not provided'} | Radiation: ${socrates.radiation || 'Not provided'} | Severity: ${socrates.severity || 'Not provided'}`,
+      `Pain Details: Site: ${socrates.site || 'Not mentioned'} | Onset: ${socrates.onset || 'Not mentioned'} | Character: ${socrates.character || 'Not mentioned'} | Radiation: ${socrates.radiation || 'Not mentioned'} | Severity: ${socrates.severity || 'Not mentioned'}`,
       padX,
       y,
       contentW,
@@ -364,23 +381,6 @@ async function generateA4CaseSheetBlob(
       contentW,
       27
     );
-  }
-
-  // Assumptions Disclosure on A4
-  if (
-    caseSheet.clinicalAssumptions &&
-    caseSheet.clinicalAssumptions.length > 0
-  ) {
-    y += 14;
-    ctx.fillStyle = '#8A4D0B';
-    ctx.font = 'bold 17px Poppins, sans-serif';
-    ctx.fillText('TRIAGE ASSUMPTIONS & UNASKED ITEMS DISCLOSURE:', padX, y);
-    y += 22;
-    ctx.fillStyle = '#53645C';
-    ctx.font = '500 16px Poppins, sans-serif';
-    caseSheet.clinicalAssumptions.slice(0, 3).forEach((assump) => {
-      y = drawWrappedText(ctx, `• ${assump}`, padX + 8, y, contentW - 16, 23);
-    });
   }
 
   y += 18;
@@ -919,7 +919,7 @@ export function DoctorCaseSheetModal({
                 </div>
                 <div className="sm:col-span-2">
                   <span className="text-[#64706A] font-semibold">
-                    Division / Address:{' '}
+                    Address:{' '}
                   </span>
                   <span className="font-medium text-[#111815] break-words">
                     {vault.address
@@ -930,10 +930,10 @@ export function DoctorCaseSheetModal({
               </div>
             </div>
 
-            {/* 2. C/C (Chief Complaints) */}
+            {/* 2. Chief Complaints */}
             <div className="space-y-1.5">
               <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#133829] border-b border-[#E4EAE6] pb-1">
-                C/C (Chief Complaints)
+                Chief Complaints
               </h3>
               <ol className="list-decimal list-inside space-y-1 text-[13px] font-semibold text-[#111815] tabular-nums">
                 {caseSheet.chiefComplaints.map((cc, i) => (
@@ -954,33 +954,55 @@ export function DoctorCaseSheetModal({
               </ol>
             </div>
 
-            {/* 3. HPI (History of Present Illness) */}
+            {/* 2B. Plain-Language Assumptions First (Before Technical Details) */}
+            {caseSheet.clinicalAssumptions &&
+              caseSheet.clinicalAssumptions.length > 0 && (
+                <div className="rounded-xl bg-[#FBF0D1]/65 border border-[#B46914]/30 p-3 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#8A4D0B]">
+                    <AlertTriangle className="w-3.5 h-3.5 text-[#B46914] shrink-0" />
+                    <span>
+                      {language === 'bn'
+                        ? 'আমরা যা ধরে নিয়েছি'
+                        : 'What We Assumed'}
+                    </span>
+                  </div>
+                  <ul className="list-disc list-inside space-y-1 text-[12px] text-[#7A4709] leading-snug">
+                    {caseSheet.clinicalAssumptions.map((item, idx) => (
+                      <li key={idx} className="break-words">
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            {/* 3. History of Present Illness */}
             <div className="space-y-2">
               <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#133829] border-b border-[#E4EAE6] pb-1">
-                H/O Present Illness (HPI — Strictly Reported Facts)
+                History of Present Illness
               </h3>
               <p className="text-[13px] leading-relaxed text-[#111815] bg-[#F4F6F4]/60 p-3 rounded-xl border border-[#E4EAE6] break-words">
                 {caseSheet.hpiClinicalProse}
               </p>
 
-              {/* Pain & Systemic Summary Grid */}
+              {/* Pain & Associated Symptoms Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
                 {socrates?.present && (
                   <div className="p-2.5 rounded-xl border border-[#E4EAE6] bg-white">
                     <span className="font-bold text-[#133829] block mb-0.5">
-                      Pain Details (Reported vs Unasked):
+                      Pain Details:
                     </span>
                     <p className="text-[#53645C] leading-snug break-words">
                       <strong>Site:</strong>{' '}
-                      {socrates.site || 'Not specified'} |{' '}
+                      {socrates.site || 'Not mentioned'} |{' '}
                       <strong>Onset:</strong>{' '}
-                      {socrates.onset || 'Not specified'} |{' '}
+                      {socrates.onset || 'Not mentioned'} |{' '}
                       <strong>Character:</strong>{' '}
-                      {socrates.character || 'Not asked / Not provided'} |{' '}
+                      {socrates.character || 'Not mentioned'} |{' '}
                       <strong>Radiation:</strong>{' '}
-                      {socrates.radiation || 'Not asked / Not provided'} |{' '}
+                      {socrates.radiation || 'Not mentioned'} |{' '}
                       <strong>Severity:</strong>{' '}
-                      {socrates.severity || 'Not specified'}
+                      {socrates.severity || 'Not mentioned'}
                     </p>
                   </div>
                 )}
@@ -988,7 +1010,7 @@ export function DoctorCaseSheetModal({
                 {(fever?.present !== null || vomiting?.present !== null) && (
                   <div className="p-2.5 rounded-xl border border-[#E4EAE6] bg-white">
                     <span className="font-bold text-[#133829] block mb-0.5">
-                      Associated Symptoms (Confirmed):
+                      Associated Symptoms:
                     </span>
                     <p className="text-[#53645C] leading-snug break-words">
                       {fever?.present === true && (
@@ -1002,7 +1024,7 @@ export function DoctorCaseSheetModal({
                       )}
                       {fever?.present === false && (
                         <span>
-                          <strong>Fever:</strong> Confirmed None{' '}
+                          <strong>Fever:</strong> None{' '}
                         </span>
                       )}
                       {vomiting?.present === true && (
@@ -1013,7 +1035,7 @@ export function DoctorCaseSheetModal({
                       )}
                       {vomiting?.present === false && (
                         <span>
-                          <strong>Vomiting:</strong> Confirmed None
+                          <strong>Vomiting:</strong> None
                         </span>
                       )}
                     </p>
@@ -1022,11 +1044,11 @@ export function DoctorCaseSheetModal({
               </div>
             </div>
 
-            {/* 4. P/M/H & P/S/H (Past Medical & Surgical History) */}
+            {/* 4. Past Medical & Surgical History */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#133829] border-b border-[#E4EAE6] pb-1">
-                  P/M/H & P/S/H (Medical & Surgical History)
+                  Medical & Surgical History
                 </h3>
                 <div className="text-[12px] space-y-1 text-[#111815] break-words">
                   <p>
@@ -1035,7 +1057,7 @@ export function DoctorCaseSheetModal({
                     </strong>
                     <span
                       className={cn(
-                        honest.chronicConditionsText.includes('Not asked') &&
+                        honest.chronicConditionsText.includes('Not mentioned') &&
                           'text-[#8A4D0B] italic'
                       )}
                     >
@@ -1044,11 +1066,11 @@ export function DoctorCaseSheetModal({
                   </p>
                   <p>
                     <strong className="text-[#53645C]">
-                      Past Surgery (P/S/H):{' '}
+                      Past Surgery:{' '}
                     </strong>
                     <span
                       className={cn(
-                        honest.pastSurgeryText.includes('Not asked') &&
+                        honest.pastSurgeryText.includes('Not mentioned') &&
                           'text-[#8A4D0B] italic'
                       )}
                     >
@@ -1058,18 +1080,18 @@ export function DoctorCaseSheetModal({
                   {memberProfile.baselineLabNotes && (
                     <p>
                       <strong className="text-[#53645C]">
-                        Medical & Lab Notes:{' '}
+                        Recent Test Reports:{' '}
                       </strong>
                       {memberProfile.baselineLabNotes}
                     </p>
                   )}
                   <p>
                     <strong className="text-[#53645C]">
-                      Personal Habits & Family Hx:{' '}
+                      Personal Habits & Family History:{' '}
                     </strong>
                     <span
                       className={cn(
-                        honest.habitsAndFamilyText.includes('Not asked') &&
+                        honest.habitsAndFamilyText.includes('Not mentioned') &&
                           'text-[#8A4D0B] italic'
                       )}
                     >
@@ -1079,19 +1101,19 @@ export function DoctorCaseSheetModal({
                 </div>
               </div>
 
-              {/* 5. D/H & Allergy (Drug History & Allergies) */}
+              {/* 5. Drug History & Allergies */}
               <div className="space-y-1.5">
                 <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#133829] border-b border-[#E4EAE6] pb-1">
-                  D/H & Drug Allergy
+                  Regular Medicines & Drug Allergies
                 </h3>
                 <div className="text-[12px] space-y-1.5 text-[#111815] break-words">
                   <p>
                     <strong className="text-[#53645C]">
-                      Regular Medications:{' '}
+                      Regular Medicines:{' '}
                     </strong>
                     <span
                       className={cn(
-                        honest.regularMedsText.includes('Not asked') &&
+                        honest.regularMedsText.includes('Not mentioned') &&
                           'text-[#8A4D0B] italic'
                       )}
                     >
@@ -1104,7 +1126,7 @@ export function DoctorCaseSheetModal({
                     </strong>
                     <span
                       className={cn(
-                        honest.episodeMedsText.includes('Not asked') &&
+                        honest.episodeMedsText.includes('Not mentioned') &&
                           'text-[#8A4D0B] italic'
                       )}
                     >
@@ -1149,7 +1171,7 @@ export function DoctorCaseSheetModal({
                   <div>
                     <span className="text-[#64706A] font-semibold">LMP: </span>
                     <span className="font-medium text-[#111815]">
-                      {vault.femaleHistory?.lmpDate || 'Not asked / Not provided'}
+                      {vault.femaleHistory?.lmpDate || 'Not mentioned'}
                     </span>
                   </div>
                   <div>
@@ -1158,7 +1180,7 @@ export function DoctorCaseSheetModal({
                     </span>
                     <span className="font-medium text-[#111815]">
                       {vault.femaleHistory?.cycleRegularity ||
-                        'Not asked / Not provided'}
+                        'Not mentioned'}
                     </span>
                   </div>
                   <div>
@@ -1166,34 +1188,12 @@ export function DoctorCaseSheetModal({
                       Last Child Age:{' '}
                     </span>
                     <span className="font-medium text-[#111815]">
-                      {vault.femaleHistory?.ageOfLastChild || 'Not provided'}
+                      {vault.femaleHistory?.ageOfLastChild || 'Not mentioned'}
                     </span>
                   </div>
                 </div>
               </div>
             )}
-
-            {/* 6B. Explicit Disclosure of Triage Assumptions & Unverified Items */}
-            {caseSheet.clinicalAssumptions &&
-              caseSheet.clinicalAssumptions.length > 0 && (
-                <div className="rounded-xl bg-[#FBF0D1]/65 border border-[#B46914]/30 p-3 space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#8A4D0B]">
-                    <AlertTriangle className="w-3.5 h-3.5 text-[#B46914] shrink-0" />
-                    <span>
-                      {language === 'bn'
-                        ? 'অনুমান ও যাচাই না হওয়া তথ্যের সুস্পষ্ট উল্লেখ (Assumptions & Unasked Items)'
-                        : 'Explicit Disclosure: Triage Assumptions & Unasked Items'}
-                    </span>
-                  </div>
-                  <ul className="list-disc list-inside space-y-1 text-[12px] text-[#7A4709] leading-snug">
-                    {caseSheet.clinicalAssumptions.map((item, idx) => (
-                      <li key={idx} className="break-words">
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
 
             {/* 7. Blank O/E (On Examination) Vitals Box (Responsive Grid on Mobile & Desktop) */}
             <div className="space-y-1.5">

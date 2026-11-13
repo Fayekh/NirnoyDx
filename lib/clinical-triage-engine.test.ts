@@ -321,19 +321,19 @@ test('Case sheet never fabricates unasked clinical details and explicitly disclo
   assert.ok(!sheet.hpiClinicalProse.includes('melena'));
   assert.ok(!sheet.hpiClinicalProse.includes('Bowel and bladder habits are normal'));
   assert.ok(!sheet.hpiClinicalProse.includes('previously healthy'));
-  assert.ok(sheet.hpiClinicalProse.includes('duration not specified by patient'));
+  assert.ok(sheet.hpiClinicalProse.includes('duration not mentioned'));
 
-  // Explicit disclosure of assumptions & unasked items must be populated
+  // Plain-language disclosure of assumptions & unasked items must be populated
   assert.ok(Array.isArray(sheet.clinicalAssumptions));
   assert.ok(sheet.clinicalAssumptions!.length >= 3);
   assert.ok(
     sheet.clinicalAssumptions!.some((a) =>
-      a.includes('Symptom duration was not specified')
+      a.includes("didn't mention how long")
     )
   );
   assert.ok(
     sheet.clinicalAssumptions!.some((a) =>
-      a.includes('Drug allergy') || a.includes('Allergies') || a.includes('not yet asked')
+      a.includes('drug allergies') || a.includes("weren't mentioned")
     )
   );
 });

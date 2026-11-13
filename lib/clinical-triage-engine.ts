@@ -1869,24 +1869,24 @@ export function generateClinicalProseHPI(
 
   const knownHistory =
     profile.conditions.length > 0
-      ? `known case of ${profile.conditions.join(', ')}`
+      ? `with a history of ${profile.conditions.join(', ')}`
       : profile.conditionsConfirmedNone || answered.has('profile.comorbidities')
-        ? 'confirmed no known chronic comorbidities'
-        : 'chronic medical history not yet specified';
+        ? 'with no long-term health conditions'
+        : 'with long-term health history not yet mentioned';
 
   const primaryComplaint = chiefComplaints[0];
   const isDurationAssumed = Boolean(primaryComplaint?.durationAssumed);
   const durationPhrase =
     primaryComplaint && !isDurationAssumed
       ? `for ${primaryComplaint.duration}`
-      : '(exact duration not specified by patient; assumed acute/recent onset for triage)';
+      : '(duration not mentioned; assumed recent onset)';
 
   const sentences: string[] = [];
 
   if (hpi.painAnalysis?.present) {
     const site = hpi.painAnalysis.site
       ? hpi.painAnalysis.site.toLowerCase()
-      : 'unspecified site (site not provided)';
+      : 'unspecified area';
     const descriptors = [
       hpi.painAnalysis.onset ? hpi.painAnalysis.onset.toLowerCase() : '',
       hpi.painAnalysis.severity ? hpi.painAnalysis.severity.toLowerCase() : '',
@@ -1903,18 +1903,18 @@ export function generateClinicalProseHPI(
       : '';
 
     sentences.push(
-      `The patient, a ${profile.age}-year-old ${marital}${sexNoun} (${knownHistory}), presented with ${painWord} in the ${site} ${durationPhrase}${rad}${agg}.`
+      `A ${profile.age}-year-old ${marital}${sexNoun} (${knownHistory}) presented with ${painWord} in the ${site} ${durationPhrase}${rad}${agg}.`
     );
   } else {
     const ccText = chiefComplaints
       .map((c) =>
         c.durationAssumed
-          ? `${c.symptom.toLowerCase()} (duration not specified)`
+          ? `${c.symptom.toLowerCase()} (duration not mentioned)`
           : `${c.symptom.toLowerCase()} for ${c.duration}`
       )
       .join(' and ');
     sentences.push(
-      `The patient, a ${profile.age}-year-old ${marital}${sexNoun} (${knownHistory}), presented with ${ccText || 'acute clinical symptoms'}.`
+      `A ${profile.age}-year-old ${marital}${sexNoun} (${knownHistory}) presented with ${ccText || 'recent symptoms'}.`
     );
   }
 
@@ -1925,34 +1925,32 @@ export function generateClinicalProseHPI(
     const content = hpi.vomiting.contentAndColor
       ? ` (${hpi.vomiting.contentAndColor.toLowerCase()})`
       : '';
-    sentences.push(`The episode is associated with ${proj}vomiting${content}.`);
+    sentences.push(`This is accompanied by ${proj}vomiting${content}.`);
   }
 
   if (hpi.fever.present === true) {
     sentences.push(
-      `There is a history of ${hpi.fever.tempDetails ? hpi.fever.tempDetails.toLowerCase() : 'fever'}${hpi.fever.chillsOrRigors ? ' accompanied by chills and rigors' : ''}.`
+      `There is a history of ${hpi.fever.tempDetails ? hpi.fever.tempDetails.toLowerCase() : 'fever'}${hpi.fever.chillsOrRigors ? ' with chills and shivering' : ''}.`
     );
   }
 
-  // Pertinent negatives sentence: ONLY include items the patient explicitly denied or answered!
-  const confirmedNegatives: string[] = [];
+  // Pertinent negatives sentence: ONLY include items the patient answered
+  const reportedNegatives: string[] = [];
   if (hpi.fever.present === false) {
-    confirmedNegatives.push('fever or chills');
+    reportedNegatives.push('fever or chills');
   }
   if (hpi.vomiting.present === false) {
-    confirmedNegatives.push('vomiting');
+    reportedNegatives.push('vomiting');
   }
   if (hpi.constitutionalRedFlags.weightLoss === false) {
-    confirmedNegatives.push('unintentional weight loss or anorexia');
+    reportedNegatives.push('weight loss or loss of appetite');
   }
 
-  if (confirmedNegatives.length > 0) {
-    sentences.push(
-      `No history of ${confirmedNegatives.join(', ')} (confirmed by patient).`
-    );
+  if (reportedNegatives.length > 0) {
+    sentences.push(`No history of ${reportedNegatives.join(', ')}.`);
   }
 
-  // Visceral habits sentence: ONLY state if patient actually provided or answered bowel/bladder habits
+  // Visceral habits sentence: ONLY state if patient actually provided bowel/bladder habits
   const bowel = hpi.visceralHabits.bowelHabit;
   const bladder = hpi.visceralHabits.bladderHabit;
   if (bowel || bladder) {
@@ -1960,9 +1958,7 @@ export function generateClinicalProseHPI(
       bowel?.toLowerCase() === 'normal' &&
       bladder?.toLowerCase() === 'normal'
     ) {
-      sentences.push(
-        'Bowel and bladder habits are normal (confirmed by patient).'
-      );
+      sentences.push('Bowel and bladder habits are normal.');
     } else {
       const parts: string[] = [];
       if (bowel) parts.push(`Bowel habit: ${bowel}`);
@@ -1971,17 +1967,13 @@ export function generateClinicalProseHPI(
     }
   }
 
-  // Episode self-medication sentence: ONLY state if patient reported or answered self-medication
+  // Episode self-medication sentence: ONLY state if patient reported self-medication
   if (hpi.episodeSelfMedication.length > 0) {
     const meds = hpi.episodeSelfMedication.join(', ');
     if (/none/i.test(meds)) {
-      sentences.push(
-        'Confirmed no self-medication or analgesic taken for this current episode.'
-      );
+      sentences.push('No medicine has been taken for this problem yet.');
     } else {
-      sentences.push(
-        `Took ${meds} for the current episode prior to evaluation.`
-      );
+      sentences.push(`Already took ${meds} for this problem.`);
     }
   }
 
@@ -1989,8 +1981,8 @@ export function generateClinicalProseHPI(
 }
 
 /**
- * Computes explicit disclosures for any clinical parameter that was not provided by the patient
- * or had to be assumed for triage routing.
+ * Computes simple, everyday explanations for anything the patient didn't mention
+ * or that had to be assumed for the check-up result.
  */
 export function buildClinicalAssumptionsList(
   profile: MemberProfile,
@@ -2003,52 +1995,52 @@ export function buildClinicalAssumptionsList(
 
   if (chiefComplaints.some((c) => c.durationAssumed)) {
     assumptions.push(
-      'Symptom duration was not specified by the patient; triage urgency assumes an acute/recent onset.'
+      "Since you didn't mention how long you've had this symptom, we assumed it started recently to be safe."
     );
   }
 
   if (hpi.painAnalysis?.present) {
     const missingPainSlots: string[] = [];
     if (!hpi.painAnalysis.site && !answered.has('pain.site')) {
-      missingPainSlots.push('exact anatomical site');
+      missingPainSlots.push('exact spot');
     }
     if (
       !hpi.painAnalysis.character &&
       !answered.has('pain.character') &&
       !answered.has('pain.characterAndRadiation')
     ) {
-      missingPainSlots.push('pain character/radiation');
+      missingPainSlots.push('how the pain feels');
     }
     if (!hpi.painAnalysis.aggravatingFactors && !answered.has('pain.aggravating')) {
-      missingPainSlots.push('aggravating/relieving factors');
+      missingPainSlots.push('what makes it better or worse');
     }
     if (missingPainSlots.length > 0) {
       assumptions.push(
-        `Pain details not yet asked or provided (${missingPainSlots.join(', ')}) — to be verified by the examining physician.`
+        `You didn't mention a few pain details (${missingPainSlots.join(', ')}), so we matched the most common causes for now.`
       );
     }
   }
 
   const unaskedReviewItems: string[] = [];
   if (hpi.fever.present === null && !answered.has('fever')) {
-    unaskedReviewItems.push('fever/chills');
+    unaskedReviewItems.push('fever');
   }
   if (
     !hpi.visceralHabits.bowelHabit &&
     !hpi.visceralHabits.bladderHabit &&
     !answered.has('visceral.habits')
   ) {
-    unaskedReviewItems.push('bowel & bladder habits');
+    unaskedReviewItems.push('stomach or urine habits');
   }
   if (
     hpi.episodeSelfMedication.length === 0 &&
     !answered.has('episodeSelfMedication')
   ) {
-    unaskedReviewItems.push('current episode self-medication');
+    unaskedReviewItems.push('any medicine already taken today');
   }
   if (unaskedReviewItems.length > 0) {
     assumptions.push(
-      `Systemic review items not yet asked (${unaskedReviewItems.join(', ')}) are marked "Not asked / Not provided" rather than assumed normal.`
+      `Other details like ${unaskedReviewItems.join(', ')} weren't mentioned, so we left them blank for your doctor to ask you directly.`
     );
   }
 
@@ -2058,7 +2050,7 @@ export function buildClinicalAssumptionsList(
     !profile.conditionsConfirmedNone &&
     !answered.has('profile.comorbidities')
   ) {
-    unverifiedProfileItems.push('chronic comorbidities');
+    unverifiedProfileItems.push('long-term health conditions');
   }
   if (
     profile.allergies.length === 0 &&
@@ -2071,11 +2063,11 @@ export function buildClinicalAssumptionsList(
     profile.regularMedications.length === 0 &&
     !profile.regularMedsConfirmedNone
   ) {
-    unverifiedProfileItems.push('regular daily medications');
+    unverifiedProfileItems.push('regular daily medicines');
   }
   if (unverifiedProfileItems.length > 0) {
     assumptions.push(
-      `Patient profile baseline for ${unverifiedProfileItems.join(', ')} has not been explicitly confirmed yet; physician should verify before prescribing.`
+      `Your profile doesn't list ${unverifiedProfileItems.join(', ')} yet, so please tell your doctor before taking any new medicine.`
     );
   }
 

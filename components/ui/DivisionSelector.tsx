@@ -123,9 +123,7 @@ export function DivisionSelector({
       <div className={cn('space-y-2.5', className)}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
-            {language === 'bn'
-              ? 'বিভাগ নির্বাচন করুন (৮টি বিভাগ)'
-              : 'Division (All 8 Divisions of Bangladesh)'}
+            {language === 'bn' ? 'ঠিকানা' : 'Address'}
           </span>
           <button
             type="button"
@@ -144,8 +142,8 @@ export function DivisionSelector({
                   ? 'শনাক্ত হচ্ছে...'
                   : 'Detecting...'
                 : language === 'bn'
-                  ? 'বর্তমান অবস্থান (GPS)'
-                  : 'Auto-detect location'}
+                  ? 'বর্তমান অবস্থান'
+                  : 'Use current location'}
             </span>
           </button>
         </div>
@@ -174,32 +172,20 @@ export function DivisionSelector({
                 type="button"
                 onClick={() => handleSelectItem(item)}
                 className={cn(
-                  'p-2.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1',
+                  'px-3.5 py-2.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5',
                   isSelected
                     ? 'bg-[#133829] text-white border-[#133829] shadow-2xs'
                     : 'bg-[#F4F6F4] hover:bg-[#EAF0EC]/70 text-[#111815] border-[#E4EAE6]'
                 )}
               >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[13px] font-bold leading-tight">
-                    {language === 'bn' ? item.labelBn : item.labelEn}
-                  </span>
-                  {isSelected && (
-                    <span className="w-4 h-4 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-                      <Check className="w-2.5 h-2.5 text-white" />
-                    </span>
-                  )}
-                </div>
-                <span
-                  className={cn(
-                    'text-[10px] leading-tight truncate',
-                    isSelected ? 'text-white/80' : 'text-[#64706A]'
-                  )}
-                >
-                  {language === 'bn'
-                    ? item.medicalHubHintBn
-                    : item.medicalHubHintEn}
+                <span className="text-[13px] font-semibold leading-tight">
+                  {language === 'bn' ? item.labelBn : item.labelEn}
                 </span>
+                {isSelected && (
+                  <span className="w-4 h-4 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                    <Check className="w-2.5 h-2.5 text-white" />
+                  </span>
+                )}
               </button>
             );
           })}
@@ -235,14 +221,14 @@ export function DivisionSelector({
                   <div className="min-w-0">
                     <h3 className="text-[16px] sm:text-[18px] font-bold text-[#111815] leading-snug">
                       {language === 'bn'
-                        ? 'বিভাগ ও মেডিকেল হাব নির্বাচন করুন'
-                        : 'Select Division & Medical Hub'}
+                        ? 'বিভাগ নির্বাচন করুন'
+                        : 'Select Division'}
                     </h3>
                     <p className="text-[12px] text-[#53645C] truncate">
                       {detectedAreaLabel ||
                         (language === 'bn'
-                          ? `বর্তমান বিভাগ: ${activeMeta.labelBn}`
-                          : `Current selection: ${activeMeta.labelEn} (${activeMeta.division} Division)`)}
+                          ? activeMeta.labelBn
+                          : activeMeta.labelEn)}
                     </p>
                   </div>
                 </div>
@@ -273,16 +259,14 @@ export function DivisionSelector({
                     <div className="min-w-0">
                       <p className="text-[13px] font-bold text-[#111815]">
                         {language === 'bn'
-                          ? 'বর্তমান অবস্থান অনুযায়ী স্বয়ংক্রিয় নির্বাচন'
-                          : 'Set automatically from current location'}
+                          ? 'বর্তমান অবস্থান ব্যবহার করুন'
+                          : 'Use current location'}
                       </p>
-                      <p className="text-[11px] text-[#64706A] truncate">
-                        {localDetectedNotice ||
-                          detectedAreaLabel ||
-                          (language === 'bn'
-                            ? 'জিপিএস বা লোকেশন ব্যবহার করে নিকটস্থ বিভাগ সেট করুন'
-                            : 'Uses GPS / network location to match nearest division')}
-                      </p>
+                      {localDetectedNotice || detectedAreaLabel ? (
+                        <p className="text-[11px] text-[#64706A] truncate">
+                          {localDetectedNotice || detectedAreaLabel}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
 
@@ -310,12 +294,10 @@ export function DivisionSelector({
                   </button>
                 </div>
 
-                {/* 8 Divisions of Bangladesh Grid */}
+                {/* 8 Divisions Grid */}
                 <div className="space-y-2">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A] px-1">
-                    {language === 'bn'
-                      ? 'বাংলাদেশের ৮টি বিভাগ'
-                      : 'All 8 Divisions of Bangladesh'}
+                    {language === 'bn' ? 'বিভাগ' : 'Divisions'}
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {divisionItems.map((item) => {
@@ -326,60 +308,31 @@ export function DivisionSelector({
                           type="button"
                           onClick={() => handleSelectItem(item)}
                           className={cn(
-                            'p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2',
+                            'px-3.5 py-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2',
                             isSelected
                               ? 'bg-[#133829] text-white border-[#133829] shadow-sm'
                               : 'bg-white hover:bg-[#EAF0EC]/70 text-[#111815] border-[#E4EAE6]'
                           )}
                         >
-                          <div className="flex items-start justify-between gap-1.5">
-                            <div>
-                              <p className="text-[14px] font-bold leading-tight">
-                                {language === 'bn'
-                                  ? item.labelBn
-                                  : item.labelEn}
-                              </p>
-                              <p
-                                className={cn(
-                                  'text-[10px] font-medium mt-0.5',
-                                  isSelected
-                                    ? 'text-[#DFF5E8]'
-                                    : 'text-[#133829]'
-                                )}
-                              >
-                                {language === 'bn' ? 'বিভাগ' : 'Division'}
-                              </p>
-                            </div>
-                            {isSelected && (
-                              <span className="w-5 h-5 rounded-full bg-white text-[#133829] flex items-center justify-center shrink-0">
-                                <Check className="w-3 h-3" strokeWidth={2.5} />
-                              </span>
-                            )}
-                          </div>
-
-                          <p
-                            className={cn(
-                              'text-[11px] leading-snug line-clamp-2',
-                              isSelected ? 'text-white/80' : 'text-[#64706A]'
-                            )}
-                          >
-                            {language === 'bn'
-                              ? item.medicalHubHintBn
-                              : item.medicalHubHintEn}
-                          </p>
+                          <span className="text-[14px] font-bold leading-tight">
+                            {language === 'bn' ? item.labelBn : item.labelEn}
+                          </span>
+                          {isSelected && (
+                            <span className="w-5 h-5 rounded-full bg-white text-[#133829] flex items-center justify-center shrink-0">
+                              <Check className="w-3 h-3" strokeWidth={2.5} />
+                            </span>
+                          )}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Optional Major District Medical Hubs */}
+                {/* Optional Major District Cities */}
                 {includeDistrictHubs && districtItems.length > 0 && (
                   <div className="space-y-2 pt-1">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A] px-1">
-                      {language === 'bn'
-                        ? 'অন্যান্য প্রধান মেডিকেল শহর'
-                        : 'Other Major Regional Medical Hubs'}
+                      {language === 'bn' ? 'অন্যান্য শহর' : 'Other Cities'}
                     </p>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {districtItems.map((item) => {
@@ -396,29 +349,9 @@ export function DivisionSelector({
                                 : 'bg-white hover:bg-[#EAF0EC]/60 text-[#111815] border-[#E4EAE6]'
                             )}
                           >
-                            <div className="min-w-0">
-                              <p className="text-[13px] font-bold truncate">
-                                {language === 'bn'
-                                  ? item.labelBn
-                                  : item.labelEn}
-                              </p>
-                              <p
-                                className={cn(
-                                  'text-[10px] truncate',
-                                  isSelected
-                                    ? 'text-white/75'
-                                    : 'text-[#64706A]'
-                                )}
-                              >
-                                {item.division} Div ·{' '}
-                                {
-                                  (language === 'bn'
-                                    ? item.medicalHubHintBn
-                                    : item.medicalHubHintEn
-                                  ).split('·')[0]
-                                }
-                              </p>
-                            </div>
+                            <span className="text-[13px] font-bold truncate">
+                              {language === 'bn' ? item.labelBn : item.labelEn}
+                            </span>
                             {isSelected ? (
                               <Check className="w-3.5 h-3.5 text-white shrink-0" />
                             ) : (

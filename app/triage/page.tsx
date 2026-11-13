@@ -649,6 +649,30 @@ export default function TriagePage() {
                   );
                 })()}
 
+                {completedCaseSheet.clinicalAssumptions &&
+                  completedCaseSheet.clinicalAssumptions.length > 0 && (
+                    <div className="bg-[#FBF0D1]/75 rounded-3xl p-5 border border-[#B46914]/30 space-y-2.5">
+                      <div className="flex items-center gap-2 text-[#8A4D0B]">
+                        <AlertTriangle className="w-4 h-4 shrink-0 text-[#B46914]" />
+                        <p className="text-[12px] font-bold">
+                          {language === 'bn'
+                            ? 'আমরা যা ধরে নিয়েছি (সহজ ভাষায়)'
+                            : 'What we assumed'}
+                        </p>
+                      </div>
+                      <ul className="space-y-2 text-[13px] text-[#5C3406] leading-relaxed">
+                        {completedCaseSheet.clinicalAssumptions.map(
+                          (item, idx) => (
+                            <li key={idx} className="flex items-start gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#B46914] mt-2 shrink-0" />
+                              <span>{item}</span>
+                            </li>
+                          )
+                        )}
+                      </ul>
+                    </div>
+                  )}
+
                 <div className="bg-white rounded-3xl p-5 border border-[#B46914]/35 space-y-3">
                   <div className="flex items-center gap-2 text-[#B46914]">
                     <ShieldAlert className="w-4 h-4 shrink-0" />
@@ -1080,8 +1104,8 @@ export default function TriagePage() {
                   ) : activeMemberProfile.conditionsConfirmedNone ? (
                     <span className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium">
                       {language === 'bn'
-                        ? 'দীর্ঘমেয়াদী রোগ নেই (নিশ্চিতকৃত)'
-                        : 'Confirmed no chronic conditions'}
+                        ? 'দীর্ঘমেয়াদী রোগ নেই'
+                        : 'No Chronic Conditions'}
                     </span>
                   ) : (
                     <button
@@ -1095,8 +1119,8 @@ export default function TriagePage() {
                       className="px-3 py-1 rounded-full bg-[#FBF0D1]/80 hover:bg-[#FBF0D1] text-[#8A4D0B] border border-[#B46914]/25 text-[11px] font-semibold cursor-pointer transition-colors"
                     >
                       {language === 'bn'
-                        ? '+ দীর্ঘমেয়াদী রোগ নেই নিশ্চিত করুন'
-                        : '+ Confirm no chronic conditions'}
+                        ? 'দীর্ঘমেয়াদী রোগ নেই'
+                        : 'No Chronic Conditions'}
                     </button>
                   )}
 
@@ -1113,8 +1137,8 @@ export default function TriagePage() {
                   ) : activeMemberProfile.allergiesConfirmedNone ? (
                     <span className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium">
                       {language === 'bn'
-                        ? 'ঔষধে অ্যালার্জি নেই (NKDA)'
-                        : 'Confirmed NKDA (No drug allergy)'}
+                        ? 'ঔষধে অ্যালার্জি নেই'
+                        : 'No Drug Allergies'}
                     </span>
                   ) : (
                     <button
@@ -1128,8 +1152,8 @@ export default function TriagePage() {
                       className="px-3 py-1 rounded-full bg-[#FBF0D1]/80 hover:bg-[#FBF0D1] text-[#8A4D0B] border border-[#B46914]/25 text-[11px] font-semibold cursor-pointer transition-colors"
                     >
                       {language === 'bn'
-                        ? '+ ঔষধে অ্যালার্জি নেই (NKDA) নিশ্চিত করুন'
-                        : '+ Confirm no drug allergy (NKDA)'}
+                        ? 'ঔষধে অ্যালার্জি নেই'
+                        : 'No Drug Allergies'}
                     </button>
                   )}
                 </div>
