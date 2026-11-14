@@ -46,7 +46,8 @@ export type DoctorBangladeshCitySlug =
   | 'bogra'
   | 'narayanganj'
   | 'pabna'
-  | 'kushtia';
+  | 'kushtia'
+  | (string & {});
 
 export type CoreComorbidityChip =
   | 'Gastric/PUD'

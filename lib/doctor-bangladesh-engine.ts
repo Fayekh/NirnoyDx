@@ -20,9 +20,11 @@ export interface CityHubMetadata {
   urlSlugsToTry: string[];
   medicalHubHintEn: string;
   medicalHubHintBn: string;
+  aliases?: string[];
 }
 
 export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
+  // ── Major Medical Hubs & Divisional Headquarters First (for quick access) ──
   {
     slug: 'dhaka',
     labelEn: 'Dhaka',
@@ -46,6 +48,7 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     urlSlugsToTry: ['chittagong'],
     medicalHubHintEn: 'CMCH · Panchlaish · OR Nizam Rd',
     medicalHubHintBn: 'চমেক · পাঁচলাইশ · ওআর নিজাম রোড',
+    aliases: ['chittagong', 'chattogram'],
   },
   {
     slug: 'rajshahi',
@@ -106,6 +109,7 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     urlSlugsToTry: ['barisal'],
     medicalHubHintEn: 'SBMCH · Sadar Road · Band Road',
     medicalHubHintBn: 'শের-ই-বাংলা মেডিকেল · সদর রোড',
+    aliases: ['barisal', 'barishal'],
   },
   {
     slug: 'mymensingh',
@@ -127,9 +131,10 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     isDivision: false,
     centerLat: 23.4607,
     centerLng: 91.1809,
-    urlSlugsToTry: ['cumilla', 'comilla'],
+    urlSlugsToTry: ['cumilla', 'comilla', 'chittagong'],
     medicalHubHintEn: 'CuMCH · Jhautala · Kandirpar',
     medicalHubHintBn: 'কুমিল্লা মেডিকেল · ঝাউতলা · কান্দিরপাড়',
+    aliases: ['comilla', 'cumilla'],
   },
   {
     slug: 'bogra',
@@ -139,9 +144,10 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     isDivision: false,
     centerLat: 24.8481,
     centerLng: 89.373,
-    urlSlugsToTry: ['bogura', 'bogra'],
+    urlSlugsToTry: ['bogura', 'bogra', 'rajshahi'],
     medicalHubHintEn: 'SZMCH · Sherpur Rd · Thanthania',
     medicalHubHintBn: 'শহীদ জিয়া মেডিকেল · শেরপুর রোড',
+    aliases: ['bogra', 'bogura'],
   },
   {
     slug: 'narayanganj',
@@ -151,7 +157,7 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     isDivision: false,
     centerLat: 23.6238,
     centerLng: 90.5,
-    urlSlugsToTry: ['narayanganj'],
+    urlSlugsToTry: ['narayanganj', 'dhaka'],
     medicalHubHintEn: 'Chashara · Khanpur Hospital Rd',
     medicalHubHintBn: 'চাষাড়া · খানপুর হাসপাতাল রোড',
   },
@@ -163,7 +169,7 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     isDivision: false,
     centerLat: 24.0064,
     centerLng: 89.2372,
-    urlSlugsToTry: ['pabna'],
+    urlSlugsToTry: ['pabna', 'rajshahi'],
     medicalHubHintEn: 'Pabna Medical · Hospital Road',
     medicalHubHintBn: 'পাবনা মেডিকেল · হাসপাতাল রোড',
   },
@@ -175,9 +181,626 @@ export const DOCTOR_BANGLADESH_CITIES: CityHubMetadata[] = [
     isDivision: false,
     centerLat: 23.9013,
     centerLng: 89.1204,
-    urlSlugsToTry: ['kushtia'],
+    urlSlugsToTry: ['kushtia', 'khulna'],
     medicalHubHintEn: 'Kushtia Medical · Court Para',
     medicalHubHintBn: 'কুষ্টিয়া মেডিকেল · কোর্ট পাড়া',
+  },
+
+  // ── Remaining 51 Districts of Bangladesh (Completing all 64 Districts) ──
+  {
+    slug: 'gazipur',
+    labelEn: 'Gazipur',
+    labelBn: 'গাজীপুর',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 23.9999,
+    centerLng: 90.4203,
+    urlSlugsToTry: ['gazipur', 'dhaka'],
+    medicalHubHintEn: 'STSMCH · Joydebpur · Tongi',
+    medicalHubHintBn: 'শহীদ তাজউদ্দীন মেডিকেল · গাজীপুর',
+  },
+  {
+    slug: 'tangail',
+    labelEn: 'Tangail',
+    labelBn: 'টাঙ্গাইল',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 24.2513,
+    centerLng: 89.9167,
+    urlSlugsToTry: ['tangail', 'dhaka'],
+    medicalHubHintEn: 'Tangail Medical · Sabalia',
+    medicalHubHintBn: 'টাঙ্গাইল মেডিকেল · সাবালিয়া',
+  },
+  {
+    slug: 'narsingdi',
+    labelEn: 'Narsingdi',
+    labelBn: 'নরসিংদী',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 23.9322,
+    centerLng: 90.7151,
+    urlSlugsToTry: ['narsingdi', 'dhaka'],
+    medicalHubHintEn: 'Narsingdi Sadar · Basuail',
+    medicalHubHintBn: 'নরসিংদী সদর হাসপাতাল',
+  },
+  {
+    slug: 'faridpur',
+    labelEn: 'Faridpur',
+    labelBn: 'ফরিদপুর',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 23.607,
+    centerLng: 89.8429,
+    urlSlugsToTry: ['faridpur', 'dhaka'],
+    medicalHubHintEn: 'Faridpur Medical College · West Khabaspur',
+    medicalHubHintBn: 'ফরিদপুর মেডিকেল কলেজ হাসপাতাল',
+  },
+  {
+    slug: 'kishoreganj',
+    labelEn: 'Kishoreganj',
+    labelBn: 'কিশোরগঞ্জ',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 24.4449,
+    centerLng: 90.7766,
+    urlSlugsToTry: ['kishoreganj', 'dhaka'],
+    medicalHubHintEn: 'SSNIMCH · Station Road',
+    medicalHubHintBn: 'শহীদ সৈয়দ নজরুল ইসলাম মেডিকেল',
+  },
+  {
+    slug: 'manikganj',
+    labelEn: 'Manikganj',
+    labelBn: 'মানিকগঞ্জ',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 23.8644,
+    centerLng: 90.0047,
+    urlSlugsToTry: ['manikganj', 'dhaka'],
+    medicalHubHintEn: 'Manikganj Medical College',
+    medicalHubHintBn: 'মানিকগঞ্জ মেডিকেল কলেজ',
+  },
+  {
+    slug: 'munshiganj',
+    labelEn: 'Munshiganj',
+    labelBn: 'মুন্সিগঞ্জ',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 23.5422,
+    centerLng: 90.5305,
+    urlSlugsToTry: ['munshiganj', 'dhaka'],
+    medicalHubHintEn: 'Munshiganj General Hospital',
+    medicalHubHintBn: 'মুন্সিগঞ্জ জেনারেল হাসপাতাল',
+  },
+  {
+    slug: 'gopalganj',
+    labelEn: 'Gopalganj',
+    labelBn: 'গোপালগঞ্জ',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 23.0051,
+    centerLng: 89.8266,
+    urlSlugsToTry: ['gopalganj', 'khulna', 'dhaka'],
+    medicalHubHintEn: 'Gopalganj Medical College',
+    medicalHubHintBn: 'গোপালগঞ্জ মেডিকেল কলেজ',
+  },
+  {
+    slug: 'madaripur',
+    labelEn: 'Madaripur',
+    labelBn: 'মাদারীপুর',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 23.1641,
+    centerLng: 90.1897,
+    urlSlugsToTry: ['madaripur', 'faridpur', 'dhaka'],
+    medicalHubHintEn: 'Madaripur Sadar Hospital',
+    medicalHubHintBn: 'মাদারীপুর সদর হাসপাতাল',
+  },
+  {
+    slug: 'rajbari',
+    labelEn: 'Rajbari',
+    labelBn: 'রাজবাড়ী',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 23.7574,
+    centerLng: 89.6445,
+    urlSlugsToTry: ['rajbari', 'faridpur', 'dhaka'],
+    medicalHubHintEn: 'Rajbari Sadar Hospital',
+    medicalHubHintBn: 'রাজবাড়ী সদর হাসপাতাল',
+  },
+  {
+    slug: 'shariatpur',
+    labelEn: 'Shariatpur',
+    labelBn: 'শরীয়তপুর',
+    division: 'Dhaka',
+    isDivision: false,
+    centerLat: 23.2423,
+    centerLng: 90.4348,
+    urlSlugsToTry: ['shariatpur', 'dhaka'],
+    medicalHubHintEn: 'Shariatpur Sadar Hospital',
+    medicalHubHintBn: 'শরীয়তপুর সদর হাসপাতাল',
+  },
+  {
+    slug: 'noakhali',
+    labelEn: 'Noakhali',
+    labelBn: 'নোয়াখালী',
+    division: 'Chattogram',
+    isDivision: false,
+    centerLat: 22.8696,
+    centerLng: 91.0995,
+    urlSlugsToTry: ['noakhali', 'cumilla', 'chittagong'],
+    medicalHubHintEn: 'Noakhali Medical College · Maijdee',
+    medicalHubHintBn: 'নোয়াখালী মেডিকেল কলেজ · মাইজদী',
+  },
+  {
+    slug: 'brahmanbaria',
+    labelEn: 'Brahmanbaria',
+    labelBn: 'ব্রাহ্মণবাড়িয়া',
+    division: 'Chattogram',
+    isDivision: false,
+    centerLat: 23.9571,
+    centerLng: 91.1119,
+    urlSlugsToTry: ['brahmanbaria', 'cumilla', 'dhaka'],
+    medicalHubHintEn: 'Brahmanbaria Medical · Kumarshil More',
+    medicalHubHintBn: 'ব্রাহ্মণবাড়িয়া মেডিকেল · কুমারশীল মোড়',
+  },
+  {
+    slug: 'feni',
+    labelEn: 'Feni',
+    labelBn: 'ফেনী',
+    division: 'Chattogram',
+    isDivision: false,
+    centerLat: 23.0159,
+    centerLng: 91.3976,
+    urlSlugsToTry: ['feni', 'cumilla', 'chittagong'],
+    medicalHubHintEn: 'Feni General Hospital · SSK Road',
+    medicalHubHintBn: 'ফেনী সদর হাসপাতাল · এসএসকে রোড',
+  },
+  {
+    slug: 'chandpur',
+    labelEn: 'Chandpur',
+    labelBn: 'চাঁদপুর',
+    division: 'Chattogram',
+    isDivision: false,
+    centerLat: 23.2333,
+    centerLng: 90.6713,
+    urlSlugsToTry: ['chandpur', 'cumilla', 'dhaka'],
+    medicalHubHintEn: 'Chandpur Medical College · Kalibari',
+    medicalHubHintBn: 'চাঁদপুর মেডিকেল কলেজ',
+  },
+  {
+    slug: 'coxsbazar',
+    labelEn: "Cox's Bazar",
+    labelBn: 'কক্সবাজার',
+    division: 'Chattogram',
+    isDivision: false,
+    centerLat: 21.4272,
+    centerLng: 92.0058,
+    urlSlugsToTry: ['coxsbazar', 'coxs-bazar', 'chittagong'],
+    medicalHubHintEn: "Cox's Bazar Medical College · Hospital Rd",
+    medicalHubHintBn: 'কক্সবাজার মেডিকেল কলেজ',
+    aliases: ['coxsbazar', 'coxs bazar', "cox's bazar"],
+  },
+  {
+    slug: 'lakshmipur',
+    labelEn: 'Lakshmipur',
+    labelBn: 'লক্ষ্মীপুর',
+    division: 'Chattogram',
+    isDivision: false,
+    centerLat: 22.9425,
+    centerLng: 90.8412,
+    urlSlugsToTry: ['lakshmipur', 'noakhali', 'cumilla'],
+    medicalHubHintEn: 'Lakshmipur Sadar Hospital',
+    medicalHubHintBn: 'লক্ষ্মীপুর সদর হাসপাতাল',
+  },
+  {
+    slug: 'rangamati',
+    labelEn: 'Rangamati',
+    labelBn: 'রাঙ্গামাটি',
+    division: 'Chattogram',
+    isDivision: false,
+    centerLat: 22.6556,
+    centerLng: 92.1754,
+    urlSlugsToTry: ['rangamati', 'chittagong'],
+    medicalHubHintEn: 'Rangamati Medical College',
+    medicalHubHintBn: 'রাঙ্গামাটি মেডিকেল কলেজ',
+  },
+  {
+    slug: 'khagrachhari',
+    labelEn: 'Khagrachhari',
+    labelBn: 'খাগড়াছড়ি',
+    division: 'Chattogram',
+    isDivision: false,
+    centerLat: 23.1193,
+    centerLng: 91.9847,
+    urlSlugsToTry: ['khagrachhari', 'chittagong'],
+    medicalHubHintEn: 'Khagrachhari Sadar Hospital',
+    medicalHubHintBn: 'খাগড়াছড়ি সদর হাসপাতাল',
+  },
+  {
+    slug: 'bandarban',
+    labelEn: 'Bandarban',
+    labelBn: 'বান্দরবান',
+    division: 'Chattogram',
+    isDivision: false,
+    centerLat: 22.1953,
+    centerLng: 92.2184,
+    urlSlugsToTry: ['bandarban', 'chittagong'],
+    medicalHubHintEn: 'Bandarban Sadar Hospital',
+    medicalHubHintBn: 'বান্দরবান সদর হাসপাতাল',
+  },
+  {
+    slug: 'sirajganj',
+    labelEn: 'Sirajganj',
+    labelBn: 'সিরাজগঞ্জ',
+    division: 'Rajshahi',
+    isDivision: false,
+    centerLat: 24.4534,
+    centerLng: 89.7007,
+    urlSlugsToTry: ['sirajganj', 'bogura', 'rajshahi'],
+    medicalHubHintEn: 'Sirajganj Medical College · Enayetpur',
+    medicalHubHintBn: 'সিরাজগঞ্জ মেডিকেল কলেজ · এনায়েতপুর',
+  },
+  {
+    slug: 'naogaon',
+    labelEn: 'Naogaon',
+    labelBn: 'নওগাঁ',
+    division: 'Rajshahi',
+    isDivision: false,
+    centerLat: 24.7936,
+    centerLng: 88.9318,
+    urlSlugsToTry: ['naogaon', 'rajshahi', 'bogura'],
+    medicalHubHintEn: 'Naogaon Medical College · Hospital Road',
+    medicalHubHintBn: 'নওগাঁ মেডিকেল কলেজ হাসপাতাল',
+  },
+  {
+    slug: 'natore',
+    labelEn: 'Natore',
+    labelBn: 'নাটোর',
+    division: 'Rajshahi',
+    isDivision: false,
+    centerLat: 24.4206,
+    centerLng: 89.0006,
+    urlSlugsToTry: ['natore', 'rajshahi'],
+    medicalHubHintEn: 'Natore Sadar Hospital · Madrasa More',
+    medicalHubHintBn: 'নাটোর সদর হাসপাতাল',
+  },
+  {
+    slug: 'chapainawabganj',
+    labelEn: 'Chapainawabganj',
+    labelBn: 'চাঁপাইনবাবগঞ্জ',
+    division: 'Rajshahi',
+    isDivision: false,
+    centerLat: 24.5965,
+    centerLng: 88.2775,
+    urlSlugsToTry: ['chapainawabganj', 'rajshahi'],
+    medicalHubHintEn: 'Chapainawabganj District Hospital',
+    medicalHubHintBn: 'চাঁপাইনবাবগঞ্জ জেলা হাসপাতাল',
+    aliases: ['chapainawabganj', 'nawabganj'],
+  },
+  {
+    slug: 'joypurhat',
+    labelEn: 'Joypurhat',
+    labelBn: 'জয়পুরহাট',
+    division: 'Rajshahi',
+    isDivision: false,
+    centerLat: 25.0968,
+    centerLng: 89.0227,
+    urlSlugsToTry: ['joypurhat', 'bogura', 'rajshahi'],
+    medicalHubHintEn: 'Joypurhat District Hospital',
+    medicalHubHintBn: 'জয়পুরহাট জেলা হাসপাতাল',
+  },
+  {
+    slug: 'jashore',
+    labelEn: 'Jashore',
+    labelBn: 'যশোর',
+    division: 'Khulna',
+    isDivision: false,
+    centerLat: 23.1664,
+    centerLng: 89.2081,
+    urlSlugsToTry: ['jessore', 'jashore', 'khulna'],
+    medicalHubHintEn: 'Jashore Medical College · Jail Road',
+    medicalHubHintBn: 'যশোর মেডিকেল কলেজ · জেল রোড',
+    aliases: ['jashore', 'jessore'],
+  },
+  {
+    slug: 'satkhira',
+    labelEn: 'Satkhira',
+    labelBn: 'সাতক্ষীরা',
+    division: 'Khulna',
+    isDivision: false,
+    centerLat: 22.7185,
+    centerLng: 89.0705,
+    urlSlugsToTry: ['satkhira', 'khulna'],
+    medicalHubHintEn: 'Satkhira Medical College',
+    medicalHubHintBn: 'সাতক্ষীরা মেডিকেল কলেজ হাসপাতাল',
+  },
+  {
+    slug: 'bagerhat',
+    labelEn: 'Bagerhat',
+    labelBn: 'বাগেরহাট',
+    division: 'Khulna',
+    isDivision: false,
+    centerLat: 22.6516,
+    centerLng: 89.7859,
+    urlSlugsToTry: ['bagerhat', 'khulna'],
+    medicalHubHintEn: 'Bagerhat District Hospital',
+    medicalHubHintBn: 'বাগেরহাট জেলা হাসপাতাল',
+  },
+  {
+    slug: 'jhenaidah',
+    labelEn: 'Jhenaidah',
+    labelBn: 'ঝিনাইদহ',
+    division: 'Khulna',
+    isDivision: false,
+    centerLat: 23.545,
+    centerLng: 89.1726,
+    urlSlugsToTry: ['jhenaidah', 'kushtia', 'khulna'],
+    medicalHubHintEn: 'Jhenaidah Sadar Hospital',
+    medicalHubHintBn: 'ঝিনাইদহ সদর হাসপাতাল',
+  },
+  {
+    slug: 'chuadanga',
+    labelEn: 'Chuadanga',
+    labelBn: 'চুয়াডাঙ্গা',
+    division: 'Khulna',
+    isDivision: false,
+    centerLat: 23.6402,
+    centerLng: 88.8418,
+    urlSlugsToTry: ['chuadanga', 'kushtia', 'khulna'],
+    medicalHubHintEn: 'Chuadanga Sadar Hospital',
+    medicalHubHintBn: 'চুয়াডাঙ্গা সদর হাসপাতাল',
+  },
+  {
+    slug: 'magura',
+    labelEn: 'Magura',
+    labelBn: 'মাগুরা',
+    division: 'Khulna',
+    isDivision: false,
+    centerLat: 23.4873,
+    centerLng: 89.4199,
+    urlSlugsToTry: ['magura', 'kushtia', 'khulna'],
+    medicalHubHintEn: 'Magura Medical College',
+    medicalHubHintBn: 'মাগুরা মেডিকেল কলেজ',
+  },
+  {
+    slug: 'narail',
+    labelEn: 'Narail',
+    labelBn: 'নড়াইল',
+    division: 'Khulna',
+    isDivision: false,
+    centerLat: 23.1725,
+    centerLng: 89.5127,
+    urlSlugsToTry: ['narail', 'khulna'],
+    medicalHubHintEn: 'Narail Sadar Hospital',
+    medicalHubHintBn: 'নড়াইল সদর হাসপাতাল',
+  },
+  {
+    slug: 'meherpur',
+    labelEn: 'Meherpur',
+    labelBn: 'মেহেরপুর',
+    division: 'Khulna',
+    isDivision: false,
+    centerLat: 23.7622,
+    centerLng: 88.6318,
+    urlSlugsToTry: ['meherpur', 'kushtia', 'khulna'],
+    medicalHubHintEn: 'Meherpur General Hospital',
+    medicalHubHintBn: 'মেহেরপুর জেনারেল হাসপাতাল',
+  },
+  {
+    slug: 'patuakhali',
+    labelEn: 'Patuakhali',
+    labelBn: 'পটুয়াখালী',
+    division: 'Barishal',
+    isDivision: false,
+    centerLat: 22.3596,
+    centerLng: 90.3299,
+    urlSlugsToTry: ['patuakhali', 'barisal'],
+    medicalHubHintEn: 'Patuakhali Medical College',
+    medicalHubHintBn: 'পটুয়াখালী মেডিকেল কলেজ',
+  },
+  {
+    slug: 'bhola',
+    labelEn: 'Bhola',
+    labelBn: 'ভোলা',
+    division: 'Barishal',
+    isDivision: false,
+    centerLat: 22.6859,
+    centerLng: 90.6482,
+    urlSlugsToTry: ['bhola', 'barisal'],
+    medicalHubHintEn: 'Bhola 250-Bed District Hospital',
+    medicalHubHintBn: 'ভোলা সদর হাসপাতাল',
+  },
+  {
+    slug: 'pirojpur',
+    labelEn: 'Pirojpur',
+    labelBn: 'পিরোজপুর',
+    division: 'Barishal',
+    isDivision: false,
+    centerLat: 22.5841,
+    centerLng: 89.972,
+    urlSlugsToTry: ['pirojpur', 'barisal', 'khulna'],
+    medicalHubHintEn: 'Pirojpur District Hospital',
+    medicalHubHintBn: 'পিরোজপুর জেলা হাসপাতাল',
+  },
+  {
+    slug: 'barguna',
+    labelEn: 'Barguna',
+    labelBn: 'বরগুনা',
+    division: 'Barishal',
+    isDivision: false,
+    centerLat: 22.1592,
+    centerLng: 90.1266,
+    urlSlugsToTry: ['barguna', 'barisal'],
+    medicalHubHintEn: 'Barguna District Hospital',
+    medicalHubHintBn: 'বরগুনা জেলা হাসপাতাল',
+  },
+  {
+    slug: 'jhalokati',
+    labelEn: 'Jhalokati',
+    labelBn: 'ঝালকাঠি',
+    division: 'Barishal',
+    isDivision: false,
+    centerLat: 22.6406,
+    centerLng: 90.1987,
+    urlSlugsToTry: ['jhalokati', 'barisal'],
+    medicalHubHintEn: 'Jhalokati Sadar Hospital',
+    medicalHubHintBn: 'ঝালকাঠি সদর হাসপাতাল',
+  },
+  {
+    slug: 'moulvibazar',
+    labelEn: 'Moulvibazar',
+    labelBn: 'মৌলভীবাজার',
+    division: 'Sylhet',
+    isDivision: false,
+    centerLat: 24.4829,
+    centerLng: 91.7774,
+    urlSlugsToTry: ['moulvibazar', 'sylhet'],
+    medicalHubHintEn: 'Moulvibazar 250-Bed Hospital',
+    medicalHubHintBn: 'মৌলভীবাজার সদর হাসপাতাল',
+  },
+  {
+    slug: 'habiganj',
+    labelEn: 'Habiganj',
+    labelBn: 'হবিগঞ্জ',
+    division: 'Sylhet',
+    isDivision: false,
+    centerLat: 24.3749,
+    centerLng: 91.4155,
+    urlSlugsToTry: ['habiganj', 'sylhet'],
+    medicalHubHintEn: 'Habiganj Medical College',
+    medicalHubHintBn: 'হবিগঞ্জ মেডিকেল কলেজ',
+  },
+  {
+    slug: 'sunamganj',
+    labelEn: 'Sunamganj',
+    labelBn: 'সুনামগঞ্জ',
+    division: 'Sylhet',
+    isDivision: false,
+    centerLat: 25.0658,
+    centerLng: 91.395,
+    urlSlugsToTry: ['sunamganj', 'sylhet'],
+    medicalHubHintEn: 'Sunamganj Medical College',
+    medicalHubHintBn: 'সুনামগঞ্জ মেডিকেল কলেজ',
+  },
+  {
+    slug: 'dinajpur',
+    labelEn: 'Dinajpur',
+    labelBn: 'দিনাজপুর',
+    division: 'Rangpur',
+    isDivision: false,
+    centerLat: 25.6279,
+    centerLng: 88.6332,
+    urlSlugsToTry: ['dinajpur', 'rangpur'],
+    medicalHubHintEn: 'Dinajpur Medical College · Medical More',
+    medicalHubHintBn: 'দিনাজপুর মেডিকেল কলেজ হাসপাতাল',
+  },
+  {
+    slug: 'nilphamari',
+    labelEn: 'Nilphamari',
+    labelBn: 'নীলফামারী',
+    division: 'Rangpur',
+    isDivision: false,
+    centerLat: 25.9317,
+    centerLng: 88.856,
+    urlSlugsToTry: ['nilphamari', 'rangpur'],
+    medicalHubHintEn: 'Nilphamari Medical College · Saidpur',
+    medicalHubHintBn: 'নীলফামারী মেডিকেল কলেজ',
+  },
+  {
+    slug: 'gaibandha',
+    labelEn: 'Gaibandha',
+    labelBn: 'গাইবান্ধা',
+    division: 'Rangpur',
+    isDivision: false,
+    centerLat: 25.3288,
+    centerLng: 89.5281,
+    urlSlugsToTry: ['gaibandha', 'rangpur', 'bogura'],
+    medicalHubHintEn: 'Gaibandha District Hospital',
+    medicalHubHintBn: 'গাইবান্ধা জেলা হাসপাতাল',
+  },
+  {
+    slug: 'kurigram',
+    labelEn: 'Kurigram',
+    labelBn: 'কুড়িগ্রাম',
+    division: 'Rangpur',
+    isDivision: false,
+    centerLat: 25.8054,
+    centerLng: 89.6362,
+    urlSlugsToTry: ['kurigram', 'rangpur'],
+    medicalHubHintEn: 'Kurigram General Hospital',
+    medicalHubHintBn: 'কুড়িগ্রাম জেনারেল হাসপাতাল',
+  },
+  {
+    slug: 'thakurgaon',
+    labelEn: 'Thakurgaon',
+    labelBn: 'ঠাকুরগাঁও',
+    division: 'Rangpur',
+    isDivision: false,
+    centerLat: 26.0337,
+    centerLng: 88.4617,
+    urlSlugsToTry: ['thakurgaon', 'dinajpur', 'rangpur'],
+    medicalHubHintEn: 'Thakurgaon 250-Bed General Hospital',
+    medicalHubHintBn: 'ঠাকুরগাঁও আধুনিক সদর হাসপাতাল',
+  },
+  {
+    slug: 'lalmonirhat',
+    labelEn: 'Lalmonirhat',
+    labelBn: 'লালমনিরহাট',
+    division: 'Rangpur',
+    isDivision: false,
+    centerLat: 25.9165,
+    centerLng: 89.4532,
+    urlSlugsToTry: ['lalmonirhat', 'rangpur'],
+    medicalHubHintEn: 'Lalmonirhat Sadar Hospital',
+    medicalHubHintBn: 'লালমনিরহাট সদর হাসপাতাল',
+  },
+  {
+    slug: 'panchagarh',
+    labelEn: 'Panchagarh',
+    labelBn: 'পঞ্চগড়',
+    division: 'Rangpur',
+    isDivision: false,
+    centerLat: 26.3411,
+    centerLng: 88.5542,
+    urlSlugsToTry: ['panchagarh', 'dinajpur', 'rangpur'],
+    medicalHubHintEn: 'Panchagarh Modern Sadar Hospital',
+    medicalHubHintBn: 'পঞ্চগড় আধুনিক সদর হাসপাতাল',
+  },
+  {
+    slug: 'jamalpur',
+    labelEn: 'Jamalpur',
+    labelBn: 'জামালপুর',
+    division: 'Mymensingh',
+    isDivision: false,
+    centerLat: 24.9375,
+    centerLng: 89.9378,
+    urlSlugsToTry: ['jamalpur', 'mymensingh'],
+    medicalHubHintEn: 'Jamalpur Medical College',
+    medicalHubHintBn: 'জামালপুর মেডিকেল কলেজ হাসপাতাল',
+  },
+  {
+    slug: 'netrokona',
+    labelEn: 'Netrokona',
+    labelBn: 'নেত্রকোনা',
+    division: 'Mymensingh',
+    isDivision: false,
+    centerLat: 24.871,
+    centerLng: 90.7279,
+    urlSlugsToTry: ['netrokona', 'mymensingh'],
+    medicalHubHintEn: 'Netrokona Medical College',
+    medicalHubHintBn: 'নেত্রকোনা মেডিকেল কলেজ',
+  },
+  {
+    slug: 'sherpur',
+    labelEn: 'Sherpur',
+    labelBn: 'শেরপুর',
+    division: 'Mymensingh',
+    isDivision: false,
+    centerLat: 25.0205,
+    centerLng: 90.0153,
+    urlSlugsToTry: ['sherpur', 'mymensingh'],
+    medicalHubHintEn: 'Sherpur District Hospital',
+    medicalHubHintBn: 'শেরপুর জেলা হাসপাতাল',
   },
 ];
 
@@ -311,49 +934,25 @@ export function normalizeDoctorBangladeshCitySlug(
 ): DoctorBangladeshCitySlug {
   const clean = (rawCity || '').trim().toLowerCase();
   if (!clean) return 'rajshahi';
-  if (clean.includes('dhaka') || clean.includes('ঢাকা')) return 'dhaka';
-  if (
-    clean.includes('chittagong') ||
-    clean.includes('chattogram') ||
-    clean.includes('চট্টগ্রাম')
-  ) {
-    return 'chittagong';
-  }
-  if (clean.includes('rajshahi') || clean.includes('রাজশাহী')) {
-    return 'rajshahi';
-  }
-  if (clean.includes('khulna') || clean.includes('খুলনা')) return 'khulna';
-  if (clean.includes('sylhet') || clean.includes('সিলেট')) return 'sylhet';
-  if (clean.includes('rangpur') || clean.includes('রংপুর')) return 'rangpur';
-  if (
-    clean.includes('barisal') ||
-    clean.includes('barishal') ||
-    clean.includes('বরিশাল')
-  ) {
-    return 'barisal';
-  }
-  if (clean.includes('mymensingh') || clean.includes('ময়মনসিংহ')) {
-    return 'mymensingh';
-  }
-  if (
-    clean.includes('comilla') ||
-    clean.includes('cumilla') ||
-    clean.includes('কুমিল্লা')
-  ) {
-    return 'comilla';
-  }
-  if (
-    clean.includes('bogra') ||
-    clean.includes('bogura') ||
-    clean.includes('বগুড়া')
-  ) {
-    return 'bogra';
-  }
-  if (clean.includes('narayanganj') || clean.includes('নারায়ণগঞ্জ')) {
-    return 'narayanganj';
-  }
-  if (clean.includes('pabna') || clean.includes('পাবনা')) return 'pabna';
-  if (clean.includes('kushtia') || clean.includes('কুষ্টিয়া')) return 'kushtia';
+
+  const exactMatch = DOCTOR_BANGLADESH_CITIES.find(
+    (c) =>
+      c.slug === clean ||
+      c.labelEn.toLowerCase() === clean ||
+      c.labelBn === clean ||
+      (c.aliases && c.aliases.some((a) => a.toLowerCase() === clean))
+  );
+  if (exactMatch) return exactMatch.slug;
+
+  const partialMatch = DOCTOR_BANGLADESH_CITIES.find(
+    (c) =>
+      clean.includes(c.slug) ||
+      clean.includes(c.labelEn.toLowerCase()) ||
+      clean.includes(c.labelBn) ||
+      (c.aliases && c.aliases.some((a) => clean.includes(a.toLowerCase())))
+  );
+  if (partialMatch) return partialMatch.slug;
+
   return 'rajshahi';
 }
 
@@ -368,7 +967,7 @@ export function getCityHubMetadata(
 }
 
 /**
- * Given any GPS latitude & longitude, finds the closest Bangladesh Division or Medical City Hub.
+ * Given any GPS latitude & longitude, finds the closest Bangladesh District (out of all 64 districts).
  */
 export function resolveNearestDoctorBangladeshCity(
   lat: number,
@@ -415,10 +1014,10 @@ function isWithinBangladeshBounds(lat: number, lng: number): boolean {
 }
 
 /**
- * Automatically detects the user's current coordinates & resolves the matching Bangladesh Division/City.
+ * Automatically detects the user's current coordinates & resolves the matching Bangladesh District (out of 64 districts).
  * 1. Tries Browser Geolocation (high accuracy -> standard accuracy)
  * 2. Falls back to IP Geolocation + Nominatim reverse geocoding
- * 3. Resolves the closest Bangladesh Division / City Hub
+ * 3. Resolves the closest Bangladesh District
  */
 export async function detectLiveUserDivisionAndCoords(
   fallbackSlug: DoctorBangladeshCitySlug = 'dhaka',
@@ -525,8 +1124,8 @@ export async function detectLiveUserDivisionAndCoords(
     return {
       coords: { lat: detectedLat, lng: detectedLng },
       cityMeta: nearestCity,
-      areaLabelEn: detectedAreaEn || `${nearestCity.labelEn} Division`,
-      areaLabelBn: `${nearestCity.labelBn} বিভাগ`,
+      areaLabelEn: detectedAreaEn || `${nearestCity.labelEn} District`,
+      areaLabelBn: `${nearestCity.labelBn} জেলা`,
       source: detectedSource,
     };
   }
@@ -536,8 +1135,8 @@ export async function detectLiveUserDivisionAndCoords(
   return {
     coords: { lat: fallbackCity.centerLat, lng: fallbackCity.centerLng },
     cityMeta: fallbackCity,
-    areaLabelEn: `${fallbackCity.labelEn} (${fallbackCity.medicalHubHintEn.split('·')[0].trim()})`,
-    areaLabelBn: `${fallbackCity.labelBn} বিভাগ`,
+    areaLabelEn: `${fallbackCity.labelEn} District`,
+    areaLabelBn: `${fallbackCity.labelBn} জেলা`,
     source: 'fallback',
   };
 }

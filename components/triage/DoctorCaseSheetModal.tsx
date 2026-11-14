@@ -14,6 +14,10 @@ import type {
   ClinicalCaseSheet,
   MemberProfile,
 } from '@/types/clinical-case-sheet';
+import {
+  translateClinicalAssumptionBn,
+  translateSymptomPhraseBn,
+} from '@/lib/clinical-triage-engine';
 import { cn } from '@/lib/utils';
 
 export interface CaseSheetParticularsPatch {
@@ -970,7 +974,12 @@ export function DoctorCaseSheetModal({
 
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h1 className="text-[22px] sm:text-[26px] font-bold text-[#111815] leading-tight">
-                  {memberProfile.name || 'General Patient'}
+                  {memberProfile.name &&
+                  memberProfile.name !== 'General Patient'
+                    ? memberProfile.name
+                    : language === 'bn'
+                      ? 'রোগী'
+                      : 'Patient'}
                 </h1>
                 <p className="text-[14px] sm:text-[15px] font-semibold text-[#111815] tabular-nums">
                   {memberProfile.age} yrs · {memberProfile.sex}
@@ -1015,15 +1024,23 @@ export function DoctorCaseSheetModal({
                     {language === 'bn' ? 'রোগীর নিজের কথায়: ' : "Patient's words: "}
                   </span>
                   <span className="font-semibold">
-                    “{caseSheet.patientStatement}”
+                    “
+                    {language === 'bn'
+                      ? translateSymptomPhraseBn(caseSheet.patientStatement)
+                      : caseSheet.patientStatement}
+                    ”
                   </span>
                 </p>
               )}
 
               <ol className="divide-y divide-[#E4EAE6] text-[14px] sm:text-[15px]">
                 {caseSheet.chiefComplaints.map((cc, i) => {
-                  const formattedSymptom = cc.symptom
-                    ? cc.symptom.charAt(0).toUpperCase() + cc.symptom.slice(1)
+                  const rawSym =
+                    language === 'bn'
+                      ? translateSymptomPhraseBn(cc.symptom)
+                      : cc.symptom;
+                  const formattedSymptom = rawSym
+                    ? rawSym.charAt(0).toUpperCase() + rawSym.slice(1)
                     : '';
                   return (
                     <li
@@ -1043,7 +1060,9 @@ export function DoctorCaseSheetModal({
                           ? language === 'bn'
                             ? 'সময় উল্লেখ নেই'
                             : 'Duration not mentioned'
-                          : `For ${cc.duration}`}
+                          : language === 'bn'
+                            ? translateSymptomPhraseBn(cc.duration)
+                            : `For ${cc.duration}`}
                       </span>
                     </li>
                   );
@@ -1062,7 +1081,9 @@ export function DoctorCaseSheetModal({
                     <ul className="space-y-1 text-[13px] sm:text-[14px] text-[#3D2000] leading-snug list-disc pl-4">
                       {caseSheet.clinicalAssumptions.map((item, idx) => (
                         <li key={idx} className="break-words">
-                          {item}
+                          {language === 'bn'
+                            ? translateClinicalAssumptionBn(item)
+                            : item}
                         </li>
                       ))}
                     </ul>
@@ -1374,13 +1395,41 @@ export function DoctorCaseSheetModal({
               </h3>
 
               <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
-                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                <div className="py-2 flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-[#53645C]">
-                    Recommended specialist
+                    {language === 'bn'
+                      ? 'পরামর্শকৃত বিশেষজ্ঞ'
+                      : 'Recommended specialist'}
                   </span>
-                  <span className="font-bold text-[#133829] text-right">
-                    {caseSheet.triageOutput.recommendedSpecialtyTitleEn}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#133829] text-right">
+                      {language === 'bn'
+                        ? caseSheet.triageOutput.recommendedSpecialtyTitleBn
+                        : caseSheet.triageOutput.recommendedSpecialtyTitleEn}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        window.setTimeout(() => {
+                          const el = document.getElementById(
+                            'specialist-finder-section'
+                          );
+                          if (el) {
+                            el.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }
+                        }, 120);
+                      }}
+                      className="print:hidden px-2.5 py-1 bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white text-[11px] font-semibold border border-[#133829]/20 transition-colors cursor-pointer"
+                    >
+                      {language === 'bn'
+                        ? 'এই বিশেষজ্ঞ খুঁজুন →'
+                        : 'Look for this specialist →'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="py-2 space-y-1">

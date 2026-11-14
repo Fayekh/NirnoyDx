@@ -211,6 +211,7 @@ export interface ClinicalAuditResponse {
   triage?: {
     urgency?: 'ROUTINE' | 'SOON' | 'EMERGENCY';
     urgencyLevel?: 'ROUTINE' | 'SOON' | 'URGENT_ER' | 'EMERGENCY';
+    recommendedSpecialtyKey?: SpecialtyKey;
     recommendedDepartmentBn?: string;
     recommendedDepartmentEn?: string;
     recommendedSpecialistBn?: string;
@@ -250,7 +251,7 @@ export interface ClinicalAuditResponse {
 }
 
 export interface VerificationRequestPayload {
-  patientProfile: PatientProfile;
+  patientProfile?: PatientProfile | null;
   images: {
     slotType?: UploadSlotType;
     mimeType: string;

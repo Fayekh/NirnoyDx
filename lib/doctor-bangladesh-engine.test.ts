@@ -35,8 +35,8 @@ test('resolveNearestDoctorBangladeshCity resolves nearest Bangladesh division an
   assert.equal(bograDivisionOnly.division, 'Rajshahi');
 });
 
-test('normalizeDoctorBangladeshCitySlug and SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG cover all 13 cities and 23 specialties', () => {
-  assert.equal(DOCTOR_BANGLADESH_CITIES.length, 13);
+test('normalizeDoctorBangladeshCitySlug and SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG cover all 64 districts of Bangladesh and 23 specialties', () => {
+  assert.equal(DOCTOR_BANGLADESH_CITIES.length, 64);
   assert.equal(Object.keys(SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG).length, 23);
 
   assert.equal(normalizeDoctorBangladeshCitySlug('Dhaka'), 'dhaka');
@@ -52,6 +52,10 @@ test('normalizeDoctorBangladeshCitySlug and SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG 
   assert.equal(normalizeDoctorBangladeshCitySlug('Narayanganj'), 'narayanganj');
   assert.equal(normalizeDoctorBangladeshCitySlug('Pabna'), 'pabna');
   assert.equal(normalizeDoctorBangladeshCitySlug('Kushtia'), 'kushtia');
+  assert.equal(normalizeDoctorBangladeshCitySlug('Gazipur'), 'gazipur');
+  assert.equal(normalizeDoctorBangladeshCitySlug('যশোর'), 'jashore');
+  assert.equal(normalizeDoctorBangladeshCitySlug("Cox's Bazar"), 'coxsbazar');
+  assert.equal(normalizeDoctorBangladeshCitySlug('দিনাজপুর'), 'dinajpur');
 
   const cardioRajUrls = buildDoctorBangladeshSpecialtyUrls(
     'CARDIOLOGY',

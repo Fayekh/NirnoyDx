@@ -94,6 +94,7 @@ interface PatientStoreContextValue {
   activeProfile: PatientProfile;
   activeMemberProfile: MemberProfile;
   activeProfileId: string;
+  hasConfiguredProfile: boolean;
   setActiveProfileId: (id: string) => void;
   upsertProfile: (profile: PatientProfile) => void;
   deleteProfile: (id: string) => void;
@@ -115,6 +116,18 @@ const PatientStoreContext = createContext<PatientStoreContextValue | null>(
   null
 );
 
+function isDummyGeneralProfile(p: Partial<PatientProfile> | null | undefined): boolean {
+  if (!p) return true;
+  const id = String(p.id || '').trim().toLowerCase();
+  const name = String(p.name || '').trim().toLowerCase();
+  return (
+    id === 'general_patient' ||
+    id === 'general-patient' ||
+    name === 'general patient' ||
+    name === ''
+  );
+}
+
 export function PatientStoreProvider({
   children,
 }: {
@@ -123,6 +136,7 @@ export function PatientStoreProvider({
   const [language, setLanguageState] = useState<'bn' | 'en'>('en');
   const [profiles, setProfiles] = useState<PatientProfile[]>([]);
   const [activeProfileId, setActiveProfileIdState] = useState<string>('');
+  const [fallbackCitySlug, setFallbackCitySlug] = useState<string>('rajshahi');
   const [scanHistory, setScanHistory] = useState<ScanHistoryItem[]>([]);
   const [caseSheets, setCaseSheets] = useState<ClinicalCaseSheet[]>([]);
   const [pageWash, setPageWash] = useState<PageWashTone>('none');
@@ -143,7 +157,9 @@ export function PatientStoreProvider({
         if (rawProfiles) {
           const parsed = JSON.parse(rawProfiles) as PatientProfile[];
           if (Array.isArray(parsed)) {
-            loadedProfiles = parsed.map(syncPatientAndMemberProfile);
+            loadedProfiles = parsed
+              .filter((item) => !isDummyGeneralProfile(item))
+              .map(syncPatientAndMemberProfile);
             setProfiles(loadedProfiles);
           }
         }
@@ -151,14 +167,23 @@ export function PatientStoreProvider({
         // Also check IndexedDB profiles store for any offline-persisted profiles
         void getOfflineMemberProfiles().then((idbProfiles) => {
           if (idbProfiles.length > 0 && loadedProfiles.length === 0) {
-            setProfiles(idbProfiles.map(syncPatientAndMemberProfile));
+            const validIdb = idbProfiles
+              .filter((item) => !isDummyGeneralProfile(item))
+              .map(syncPatientAndMemberProfile);
+            if (validIdb.length > 0) {
+              setProfiles(validIdb);
+            }
           }
         });
 
         const savedActiveId = window.localStorage.getItem(
           ACTIVE_PROFILE_ID_STORAGE_KEY
         );
-        if (savedActiveId) {
+        if (
+          savedActiveId &&
+          savedActiveId !== 'general_patient' &&
+          savedActiveId !== 'general-patient'
+        ) {
           setActiveProfileIdState(savedActiveId);
         }
 
@@ -205,12 +230,13 @@ export function PatientStoreProvider({
   useEffect(() => {
     if (!hydrated) return;
     try {
+      const cleanProfiles = profiles.filter((p) => !isDummyGeneralProfile(p));
       window.localStorage.setItem(
         FAMILY_PROFILES_STORAGE_KEY,
-        JSON.stringify(profiles)
+        JSON.stringify(cleanProfiles)
       );
       void saveOfflineMemberProfiles(
-        profiles.map((p) => normalizeToMemberProfile(p))
+        cleanProfiles.map((p) => normalizeToMemberProfile(p))
       );
     } catch {
       // Ignore quota errors
@@ -236,6 +262,7 @@ export function PatientStoreProvider({
   }, []);
 
   const upsertProfile = useCallback((profile: PatientProfile) => {
+    if (isDummyGeneralProfile(profile)) return;
     const synced = syncPatientAndMemberProfile(profile);
     setProfiles((prev) => {
       const exists = prev.some((p) => p.id === synced.id);
@@ -256,10 +283,10 @@ export function PatientStoreProvider({
       let addedFieldsOut: string[] = [];
 
       setProfiles((prev) => {
-        const target =
-          prev.find((p) => p.id === profileId) ||
-          prev[0] ||
-          GENERAL_PATIENT_PROFILE;
+        if (prev.length === 0) return prev;
+        const target = prev.find((p) => p.id === profileId) || prev[0];
+        if (!target || isDummyGeneralProfile(target)) return prev;
+
         const normalizedTarget = normalizeToMemberProfile(target);
         const { updatedProfile, updatedFieldsLabels } = mergeProfileAutoUpdates(
           normalizedTarget,
@@ -273,9 +300,6 @@ export function PatientStoreProvider({
           ...updatedProfile,
         });
 
-        if (prev.length === 0) {
-          return [syncedUpdated];
-        }
         const exists = prev.some((p) => p.id === syncedUpdated.id);
         if (exists) {
           return prev.map((p) =>
@@ -293,18 +317,10 @@ export function PatientStoreProvider({
   const updateMemberCity = useCallback(
     (city: string) => {
       const cityMeta = getCityHubMetadata(city);
+      setFallbackCitySlug(cityMeta.slug);
       setProfiles((prev) => {
         if (prev.length === 0) {
-          const seeded = syncPatientAndMemberProfile({
-            ...GENERAL_PATIENT_PROFILE,
-            preferredDivision: cityMeta.division,
-            preferredCitySlug: cityMeta.slug,
-            backgroundVault: {
-              ...createDefaultBackgroundVault(cityMeta.labelEn),
-              city: cityMeta.labelEn,
-            },
-          });
-          return [seeded];
+          return prev;
         }
         const targetId = activeProfileId || prev[0].id;
         return prev.map((p) => {
@@ -366,13 +382,25 @@ export function PatientStoreProvider({
     }
   }, []);
 
+  const fallbackMeta = getCityHubMetadata(fallbackCitySlug);
+  const unpersistedFallbackProfile: PatientProfile = {
+    ...GENERAL_PATIENT_PROFILE,
+    preferredDivision: fallbackMeta.division,
+    preferredCitySlug: fallbackMeta.slug,
+    backgroundVault: {
+      ...createDefaultBackgroundVault(fallbackMeta.labelEn),
+      city: fallbackMeta.labelEn,
+    },
+  };
+
   const rawActiveProfile =
     profiles.find((p) => p.id === activeProfileId) ||
     profiles[0] ||
-    GENERAL_PATIENT_PROFILE;
+    unpersistedFallbackProfile;
 
   const activeProfile = syncPatientAndMemberProfile(rawActiveProfile);
   const activeMemberProfile = normalizeToMemberProfile(activeProfile);
+  const hasConfiguredProfile = profiles.length > 0;
 
   return (
     <PatientStoreContext.Provider
@@ -384,6 +412,7 @@ export function PatientStoreProvider({
         activeProfile,
         activeMemberProfile,
         activeProfileId: profiles.length > 0 ? activeProfile.id : '',
+        hasConfiguredProfile,
         setActiveProfileId,
         upsertProfile,
         deleteProfile,

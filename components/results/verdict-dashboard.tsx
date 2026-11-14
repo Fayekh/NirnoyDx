@@ -8,7 +8,6 @@ import {
   ShieldAlert,
   ArrowLeft,
   ChevronRight,
-  RotateCcw,
   Stethoscope,
   Camera,
   Info,
@@ -19,6 +18,13 @@ import {
   PharmacyRadarDrawer,
   type RadarTargetMedicine,
 } from '@/components/PharmacyRadarDrawer';
+import { DoctorBangladeshSection } from '@/components/triage/DoctorBangladeshSection';
+import { usePatientStore } from '@/hooks/use-patient-store';
+import { normalizeDoctorBangladeshCitySlug } from '@/lib/doctor-bangladesh-engine';
+import {
+  translateClinicalAssumptionBn,
+  translateSymptomPhraseBn,
+} from '@/lib/clinical-triage-engine';
 import { ClinicalAuditResponse, DispensingAuditItem } from '@/types/medical';
 import { sanitizeClinicalText } from '@/lib/medex-normalizer';
 import { cn } from '@/lib/utils';
@@ -35,9 +41,18 @@ export function VerdictDashboard({
   onReset,
 }: VerdictDashboardProps) {
   const router = useRouter();
+  const { activeMemberProfile, updateMemberCity } = usePatientStore();
   const [binaryAnswer, setBinaryAnswer] = useState<'YES' | 'NO' | null>(null);
   const [radarMedicine, setRadarMedicine] =
     useState<RadarTargetMedicine | null>(null);
+  const [showSpecialistFinder, setShowSpecialistFinder] = useState(false);
+
+  const activeCitySlug = normalizeDoctorBangladeshCitySlug(
+    activeMemberProfile.preferredCitySlug ||
+      activeMemberProfile.backgroundVault.city ||
+      activeMemberProfile.preferredDivision ||
+      'rajshahi'
+  );
 
   const isDanger =
     result.overallSafetyVerdict === 'HIGH_RISK_ALERT' ||
@@ -151,17 +166,6 @@ export function VerdictDashboard({
         >
           <ArrowLeft className="w-4 h-4" />
           <span>{language === 'bn' ? 'ফিরে যান' : 'Back'}</span>
-        </motion.button>
-
-        <motion.button
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.97 }}
-          type="button"
-          onClick={onReset}
-          className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#E4EAE6] text-[13px] font-semibold text-[#133829] hover:bg-[#EAF0EC] transition-colors cursor-pointer shadow-2xs"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>{language === 'bn' ? 'নতুন যাচাই করুন' : 'New verification'}</span>
         </motion.button>
       </div>
 
@@ -360,7 +364,9 @@ export function VerdictDashboard({
               className="bg-white rounded-2xl p-5 border border-[#E4EAE6] space-y-3"
             >
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
-                {language === 'bn' ? 'ল্যাব রিপোর্ট ফলাফল' : 'Lab report findings'}
+                {language === 'bn'
+                  ? 'টেস্ট রিপোর্টের ফলাফল'
+                  : 'Test report findings'}
               </p>
               <div className="divide-y divide-[#EFF3F0]">
                 {normalizedLabs.map((lab, idx) => {
@@ -471,7 +477,13 @@ export function VerdictDashboard({
                   </p>
                   {result.triage?.patientStatement && (
                     <p className="text-[16px] font-bold text-[#111815] leading-snug">
-                      “{result.triage.patientStatement}”
+                      “
+                      {language === 'bn'
+                        ? translateSymptomPhraseBn(
+                            result.triage.patientStatement
+                          )
+                        : result.triage.patientStatement}
+                      ”
                     </p>
                   )}
                   {result.triage?.reportedSymptoms &&
@@ -482,7 +494,9 @@ export function VerdictDashboard({
                             key={idx}
                             className="px-3 py-1 rounded-xl bg-[#EAF0EC] border border-[#133829]/20 text-[13px] font-bold text-[#133829]"
                           >
-                            {sym}
+                            {language === 'bn'
+                              ? translateSymptomPhraseBn(sym)
+                              : sym}
                           </span>
                         ))}
                       </div>
@@ -506,7 +520,11 @@ export function VerdictDashboard({
                       {result.triage.clinicalAssumptions.map((item, idx) => (
                         <li key={idx} className="flex items-start gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#B46914] mt-2 shrink-0" />
-                          <span>{item}</span>
+                          <span>
+                            {language === 'bn'
+                              ? translateClinicalAssumptionBn(item)
+                              : item}
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -515,7 +533,7 @@ export function VerdictDashboard({
 
               {(result.triage?.recommendedSpecialistBn ||
                 result.triage?.recommendedSpecialistEn) && (
-                <div className="bg-[#133829] text-white rounded-2xl p-5 flex items-center justify-between gap-4">
+                <div className="bg-[#133829] text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-white/65">
                       {language === 'bn'
@@ -531,7 +549,28 @@ export function VerdictDashboard({
                       )}
                     </p>
                   </div>
-                  <Stethoscope className="w-5 h-5 text-white/80 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSpecialistFinder(true);
+                      window.setTimeout(() => {
+                        document
+                          .getElementById('specialist-finder-section')
+                          ?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          });
+                      }, 80);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white text-[#133829] hover:bg-[#EAF0EC] text-[12px] font-bold transition-colors cursor-pointer shrink-0"
+                  >
+                    <Stethoscope className="w-4 h-4 text-[#133829]" />
+                    <span>
+                      {language === 'bn'
+                        ? 'এই বিশেষজ্ঞ খুঁজুন →'
+                        : 'Look for this specialist →'}
+                    </span>
+                  </button>
                 </div>
               )}
 
@@ -567,6 +606,25 @@ export function VerdictDashboard({
                   ))}
                 </div>
               </div>
+
+              {showSpecialistFinder && (
+                <DoctorBangladeshSection
+                  recommendedSpecialtyKey={
+                    result.triage?.recommendedSpecialtyKey ||
+                    'INTERNAL_MEDICINE'
+                  }
+                  recommendedSpecialtyTitleEn={
+                    result.triage?.recommendedSpecialistEn ||
+                    'Medicine Specialist'
+                  }
+                  recommendedSpecialtyTitleBn={
+                    result.triage?.recommendedSpecialistBn || 'মেডিসিন বিশেষজ্ঞ'
+                  }
+                  activeCitySlug={activeCitySlug}
+                  onChangeCitySlug={(nextSlug) => updateMemberCity(nextSlug)}
+                  language={language}
+                />
+              )}
             </div>
           ) : (
             <div className="bg-white rounded-2xl p-6 border border-[#E4EAE6] space-y-4">
@@ -596,17 +654,6 @@ export function VerdictDashboard({
           )}
         </div>
       </div>
-
-      {/* Bottom Action CTA (Mobile & Full-width reset) */}
-      <motion.button
-        whileHover={{ scale: 1.005 }}
-        whileTap={{ scale: 0.99 }}
-        type="button"
-        onClick={onReset}
-        className="w-full py-4 rounded-xl bg-[#133829] text-white text-[15px] font-semibold hover:bg-[#0e2a1f] transition-colors cursor-pointer md:hidden"
-      >
-        {language === 'bn' ? 'নতুন যাচাই করুন' : 'Check another prescription'}
-      </motion.button>
 
       {/* Nearby Pharmacy Stock Radar Drawer */}
       <PharmacyRadarDrawer

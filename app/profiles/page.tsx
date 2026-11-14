@@ -37,6 +37,7 @@ import {
   caseSheetToClinicalAuditResponse,
   createDefaultBackgroundVault,
   normalizeToMemberProfile,
+  translateSymptomPhraseBn,
 } from '@/lib/clinical-triage-engine';
 import {
   getCityHubMetadata,
@@ -251,8 +252,12 @@ export default function FamilyProfilesPage() {
         verdict: 'ALL_CLEAR' | 'NEEDS_DOCTOR_REVIEW' | 'HIGH_RISK_ALERT';
         summaryBn: string;
         summaryEn: string;
-        problemsSaid?: string;
-        symptomChips?: string[];
+        problemsSaidEn?: string;
+        problemsSaidBn?: string;
+        symptomChipsEn?: string[];
+        symptomChipsBn?: string[];
+        recommendedSpecialistEn?: string;
+        recommendedSpecialistBn?: string;
         report: ClinicalAuditResponse;
         caseSheet?: ClinicalCaseSheet;
       }
@@ -261,15 +266,31 @@ export default function FamilyProfilesPage() {
     // 1. Add all completed Check-Ups from caseSheets so check-up histories always appear in Recent Checks with stated symptoms
     for (const sheet of caseSheets) {
       const matchedProfile = profiles.find((p) => p.id === sheet.memberId);
+      const rawName = sheet.memberName || matchedProfile?.name || '';
       const profileName =
-        sheet.memberName || matchedProfile?.name || 'General Patient';
-      const symptomChips = sheet.chiefComplaints.map((c) =>
+        rawName && rawName !== 'General Patient'
+          ? rawName
+          : language === 'bn'
+            ? 'রোগী'
+            : 'Patient';
+      const symptomChipsEn = sheet.chiefComplaints.map((c) =>
         c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`
       );
-      const symptomTitle = symptomChips.join(' · ');
-      const problemsSaid =
+      const symptomChipsBn = sheet.chiefComplaints.map((c) =>
+        c.durationAssumed
+          ? translateSymptomPhraseBn(c.symptom)
+          : `${translateSymptomPhraseBn(c.symptom)} (${translateSymptomPhraseBn(c.duration)})`
+      );
+      const symptomTitleEn = symptomChipsEn.join(' · ');
+      const symptomTitleBn = symptomChipsBn.join(' · ');
+      const problemsSaidEn =
         sheet.patientStatement ||
         sheet.chiefComplaints.map((c) => c.symptom).join(', ');
+      const problemsSaidBn = sheet.patientStatement
+        ? translateSymptomPhraseBn(sheet.patientStatement)
+        : sheet.chiefComplaints
+            .map((c) => translateSymptomPhraseBn(c.symptom))
+            .join(', ');
       const urg = sheet.triageOutput.urgency;
       const verdict =
         urg === 'RED'
@@ -286,11 +307,21 @@ export default function FamilyProfilesPage() {
         checkType: 'CHECKUP',
         verdict,
         summaryBn:
-          problemsSaid || symptomTitle || sheet.triageOutput.urgencyHeadlineBn,
+          problemsSaidBn ||
+          symptomTitleBn ||
+          sheet.triageOutput.urgencyHeadlineBn,
         summaryEn:
-          problemsSaid || symptomTitle || sheet.triageOutput.urgencyHeadlineEn,
-        problemsSaid,
-        symptomChips,
+          problemsSaidEn ||
+          symptomTitleEn ||
+          sheet.triageOutput.urgencyHeadlineEn,
+        problemsSaidEn,
+        problemsSaidBn,
+        symptomChipsEn,
+        symptomChipsBn,
+        recommendedSpecialistEn:
+          sheet.triageOutput.recommendedSpecialtyTitleEn,
+        recommendedSpecialistBn:
+          sheet.triageOutput.recommendedSpecialtyTitleBn,
         report: caseSheetToClinicalAuditResponse(sheet, matchedProfile),
         caseSheet: sheet,
       });
@@ -330,32 +361,55 @@ export default function FamilyProfilesPage() {
             ? 'NEEDS_DOCTOR_REVIEW'
             : 'ALL_CLEAR');
 
-      const problemsSaid =
+      const problemsSaidEn =
         resp.triage?.patientStatement ||
         (resp.triage?.reportedSymptoms || []).join(' · ') ||
         (isCheckup ? resp.overallTitleEn : undefined);
+      const problemsSaidBn = problemsSaidEn
+        ? translateSymptomPhraseBn(problemsSaidEn)
+        : isCheckup
+          ? resp.overallTitleBn
+          : undefined;
+
+      const rawName = ov.profileName || existing?.profileName || '';
+      const cleanProfileName =
+        rawName && rawName !== 'General Patient'
+          ? rawName
+          : isCheckup
+            ? language === 'bn'
+              ? 'রোগী'
+              : 'Patient'
+            : language === 'bn'
+              ? 'প্রেসক্রিপশন যাচাই'
+              : 'Prescription Check';
 
       map.set(ov.id, {
         id: ov.id,
         timestamp: ov.createdAt,
         profileId: resp.patientContextUsed?.id || existing?.profileId,
-        profileName: ov.profileName || existing?.profileName || 'General Patient',
+        profileName: cleanProfileName,
         checkType: isCheckup ? 'CHECKUP' : 'MEDICINE',
         verdict,
         summaryBn:
-          problemsSaid ||
+          problemsSaidBn ||
           medNames ||
           resp.overallTitleBn ||
           resp.patientSummaryBn ||
           (isCheckup ? 'লক্ষণ চেকআপ' : 'ঔষধ যাচাই'),
         summaryEn:
-          problemsSaid ||
+          problemsSaidEn ||
           medNames ||
           resp.overallTitleEn ||
           resp.patientSummaryEn ||
           (isCheckup ? 'Symptom check-up' : 'Medicine verification'),
-        problemsSaid,
-        symptomChips: resp.triage?.reportedSymptoms,
+        problemsSaidEn,
+        problemsSaidBn,
+        symptomChipsEn: resp.triage?.reportedSymptoms,
+        symptomChipsBn: (resp.triage?.reportedSymptoms || []).map((s) =>
+          translateSymptomPhraseBn(s)
+        ),
+        recommendedSpecialistEn: resp.triage?.recommendedSpecialistEn,
+        recommendedSpecialistBn: resp.triage?.recommendedSpecialistBn,
         report: resp,
         caseSheet: undefined,
       });
@@ -367,25 +421,52 @@ export default function FamilyProfilesPage() {
         const isCheckup =
           item.mode === 'SYMPTOM_TRIAGE' || item.mode === 'CLINICAL_TRIAGE';
         const matchedSheet = caseSheets.find((s) => s.id === item.id);
-        const symptomChips = matchedSheet?.chiefComplaints.map((c) =>
+        const symptomChipsEn = matchedSheet?.chiefComplaints.map((c) =>
           c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`
         );
-        const problemsSaid =
+        const symptomChipsBn = matchedSheet?.chiefComplaints.map((c) =>
+          c.durationAssumed
+            ? translateSymptomPhraseBn(c.symptom)
+            : `${translateSymptomPhraseBn(c.symptom)} (${translateSymptomPhraseBn(c.duration)})`
+        );
+        const problemsSaidEn =
           matchedSheet?.patientStatement ||
-          symptomChips?.join(' · ') ||
+          symptomChipsEn?.join(' · ') ||
           (isCheckup ? item.summaryEn : undefined);
+        const problemsSaidBn = problemsSaidEn
+          ? translateSymptomPhraseBn(problemsSaidEn)
+          : isCheckup
+            ? translateSymptomPhraseBn(item.summaryBn)
+            : undefined;
+
+        const cleanProfileName =
+          item.profileName && item.profileName !== 'General Patient'
+            ? item.profileName
+            : isCheckup
+              ? language === 'bn'
+                ? 'রোগী'
+                : 'Patient'
+              : language === 'bn'
+                ? 'প্রেসক্রিপশন যাচাই'
+                : 'Prescription Check';
 
         map.set(item.id, {
           id: item.id,
           timestamp: item.timestamp,
           profileId: item.profileId,
-          profileName: item.profileName,
+          profileName: cleanProfileName,
           checkType: isCheckup ? 'CHECKUP' : 'MEDICINE',
           verdict: item.verdict,
-          summaryBn: problemsSaid || item.summaryBn,
-          summaryEn: problemsSaid || item.summaryEn,
-          problemsSaid,
-          symptomChips,
+          summaryBn: problemsSaidBn || item.summaryBn,
+          summaryEn: problemsSaidEn || item.summaryEn,
+          problemsSaidEn,
+          problemsSaidBn,
+          symptomChipsEn,
+          symptomChipsBn,
+          recommendedSpecialistEn:
+            matchedSheet?.triageOutput.recommendedSpecialtyTitleEn,
+          recommendedSpecialistBn:
+            matchedSheet?.triageOutput.recommendedSpecialtyTitleBn,
           caseSheet: matchedSheet,
           report: matchedSheet
             ? caseSheetToClinicalAuditResponse(matchedSheet)
@@ -398,8 +479,8 @@ export default function FamilyProfilesPage() {
                       ? 'CAUTION_NEEDED'
                       : 'ALL_SAFE',
                 overallSafetyVerdict: item.verdict,
-                overallTitleBn: item.summaryBn,
-                overallTitleEn: item.summaryEn,
+                overallTitleBn: problemsSaidBn || item.summaryBn,
+                overallTitleEn: problemsSaidEn || item.summaryEn,
                 patientSummaryBn: item.summaryBn,
                 patientSummaryEn: item.summaryEn,
                 auditItems: [],
@@ -421,8 +502,8 @@ export default function FamilyProfilesPage() {
                             : 'SOON',
                       reasoningBn: item.summaryBn,
                       reasoningEn: item.summaryEn,
-                      patientStatement: item.summaryEn,
-                      reportedSymptoms: [item.summaryEn],
+                      patientStatement: problemsSaidEn || item.summaryEn,
+                      reportedSymptoms: [problemsSaidEn || item.summaryEn],
                     }
                   : undefined,
                 timestamp: item.timestamp,
@@ -435,7 +516,7 @@ export default function FamilyProfilesPage() {
       (a, b) =>
         new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     );
-  }, [offlineVerdicts, scanHistory, caseSheets, profiles]);
+  }, [offlineVerdicts, scanHistory, caseSheets, profiles, language]);
 
   const handleClearAllHistory = () => {
     clearScanHistory();
@@ -2404,11 +2485,12 @@ export default function FamilyProfilesPage() {
                                   <span className="text-[11px] font-bold text-white bg-[#133829] px-2 py-0.5 rounded-md tabular-nums">
                                     {sheet.shareCode}
                                   </span>
-                                  {sheet.memberName && (
-                                    <span className="text-[11px] font-semibold text-[#133829] bg-[#EAF0EC] px-2 py-0.5 rounded-md">
-                                      {sheet.memberName}
-                                    </span>
-                                  )}
+                                  {sheet.memberName &&
+                                    sheet.memberName !== 'General Patient' && (
+                                      <span className="text-[11px] font-semibold text-[#133829] bg-[#EAF0EC] px-2 py-0.5 rounded-md">
+                                        {sheet.memberName}
+                                      </span>
+                                    )}
                                   <span className="text-[11px] text-[#53645C] tabular-nums">
                                     {formatRelativeTimestamp(sheet.examinedAt)}
                                   </span>
@@ -2421,7 +2503,13 @@ export default function FamilyProfilesPage() {
                                         ? 'বলা সমস্যা: '
                                         : 'Problems said: '}
                                     </span>
-                                    “{sheet.patientStatement}”
+                                    “
+                                    {language === 'bn'
+                                      ? translateSymptomPhraseBn(
+                                          sheet.patientStatement
+                                        )
+                                      : sheet.patientStatement}
+                                    ”
                                   </p>
                                 )}
 
@@ -2431,7 +2519,9 @@ export default function FamilyProfilesPage() {
                                       key={idx}
                                       className="px-2.5 py-0.5 rounded-md bg-[#F4F6F4] border border-[#D5DFDA] text-[12px] font-semibold text-[#111815]"
                                     >
-                                      {sym}
+                                      {language === 'bn'
+                                        ? translateSymptomPhraseBn(sym)
+                                        : sym}
                                     </span>
                                   ))}
                                 </div>
@@ -2555,30 +2645,45 @@ export default function FamilyProfilesPage() {
                                   </div>
 
                                   {isCheckup ? (
-                                    <div className="space-y-1">
+                                    <div className="space-y-1.5">
                                       <p className="text-[13px] sm:text-[14px] font-bold text-[#111815] leading-snug break-words">
                                         <span className="text-[#133829]">
                                           {language === 'bn'
-                                            ? 'বলা সমস্যা: '
-                                            : 'Symptoms said: '}
+                                            ? 'বলা সমস্যা ও লক্ষণ: '
+                                            : 'Problems / symptoms said: '}
                                         </span>
-                                        {check.problemsSaid || title}
+                                        “
+                                        {language === 'bn'
+                                          ? check.problemsSaidBn || title
+                                          : check.problemsSaidEn || title}
+                                        ”
                                       </p>
-                                      {check.symptomChips &&
-                                        check.symptomChips.length > 0 && (
-                                          <div className="flex flex-wrap gap-1">
-                                            {check.symptomChips.map(
-                                              (chip, idx) => (
-                                                <span
-                                                  key={idx}
-                                                  className="px-2 py-0.5 rounded-md bg-[#F4F6F4] border border-[#D5DFDA] text-[11px] font-semibold text-[#133829]"
-                                                >
-                                                  {chip}
-                                                </span>
-                                              )
-                                            )}
-                                          </div>
-                                        )}
+                                      {((language === 'bn'
+                                        ? check.symptomChipsBn
+                                        : check.symptomChipsEn) || []).length >
+                                        0 && (
+                                        <div className="flex flex-wrap gap-1">
+                                          {(language === 'bn'
+                                            ? check.symptomChipsBn || []
+                                            : check.symptomChipsEn || []
+                                          ).map((chip, idx) => (
+                                            <span
+                                              key={idx}
+                                              className="px-2 py-0.5 rounded-md bg-[#F4F6F4] border border-[#D5DFDA] text-[11px] font-semibold text-[#133829]"
+                                            >
+                                              {chip}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                      {(check.recommendedSpecialistEn ||
+                                        check.recommendedSpecialistBn) && (
+                                        <p className="text-[11px] font-semibold text-[#53645C]">
+                                          {language === 'bn'
+                                            ? `পরামর্শকৃত বিশেষজ্ঞ: ${check.recommendedSpecialistBn || check.recommendedSpecialistEn}`
+                                            : `Recommended: ${check.recommendedSpecialistEn}`}
+                                        </p>
+                                      )}
                                     </div>
                                   ) : (
                                     <p className="text-[14px] font-bold text-[#111815] truncate">

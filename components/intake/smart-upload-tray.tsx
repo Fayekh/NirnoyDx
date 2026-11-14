@@ -33,7 +33,7 @@ const SLOT_SHORT_LABELS: Record<
 > = {
   PRESCRIPTION: { en: 'Rx', bn: 'প্রেসক্রিপশন' },
   MEDICINE_STRIP: { en: 'Strip', bn: 'পাতা' },
-  LAB_REPORT: { en: 'Lab', bn: 'ল্যাব' },
+  LAB_REPORT: { en: 'Test', bn: 'টেস্ট' },
 };
 
 /**
@@ -206,7 +206,7 @@ export function SmartUploadTray({
         multiple
         onChange={(e) => e.target.files && handleFilesSelected(e.target.files)}
         className="hidden"
-        aria-label="Upload prescription, medicine strip, or lab report photos"
+        aria-label="Upload prescription, medicine strip, or test report photos"
       />
 
       <input
@@ -299,8 +299,8 @@ export function SmartUploadTray({
       {/* Centered Caption Below Concentric Rings */}
       <p className="mt-3 text-center text-xs font-medium text-[#5C6C64]">
         {language === 'bn'
-          ? 'প্রেসক্রিপশন · ঔষধের পাতা · ল্যাব রিপোর্ট'
-          : 'Prescription · strips · lab report'}
+          ? 'আপনার প্রেসক্রিপশন · ঔষধের পাতা · টেস্ট রিপোর্ট আপলোড করুন'
+          : 'Upload your prescription · strips · test report'}
       </p>
 
       {statusNote && (

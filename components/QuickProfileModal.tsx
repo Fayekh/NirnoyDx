@@ -1,0 +1,606 @@
+'use client';
+
+import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Check,
+  CheckCircle2,
+  Plus,
+  UserCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { DivisionSelector } from '@/components/ui/DivisionSelector';
+import { createDefaultBackgroundVault } from '@/lib/clinical-triage-engine';
+import {
+  getCityHubMetadata,
+  normalizeDoctorBangladeshCitySlug,
+} from '@/lib/doctor-bangladesh-engine';
+import { translateClinicalTag } from '@/lib/medex-normalizer';
+import type { PatientProfile } from '@/types/medical';
+import type { DoctorBangladeshCitySlug } from '@/types/clinical-case-sheet';
+import { cn } from '@/lib/utils';
+
+const QUICK_CONDITIONS = [
+  { value: 'Gastric/PUD', labelEn: 'Gastric/PUD', labelBn: 'গ্যাস্ট্রিক / আলসার' },
+  {
+    value: 'Hypertension (HTN)',
+    labelEn: 'Hypertension (HTN)',
+    labelBn: 'উচ্চ রক্তচাপ',
+  },
+  {
+    value: 'Type-2 Diabetes (DM)',
+    labelEn: 'Type-2 Diabetes (DM)',
+    labelBn: 'ডায়াবেটিস',
+  },
+  { value: 'Asthma/COPD', labelEn: 'Asthma/COPD', labelBn: 'অ্যাজমা / শ্বাসকষ্ট' },
+  {
+    value: 'Kidney Disease (CKD)',
+    labelEn: 'Kidney Disease (CKD)',
+    labelBn: 'কিডনি রোগ',
+  },
+  {
+    value: 'Ischemic Heart Disease (IHD)',
+    labelEn: 'Heart Disease (IHD)',
+    labelBn: 'হৃদরোগ',
+  },
+];
+
+const QUICK_ALLERGIES = [
+  { value: 'Penicillin', labelEn: 'Penicillin', labelBn: 'পেনিসিলিন' },
+  { value: 'Sulfa', labelEn: 'Sulfa', labelBn: 'সালফা ড্রাগ' },
+  {
+    value: 'Aspirin/NSAIDs',
+    labelEn: 'Aspirin/NSAIDs',
+    labelBn: 'ব্যথার ঔষধ (NSAIDs)',
+  },
+];
+
+interface QuickProfileModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  profiles: PatientProfile[];
+  activeProfileId?: string;
+  onSelectExistingProfile: (profileId: string) => void;
+  onSaveNewProfile: (profile: PatientProfile) => void;
+  language: 'bn' | 'en';
+  reasonMessageEn?: string;
+  reasonMessageBn?: string;
+}
+
+export function QuickProfileModal({
+  isOpen,
+  onClose,
+  profiles,
+  activeProfileId,
+  onSelectExistingProfile,
+  onSaveNewProfile,
+  language,
+  reasonMessageEn,
+  reasonMessageBn,
+}: QuickProfileModalProps) {
+  const [mode, setMode] = useState<'select' | 'create'>(
+    profiles.length > 0 ? 'select' : 'create'
+  );
+  const [name, setName] = useState('');
+  const [age, setAge] = useState<string>('30');
+  const [gender, setGender] = useState<'Female' | 'Male' | 'Other'>('Female');
+  const [citySlug, setCitySlug] =
+    useState<DoctorBangladeshCitySlug>('rajshahi');
+  const [isPregnant, setIsPregnant] = useState(false);
+  const [cycleRegularity, setCycleRegularity] = useState<string>('');
+  const [conditions, setConditions] = useState<string[]>([]);
+  const [conditionsConfirmedNone, setConditionsConfirmedNone] = useState(false);
+  const [allergies, setAllergies] = useState<string[]>([]);
+  const [allergiesConfirmedNone, setAllergiesConfirmedNone] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
+
+  if (!isOpen) return null;
+
+  const effectiveMode = profiles.length === 0 ? 'create' : mode;
+  const numericAge = Number(age) || 0;
+
+  const toggleCondition = (val: string) => {
+    setConditionsConfirmedNone(false);
+    setConditions((prev) =>
+      prev.includes(val) ? prev.filter((c) => c !== val) : [...prev, val]
+    );
+  };
+
+  const toggleAllergy = (val: string) => {
+    setAllergiesConfirmedNone(false);
+    setAllergies((prev) =>
+      prev.includes(val) ? prev.filter((a) => a !== val) : [...prev, val]
+    );
+  };
+
+  const handleCreateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setErrorText(
+        language === 'bn'
+          ? 'অনুগ্রহ করে রোগীর নাম লিখুন'
+          : 'Please enter the patient name'
+      );
+      return;
+    }
+    if (!age || numericAge < 0 || numericAge > 120) {
+      setErrorText(
+        language === 'bn'
+          ? 'অনুগ্রহ করে সঠিক বয়স লিখুন'
+          : 'Please enter a valid age'
+      );
+      return;
+    }
+
+    const cityMeta = getCityHubMetadata(citySlug);
+    const defaultVault = createDefaultBackgroundVault(cityMeta.labelEn);
+    if (gender === 'Female' && cycleRegularity) {
+      defaultVault.femaleHistory = {
+        ...defaultVault.femaleHistory,
+        cycleRegularity,
+      };
+    }
+
+    const newProfile: PatientProfile = {
+      id: `member-${Date.now()}`,
+      name: trimmedName,
+      relation: 'Self',
+      age: numericAge,
+      gender,
+      sex: gender,
+      preferredDivision: cityMeta.division,
+      preferredCitySlug: cityMeta.slug,
+      pregnancyOrLactation: gender === 'Female' ? isPregnant : false,
+      isPregnantOrBreastfeeding: gender === 'Female' ? isPregnant : false,
+      chronicConditions: conditions,
+      conditions,
+      conditionsConfirmedNone:
+        conditions.length === 0 ? conditionsConfirmedNone : false,
+      allergies,
+      allergiesConfirmedNone:
+        allergies.length === 0 ? allergiesConfirmedNone : false,
+      regularMedications: [],
+      regularMedsConfirmedNone: false,
+      surgeriesConfirmedNone: false,
+      isProfileConfigured: true,
+      healthNotes: '',
+      baselineLabNotes: '',
+      backgroundVault: defaultVault,
+    };
+
+    onSaveNewProfile(newProfile);
+    setName('');
+    setErrorText(null);
+  };
+
+  const modalBody = (
+    <div
+      className="fixed inset-0 z-[130] bg-black/55 flex items-center justify-center p-3 sm:p-5 overflow-hidden"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-lg max-h-[90dvh] bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl flex flex-col overflow-hidden"
+      >
+        {/* Header */}
+        <div className="px-5 py-4 bg-[#133829] text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+              {effectiveMode === 'select' ? (
+                <UserCheck className="w-4 h-4 text-[#DFF5E8]" />
+              ) : (
+                <UserPlus className="w-4 h-4 text-[#DFF5E8]" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-bold leading-tight truncate">
+                {effectiveMode === 'select'
+                  ? language === 'bn'
+                    ? 'রোগীর প্রোফাইল নির্বাচন করুন'
+                    : 'Select Patient Profile'
+                  : language === 'bn'
+                    ? 'রোগীর প্রোফাইল তৈরি করুন'
+                    : 'Create Patient Profile'}
+              </h3>
+              <p className="text-[11px] text-white/80 truncate">
+                {language === 'bn'
+                  ? reasonMessageBn ||
+                    'সঠিক স্বাস্থ্য বিশ্লেষণের জন্য ন্যূনতম তথ্য দিন'
+                  : reasonMessageEn ||
+                    'Essential details required for accurate clinical analysis'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Mode Switcher if profiles exist */}
+        {profiles.length > 0 && (
+          <div className="px-5 pt-3 pb-2 bg-[#F4F6F4] border-b border-[#E4EAE6] flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMode('select')}
+              className={cn(
+                'flex-1 py-2 px-3 rounded-xl text-[12px] font-bold transition-colors cursor-pointer',
+                effectiveMode === 'select'
+                  ? 'bg-[#133829] text-white'
+                  : 'bg-white text-[#53645C] border border-[#E4EAE6]'
+              )}
+            >
+              {language === 'bn'
+                ? `বিদ্যমান প্রোফাইল (${profiles.length})`
+                : `Saved Profiles (${profiles.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('create')}
+              className={cn(
+                'flex-1 py-2 px-3 rounded-xl text-[12px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5',
+                effectiveMode === 'create'
+                  ? 'bg-[#133829] text-white'
+                  : 'bg-white text-[#53645C] border border-[#E4EAE6]'
+              )}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>
+                {language === 'bn' ? 'নতুন প্রোফাইল' : 'New Profile'}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* Scrollable Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-5">
+          {effectiveMode === 'select' ? (
+            <div className="space-y-2.5">
+              {profiles.map((p) => {
+                const isSelected = p.id === activeProfileId;
+                const initial = p.name.trim().charAt(0).toUpperCase() || 'P';
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectExistingProfile(p.id);
+                      onClose();
+                    }}
+                    className={cn(
+                      'w-full p-4 rounded-2xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer',
+                      isSelected
+                        ? 'bg-[#EAF0EC] border-[#133829] shadow-2xs'
+                        : 'bg-[#F4F6F4] border-[#E4EAE6] hover:bg-[#EAF0EC]/60'
+                    )}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-[#133829] text-white font-bold text-[14px] flex items-center justify-center shrink-0">
+                        {initial}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[15px] font-bold text-[#111815] truncate">
+                          {p.name}
+                        </p>
+                        <p className="text-[12px] text-[#53645C] tabular-nums">
+                          {p.age} {language === 'bn' ? 'বছর' : 'y'} ·{' '}
+                          {p.gender}
+                          {p.backgroundVault?.city
+                            ? ` · ${p.backgroundVault.city}`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-3 py-1.5 rounded-full bg-[#133829] text-white text-[12px] font-semibold shrink-0 inline-flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>
+                        {language === 'bn' ? 'নির্বাচন' : 'Select'}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <form onSubmit={handleCreateSubmit} className="space-y-4">
+              {errorText && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-[#FDE2E2] text-[#C53030] text-[12px] font-semibold">
+                  {errorText}
+                </div>
+              )}
+
+              {/* Required: Name + Age */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1">
+                    {language === 'bn'
+                      ? 'রোগীর নাম *'
+                      : 'Patient Name *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (errorText) setErrorText(null);
+                    }}
+                    placeholder={
+                      language === 'bn'
+                        ? 'যেমন: আয়েশা সিদ্দিকা'
+                        : 'e.g. Ayesha Siddiqua'
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[14px] text-[#111815] focus:outline-none focus:border-[#133829]"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1">
+                    {language === 'bn' ? 'বয়স (বছর) *' : 'Age (Years) *'}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={120}
+                    value={age}
+                    onChange={(e) => setAge(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[14px] text-[#111815] tabular-nums focus:outline-none focus:border-[#133829]"
+                  />
+                </div>
+              </div>
+
+              {/* Required: Biological Sex */}
+              <div>
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1.5">
+                  {language === 'bn'
+                    ? 'জৈবিক লিঙ্গ (Biological Sex) *'
+                    : 'Biological Sex *'}
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['Female', 'Male', 'Other'] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => {
+                        setGender(g);
+                        if (g !== 'Female') setIsPregnant(false);
+                      }}
+                      className={cn(
+                        'py-2.5 rounded-xl text-[13px] font-semibold border transition-colors cursor-pointer',
+                        gender === g
+                          ? 'bg-[#133829] text-white border-[#133829]'
+                          : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6]'
+                      )}
+                    >
+                      {g === 'Female'
+                        ? language === 'bn'
+                          ? 'নারী (Female)'
+                          : 'Female'
+                        : g === 'Male'
+                          ? language === 'bn'
+                            ? 'পুরুষ (Male)'
+                            : 'Male'
+                          : language === 'bn'
+                            ? 'অন্যান্য'
+                            : 'Other'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* District Selector (All 64 Districts with Search) */}
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                  {language === 'bn' ? 'জেলা (District)' : 'District'}
+                </span>
+                <DivisionSelector
+                  value={normalizeDoctorBangladeshCitySlug(citySlug)}
+                  onChange={(nextSlug) => setCitySlug(nextSlug)}
+                  language={language}
+                  variant="pill"
+                />
+              </div>
+
+              {/* Female-specific quick toggle */}
+              {gender === 'Female' && numericAge >= 12 && numericAge <= 55 && (
+                <div className="rounded-2xl bg-[#F4F6F4] p-3.5 border border-[#E4EAE6] space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsPregnant(!isPregnant)}
+                    className={cn(
+                      'w-full flex items-center justify-between px-3 py-2 rounded-xl border text-[12px] font-semibold transition-colors cursor-pointer',
+                      isPregnant
+                        ? 'bg-[#FBF0D1] border-[#B46914] text-[#111815]'
+                        : 'bg-white border-[#E4EAE6] text-[#53645C]'
+                    )}
+                  >
+                    <span>
+                      {language === 'bn'
+                        ? 'বর্তমানে গর্ভবতী বা স্তন্যদানকারী মা?'
+                        : 'Currently pregnant or breastfeeding?'}
+                    </span>
+                    <span
+                      className={cn(
+                        'px-2.5 py-0.5 rounded-full text-[11px] font-bold',
+                        isPregnant
+                          ? 'bg-[#B46914] text-white'
+                          : 'bg-[#F4F6F4] text-[#64706A]'
+                      )}
+                    >
+                      {isPregnant
+                        ? language === 'bn'
+                          ? 'হ্যাঁ'
+                          : 'Yes'
+                        : language === 'bn'
+                          ? 'না'
+                          : 'No'}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] font-semibold text-[#53645C]">
+                      {language === 'bn'
+                        ? 'মাসিক চক্র (ঐচ্ছিক):'
+                        : 'Menstrual cycle (optional):'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {(['Regular', 'Irregular', 'Menopause'] as const).map(
+                        (cyc) => (
+                          <button
+                            key={cyc}
+                            type="button"
+                            onClick={() =>
+                              setCycleRegularity(
+                                cycleRegularity === cyc ? '' : cyc
+                              )
+                            }
+                            className={cn(
+                              'px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer',
+                              cycleRegularity === cyc
+                                ? 'bg-[#133829] text-white border-[#133829]'
+                                : 'bg-white text-[#53645C] border-[#E4EAE6]'
+                            )}
+                          >
+                            {cyc}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Quick Chronic Conditions (Optional) */}
+              <div className="space-y-2 border-t border-[#E4EAE6] pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                    {language === 'bn'
+                      ? 'দীর্ঘমেয়াদী রোগ (ঐচ্ছিক)'
+                      : 'Chronic Conditions (Optional)'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConditions([]);
+                      setConditionsConfirmedNone(!conditionsConfirmedNone);
+                    }}
+                    className={cn(
+                      'px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer inline-flex items-center gap-1',
+                      conditionsConfirmedNone && conditions.length === 0
+                        ? 'bg-[#157F4B] text-white border-[#157F4B]'
+                        : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6]'
+                    )}
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>
+                      {language === 'bn'
+                        ? 'দীর্ঘমেয়াদী রোগ নেই'
+                        : 'No Chronic Conditions'}
+                    </span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_CONDITIONS.map((c) => {
+                    const active = conditions.includes(c.value);
+                    return (
+                      <button
+                        key={c.value}
+                        type="button"
+                        onClick={() => toggleCondition(c.value)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer',
+                          active
+                            ? 'bg-[#133829] text-white border-[#133829]'
+                            : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6]'
+                        )}
+                      >
+                        {language === 'bn'
+                          ? c.labelBn
+                          : translateClinicalTag(c.value, language)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Quick Drug Allergies (Optional) */}
+              <div className="space-y-2 border-t border-[#E4EAE6] pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                    {language === 'bn'
+                      ? 'ঔষধে অ্যালার্জি (ঐচ্ছিক)'
+                      : 'Drug Allergies (Optional)'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAllergies([]);
+                      setAllergiesConfirmedNone(!allergiesConfirmedNone);
+                    }}
+                    className={cn(
+                      'px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer inline-flex items-center gap-1',
+                      allergiesConfirmedNone && allergies.length === 0
+                        ? 'bg-[#157F4B] text-white border-[#157F4B]'
+                        : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6]'
+                    )}
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>
+                      {language === 'bn'
+                        ? 'ঔষধে অ্যালার্জি নেই'
+                        : 'No Drug Allergies'}
+                    </span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_ALLERGIES.map((a) => {
+                    const active = allergies.includes(a.value);
+                    return (
+                      <button
+                        key={a.value}
+                        type="button"
+                        onClick={() => toggleAllergy(a.value)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer',
+                          active
+                            ? 'bg-[#C53030] text-white border-[#C53030]'
+                            : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6]'
+                        )}
+                      >
+                        {language === 'bn' ? a.labelBn : a.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="submit"
+                  className="w-full py-3.5 px-5 rounded-2xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[14px] font-bold transition-colors cursor-pointer shadow-xs"
+                >
+                  {language === 'bn'
+                    ? 'প্রোফাইল সংরক্ষণ করুন ও এগিয়ে যান'
+                    : 'Save Profile & Continue'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalBody, document.body);
+  }
+  return modalBody;
+}

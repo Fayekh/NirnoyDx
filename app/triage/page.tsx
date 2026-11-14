@@ -27,6 +27,7 @@ import { VoiceSymptomBar } from '@/components/intake/voice-symptom-bar';
 import { DoctorCaseSheetModal } from '@/components/triage/DoctorCaseSheetModal';
 import { DoctorBangladeshSection } from '@/components/triage/DoctorBangladeshSection';
 import { DivisionSelector } from '@/components/ui/DivisionSelector';
+import { QuickProfileModal } from '@/components/QuickProfileModal';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import { compressMedicalImages } from '@/lib/media-preprocessor';
 import {
@@ -37,7 +38,10 @@ import {
   caseSheetToClinicalAuditResponse,
   createEmptyHpiStructured,
   generateTriageAndCaseSheet,
+  normalizeToMemberProfile,
   runDeterministicAdaptiveTriageStep,
+  translateClinicalAssumptionBn,
+  translateSymptomPhraseBn,
 } from '@/lib/clinical-triage-engine';
 import { normalizeDoctorBangladeshCitySlug } from '@/lib/doctor-bangladesh-engine';
 import { saveOfflineVerdict } from '@/lib/offline-cache';
@@ -125,6 +129,7 @@ export default function TriagePage() {
     profiles,
     activeProfile,
     activeMemberProfile,
+    hasConfiguredProfile,
     setActiveProfileId,
     upsertProfile,
     autoEnrichProfile,
@@ -134,6 +139,10 @@ export default function TriagePage() {
     language,
     setPageWash,
   } = usePatientStore();
+
+  const [isQuickProfileOpen, setIsQuickProfileOpen] = useState(false);
+  const [pendingStartAfterProfile, setPendingStartAfterProfile] =
+    useState(false);
 
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
   const [symptomsText, setSymptomsText] = useState('');
@@ -346,13 +355,15 @@ export default function TriagePage() {
   const executeClinicalTriageRound = async (
     targetRound: number,
     roundAnswers: TriageAnswerSubmission[],
-    forceComplete: boolean
+    forceComplete: boolean,
+    overrideProfile?: typeof activeMemberProfile
   ) => {
     setIsProcessing(true);
     const statement = buildCombinedInitialStatement();
+    const effectiveMemberProfile = overrideProfile || activeMemberProfile;
 
     const requestBody = {
-      memberProfile: activeMemberProfile,
+      memberProfile: effectiveMemberProfile,
       initialStatement: statement,
       currentRound: targetRound,
       forceComplete,
@@ -405,6 +416,11 @@ export default function TriagePage() {
 
   const handleStartAdaptiveCheckup = async () => {
     if (!canStartInterview || isProcessing) return;
+    if (!hasConfiguredProfile) {
+      setPendingStartAfterProfile(true);
+      setIsQuickProfileOpen(true);
+      return;
+    }
     setProfileSavedToast(null);
     await executeClinicalTriageRound(0, [], false);
   };
@@ -673,7 +689,13 @@ export default function TriagePage() {
                         </p>
                         {completedCaseSheet.patientStatement && (
                           <p className="text-[14px] font-bold text-[#111815] leading-snug">
-                            “{completedCaseSheet.patientStatement}”
+                            “
+                            {language === 'bn'
+                              ? translateSymptomPhraseBn(
+                                  completedCaseSheet.patientStatement
+                                )
+                              : completedCaseSheet.patientStatement}
+                            ”
                           </p>
                         )}
                         <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -682,11 +704,57 @@ export default function TriagePage() {
                               key={idx}
                               className="px-2.5 py-1 rounded-lg bg-white border border-[#D0DDD6] text-[12px] font-semibold text-[#133829]"
                             >
-                              {cc.symptom}
-                              {!cc.durationAssumed ? ` · ${cc.duration}` : ''}
+                              {language === 'bn'
+                                ? translateSymptomPhraseBn(cc.symptom)
+                                : cc.symptom}
+                              {!cc.durationAssumed
+                                ? ` · ${
+                                    language === 'bn'
+                                      ? translateSymptomPhraseBn(cc.duration)
+                                      : cc.duration
+                                  }`
+                                : ''}
                             </span>
                           ))}
                         </div>
+                      </div>
+
+                      {/* Recommended Specialist + Direct Look Option */}
+                      <div className="rounded-2xl bg-[#EAF0EC]/85 border border-[#133829]/15 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#53645C]">
+                            {language === 'bn'
+                              ? 'পরামর্শকৃত বিশেষজ্ঞ'
+                              : 'Recommended Specialist'}
+                          </p>
+                          <p className="text-[14px] font-bold text-[#133829] leading-snug">
+                            {language === 'bn'
+                              ? completedCaseSheet.triageOutput
+                                  .recommendedSpecialtyTitleBn
+                              : completedCaseSheet.triageOutput
+                                  .recommendedSpecialtyTitleEn}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById(
+                              'specialist-finder-section'
+                            );
+                            el?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#133829] hover:bg-[#0e2a1f] text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+                        >
+                          <Stethoscope className="w-3.5 h-3.5" />
+                          <span>
+                            {language === 'bn'
+                              ? 'এই বিশেষজ্ঞ খুঁজুন →'
+                              : 'Look for this specialist →'}
+                          </span>
+                        </button>
                       </div>
 
                       <div className="grid grid-cols-3 gap-2 pt-1">
@@ -733,7 +801,11 @@ export default function TriagePage() {
                           (item, idx) => (
                             <li key={idx} className="flex items-start gap-2">
                               <span className="w-1.5 h-1.5 rounded-full bg-[#B46914] mt-2 shrink-0" />
-                              <span>{item}</span>
+                              <span>
+                                {language === 'bn'
+                                  ? translateClinicalAssumptionBn(item)
+                                  : item}
+                              </span>
                             </li>
                           )
                         )}
@@ -1087,6 +1159,10 @@ export default function TriagePage() {
                   profiles={profiles}
                   activeProfile={activeProfile}
                   onSelectProfile={setActiveProfileId}
+                  onOpenQuickProfile={() => {
+                    setPendingStartAfterProfile(false);
+                    setIsQuickProfileOpen(true);
+                  }}
                   language={language}
                 />
 
@@ -1137,94 +1213,128 @@ export default function TriagePage() {
               </div>
 
               <div className="bg-white rounded-3xl p-5 border border-[#E4EAE6] space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[12px] font-bold text-[#133829]">
-                    <Stethoscope className="w-4 h-4" />
-                    <span>
+                {hasConfiguredProfile ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[12px] font-bold text-[#133829]">
+                        <Stethoscope className="w-4 h-4" />
+                        <span>
+                          {language === 'bn'
+                            ? `${activeMemberProfile.name} · ${activeMemberProfile.age} বছর · ${activeMemberProfile.sex}`
+                            : `${activeMemberProfile.name} · ${activeMemberProfile.age}y · ${activeMemberProfile.sex}`}
+                          {activeMemberProfile.bloodGroup
+                            ? ` · ${activeMemberProfile.bloodGroup}`
+                            : ''}
+                        </span>
+                      </div>
+                      <a
+                        href="/profiles"
+                        className="text-[12px] font-semibold text-[#133829] hover:underline"
+                      >
+                        {language === 'bn'
+                          ? 'প্রোফাইল সম্পাদনা →'
+                          : 'Edit profile →'}
+                      </a>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeMemberProfile.conditions.length > 0 ? (
+                        activeMemberProfile.conditions.map((cond) => (
+                          <span
+                            key={cond}
+                            className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium"
+                          >
+                            {translateClinicalTag(cond, language)}
+                          </span>
+                        ))
+                      ) : activeMemberProfile.conditionsConfirmedNone ? (
+                        <span className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium">
+                          {language === 'bn'
+                            ? 'দীর্ঘমেয়াদী রোগ নেই'
+                            : 'No Chronic Conditions'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            upsertProfile({
+                              ...activeProfile,
+                              conditionsConfirmedNone: true,
+                            })
+                          }
+                          className="px-3 py-1 rounded-full bg-[#FBF0D1]/80 hover:bg-[#FBF0D1] text-[#8A4D0B] border border-[#B46914]/25 text-[11px] font-semibold cursor-pointer transition-colors"
+                        >
+                          {language === 'bn'
+                            ? 'দীর্ঘমেয়াদী রোগ নেই'
+                            : 'No Chronic Conditions'}
+                        </button>
+                      )}
+
+                      {activeMemberProfile.allergies.length > 0 ? (
+                        activeMemberProfile.allergies.map((allergy) => (
+                          <span
+                            key={allergy}
+                            className="px-3 py-1 rounded-full bg-[#FDE2E2] text-[#C53030] text-[12px] font-medium"
+                          >
+                            {language === 'bn' ? 'অ্যালার্জি: ' : 'Allergy: '}
+                            {translateClinicalTag(allergy, language)}
+                          </span>
+                        ))
+                      ) : activeMemberProfile.allergiesConfirmedNone ? (
+                        <span className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium">
+                          {language === 'bn'
+                            ? 'ঔষধে অ্যালার্জি নেই'
+                            : 'No Drug Allergies'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            upsertProfile({
+                              ...activeProfile,
+                              allergiesConfirmedNone: true,
+                            })
+                          }
+                          className="px-3 py-1 rounded-full bg-[#FBF0D1]/80 hover:bg-[#FBF0D1] text-[#8A4D0B] border border-[#B46914]/25 text-[11px] font-semibold cursor-pointer transition-colors"
+                        >
+                          {language === 'bn'
+                            ? 'ঔষধে অ্যালার্জি নেই'
+                            : 'No Drug Allergies'}
+                        </button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[13px] font-bold text-[#133829]">
+                        <Stethoscope className="w-4 h-4" />
+                        <span>
+                          {language === 'bn'
+                            ? 'লক্ষণ যাচাইয়ের আগে প্রোফাইল নির্বাচন করুন'
+                            : 'Select or create a profile before checking'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingStartAfterProfile(false);
+                          setIsQuickProfileOpen(true);
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-[#133829] text-white text-[11px] font-semibold hover:bg-[#0e2a1f] cursor-pointer shrink-0"
+                      >
+                        {language === 'bn'
+                          ? '+ প্রোফাইল তৈরি করুন'
+                          : '+ Create Profile'}
+                      </button>
+                    </div>
+                    <p className="text-[12px] text-[#53645C] leading-relaxed">
                       {language === 'bn'
-                        ? `${activeMemberProfile.name} · ${activeMemberProfile.age} বছর · ${activeMemberProfile.sex}`
-                        : `${activeMemberProfile.name} · ${activeMemberProfile.age}y · ${activeMemberProfile.sex}`}
-                      {activeMemberProfile.bloodGroup
-                        ? ` · ${activeMemberProfile.bloodGroup}`
-                        : ''}
-                    </span>
+                        ? 'সঠিক বিশ্লেষণের জন্য রোগীর নাম, বয়স ও লিঙ্গ জানা প্রয়োজন। সব তথ্য পূরণ করার দরকার নেই—শুধু ন্যূনতম তথ্য দিয়েই শুরু করতে পারবেন।'
+                        : 'Age and biological sex are essential for accurate symptom analysis. You only need bare-minimum details to start.'}
+                    </p>
                   </div>
-                  <a
-                    href="/profiles"
-                    className="text-[12px] font-semibold text-[#133829] hover:underline"
-                  >
-                    {language === 'bn'
-                      ? 'মেডিকেল প্রোফাইল সম্পূর্ণ করুন →'
-                      : 'Complete medical profile →'}
-                  </a>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {activeMemberProfile.conditions.length > 0 ? (
-                    activeMemberProfile.conditions.map((cond) => (
-                      <span
-                        key={cond}
-                        className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium"
-                      >
-                        {translateClinicalTag(cond, language)}
-                      </span>
-                    ))
-                  ) : activeMemberProfile.conditionsConfirmedNone ? (
-                    <span className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium">
-                      {language === 'bn'
-                        ? 'দীর্ঘমেয়াদী রোগ নেই'
-                        : 'No Chronic Conditions'}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        upsertProfile({
-                          ...activeProfile,
-                          conditionsConfirmedNone: true,
-                        })
-                      }
-                      className="px-3 py-1 rounded-full bg-[#FBF0D1]/80 hover:bg-[#FBF0D1] text-[#8A4D0B] border border-[#B46914]/25 text-[11px] font-semibold cursor-pointer transition-colors"
-                    >
-                      {language === 'bn'
-                        ? 'দীর্ঘমেয়াদী রোগ নেই'
-                        : 'No Chronic Conditions'}
-                    </button>
-                  )}
-
-                  {activeMemberProfile.allergies.length > 0 ? (
-                    activeMemberProfile.allergies.map((allergy) => (
-                      <span
-                        key={allergy}
-                        className="px-3 py-1 rounded-full bg-[#FDE2E2] text-[#C53030] text-[12px] font-medium"
-                      >
-                        {language === 'bn' ? 'অ্যালার্জি: ' : 'Allergy: '}
-                        {translateClinicalTag(allergy, language)}
-                      </span>
-                    ))
-                  ) : activeMemberProfile.allergiesConfirmedNone ? (
-                    <span className="px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[12px] font-medium">
-                      {language === 'bn'
-                        ? 'ঔষধে অ্যালার্জি নেই'
-                        : 'No Drug Allergies'}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        upsertProfile({
-                          ...activeProfile,
-                          allergiesConfirmedNone: true,
-                        })
-                      }
-                      className="px-3 py-1 rounded-full bg-[#FBF0D1]/80 hover:bg-[#FBF0D1] text-[#8A4D0B] border border-[#B46914]/25 text-[11px] font-semibold cursor-pointer transition-colors"
-                    >
-                      {language === 'bn'
-                        ? 'ঔষধে অ্যালার্জি নেই'
-                        : 'No Drug Allergies'}
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
             </div>
 
@@ -1263,8 +1373,8 @@ export default function TriagePage() {
                   <FilePlus className="w-4 h-4 text-[#133829]" />
                   <span>
                     {language === 'bn'
-                      ? '+ ল্যাব রিপোর্ট যোগ করুন (ঐচ্ছিক)'
-                      : '+ Add lab report (optional)'}
+                      ? '+ টেস্ট রিপোর্ট যোগ করুন (ঐচ্ছিক)'
+                      : '+ Add test report (optional)'}
                   </span>
                 </button>
                 <input
@@ -1289,7 +1399,7 @@ export default function TriagePage() {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={img.previewUrl}
-                          alt="Lab sheet"
+                          alt="Test report"
                           className="w-full h-full object-cover"
                         />
                         <button
@@ -1337,6 +1447,44 @@ export default function TriagePage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <QuickProfileModal
+        isOpen={isQuickProfileOpen}
+        onClose={() => {
+          setIsQuickProfileOpen(false);
+          setPendingStartAfterProfile(false);
+        }}
+        profiles={profiles}
+        language={language}
+        onSelectExistingProfile={(id) => {
+          setActiveProfileId(id);
+          setIsQuickProfileOpen(false);
+          const chosen = profiles.find((p) => p.id === id);
+          if (pendingStartAfterProfile && chosen) {
+            setPendingStartAfterProfile(false);
+            void executeClinicalTriageRound(
+              0,
+              [],
+              false,
+              normalizeToMemberProfile(chosen)
+            );
+          }
+        }}
+        onSaveNewProfile={(newProfile) => {
+          upsertProfile(newProfile);
+          setActiveProfileId(newProfile.id);
+          setIsQuickProfileOpen(false);
+          if (pendingStartAfterProfile) {
+            setPendingStartAfterProfile(false);
+            void executeClinicalTriageRound(
+              0,
+              [],
+              false,
+              normalizeToMemberProfile(newProfile)
+            );
+          }
+        }}
+      />
     </GlassContainer>
   );
 }

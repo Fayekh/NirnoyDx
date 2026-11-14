@@ -1,42 +1,43 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Building2,
   Check,
   ChevronDown,
+  LocateFixed,
   MapPin,
-  Navigation,
   RefreshCw,
+  Search,
   X,
 } from 'lucide-react';
-import type {
-  BangladeshDivision,
-  DoctorBangladeshCitySlug,
-} from '@/types/clinical-case-sheet';
 import {
   DOCTOR_BANGLADESH_CITIES,
   detectLiveUserDivisionAndCoords,
   getCityHubMetadata,
-  normalizeDoctorBangladeshCitySlug,
   type CityHubMetadata,
+  type DetectedUserDivisionResult,
 } from '@/lib/doctor-bangladesh-engine';
+import type {
+  BangladeshDivision,
+  DoctorBangladeshCitySlug,
+} from '@/types/clinical-case-sheet';
 import { cn } from '@/lib/utils';
 
 export interface DivisionSelectorProps {
-  value: string;
+  value: DoctorBangladeshCitySlug;
   onChange: (
     citySlug: DoctorBangladeshCitySlug,
     division: BangladeshDivision,
-    detectedCoords?: { lat: number; lng: number },
-    detectedAreaLabel?: string
+    detectedResult?: DetectedUserDivisionResult
   ) => void;
   language: 'bn' | 'en';
-  variant?: 'pill' | 'card-button' | 'inline-grid';
+  /** Kept for compatibility; all 64 districts are always searchable & selectable */
   includeDistrictHubs?: boolean;
+  /** Automatically run GPS / IP detection on mount once if not yet detected */
   autoDetectOnMount?: boolean;
-  detectedAreaLabel?: string | null;
+  /** Visual variant */
+  variant?: 'pill' | 'inline-grid' | 'header-button';
   className?: string;
 }
 
@@ -44,151 +45,192 @@ export function DivisionSelector({
   value,
   onChange,
   language,
-  variant = 'pill',
-  includeDistrictHubs = false,
   autoDetectOnMount = false,
-  detectedAreaLabel,
+  variant = 'pill',
   className,
 }: DivisionSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [isDetecting, setIsDetecting] = useState(false);
-  const [localDetectedNotice, setLocalDetectedNotice] = useState<string | null>(
-    null
-  );
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
+  const [detectedAreaText, setDetectedAreaText] = useState<string>('');
+  const [gpsStatusMessage, setGpsStatusMessage] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const activeSlug = normalizeDoctorBangladeshCitySlug(value);
-  const activeMeta = getCityHubMetadata(activeSlug);
+  const activeMeta = getCityHubMetadata(value);
 
-  const divisionItems = DOCTOR_BANGLADESH_CITIES.filter((c) => c.isDivision);
-  const districtItems = DOCTOR_BANGLADESH_CITIES.filter((c) => !c.isDivision);
+  const filteredDistricts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return DOCTOR_BANGLADESH_CITIES;
+    return DOCTOR_BANGLADESH_CITIES.filter(
+      (item) =>
+        item.labelEn.toLowerCase().includes(q) ||
+        item.labelBn.includes(q) ||
+        item.slug.toLowerCase().includes(q) ||
+        (item.aliases &&
+          item.aliases.some((alias) => alias.toLowerCase().includes(q)))
+    );
+  }, [searchQuery]);
 
-  const handleAutoDetectLocation = useCallback(
+  const handleRunLiveDetection = useCallback(
     async (silent = false) => {
-      if (isDetecting) return;
-      setIsDetecting(true);
+      setIsDetectingGps(true);
+      if (!silent) {
+        setGpsStatusMessage(
+          language === 'bn'
+            ? 'বর্তমান অবস্থান ও জেলা নির্ণয় করা হচ্ছে...'
+            : 'Detecting your current location & district...'
+        );
+      }
+
       try {
-        const result = await detectLiveUserDivisionAndCoords(
-          activeSlug,
-          !includeDistrictHubs
-        );
-        onChange(
-          result.cityMeta.slug,
-          result.cityMeta.division,
-          result.coords,
-          language === 'bn' ? result.areaLabelBn : result.areaLabelEn
-        );
+        const result = await detectLiveUserDivisionAndCoords(value, false);
+        const areaText =
+          language === 'bn' ? result.areaLabelBn : result.areaLabelEn;
+        setDetectedAreaText(areaText);
+        onChange(result.cityMeta.slug, result.cityMeta.division, result);
+
         if (!silent) {
-          setLocalDetectedNotice(
-            language === 'bn'
-              ? `শনাক্তকৃত অবস্থান: ${result.cityMeta.labelBn} (${result.areaLabelEn})`
-              : `Location set to ${result.cityMeta.labelEn} (${result.areaLabelEn})`
+          setGpsStatusMessage(
+            result.source === 'gps'
+              ? language === 'bn'
+                ? `জিপিএস অবস্থান শনাক্ত হয়েছে: ${result.cityMeta.labelBn} (${result.areaLabelEn})`
+                : `GPS Location set: ${result.cityMeta.labelEn} (${result.areaLabelEn})`
+              : language === 'bn'
+                ? `বর্তমান জেলা সেট করা হয়েছে: ${result.cityMeta.labelBn}`
+                : `Current district set to ${result.cityMeta.labelEn}`
           );
+          window.setTimeout(() => setGpsStatusMessage(null), 4500);
         }
       } finally {
-        setIsDetecting(false);
+        setIsDetectingGps(false);
       }
     },
-    [activeSlug, includeDistrictHubs, isDetecting, language, onChange]
+    [language, onChange, value]
   );
 
   useEffect(() => {
     if (!autoDetectOnMount) return;
+    let cancelled = false;
     const timer = window.setTimeout(() => {
-      void handleAutoDetectLocation(true);
+      if (!cancelled) {
+        void handleRunLiveDetection(true);
+      }
     }, 80);
-    return () => window.clearTimeout(timer);
-    // Only run once on mount when autoDetectOnMount is true
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoDetectOnMount]);
 
-  useEffect(() => {
-    if (!isOpen || typeof document === 'undefined') return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isOpen]);
-
   const handleSelectItem = (item: CityHubMetadata) => {
-    onChange(item.slug, item.division, {
-      lat: item.centerLat,
-      lng: item.centerLng,
-    });
+    onChange(item.slug, item.division);
+    setDetectedAreaText(
+      language === 'bn' ? `${item.labelBn} জেলা` : `${item.labelEn} District`
+    );
     setIsOpen(false);
   };
 
   if (variant === 'inline-grid') {
     return (
-      <div className={cn('space-y-2.5', className)}>
+      <div className={cn('space-y-3', className)}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
-            {language === 'bn' ? 'ঠিকানা' : 'Address'}
-          </span>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+              {language === 'bn' ? 'জেলা / ঠিকানা' : 'District / Address'}
+            </p>
+            <p className="text-[12px] font-semibold text-[#133829] mt-0.5">
+              {language === 'bn'
+                ? `নির্বাচিত জেলা: ${activeMeta.labelBn} (${activeMeta.labelEn})`
+                : `Selected district: ${activeMeta.labelEn} (${activeMeta.labelBn})`}
+            </p>
+          </div>
+
           <button
             type="button"
-            onClick={() => void handleAutoDetectLocation(false)}
-            disabled={isDetecting}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF0EC] hover:bg-[#dce6e0] text-[#133829] text-[11px] font-semibold transition-colors cursor-pointer"
+            onClick={() => void handleRunLiveDetection(false)}
+            disabled={isDetectingGps}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EAF0EC] hover:bg-[#dce6e0] text-[#133829] text-[11px] font-bold transition-colors cursor-pointer shrink-0"
           >
-            {isDetecting ? (
-              <RefreshCw className="w-3 h-3 animate-spin" />
+            {isDetectingGps ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              <Navigation className="w-3 h-3" />
+              <LocateFixed className="w-3.5 h-3.5" />
             )}
             <span>
-              {isDetecting
+              {isDetectingGps
                 ? language === 'bn'
                   ? 'শনাক্ত হচ্ছে...'
                   : 'Detecting...'
                 : language === 'bn'
-                  ? 'বর্তমান অবস্থান'
-                  : 'Use current location'}
+                  ? 'অবস্থান থেকে অটো-সেট'
+                  : 'Auto-set from Location'}
             </span>
           </button>
         </div>
 
-        {localDetectedNotice && (
-          <div className="px-3 py-1.5 rounded-xl bg-[#DFF5E8] text-[#133829] text-[11px] font-semibold flex items-center justify-between">
-            <span>{localDetectedNotice}</span>
-            <button
-              type="button"
-              onClick={() => setLocalDetectedNotice(null)}
-              className="text-[#53645C] hover:text-[#111815] cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
+        {gpsStatusMessage && (
+          <div className="px-3 py-2 rounded-xl bg-[#DFF5E8] border border-[#157F4B]/25 text-[11px] font-semibold text-[#133829] flex items-center gap-2">
+            <MapPin className="w-3.5 h-3.5 text-[#157F4B] shrink-0" />
+            <span>{gpsStatusMessage}</span>
           </div>
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {divisionItems.map((item) => {
-            const isSelected =
-              activeMeta.division === item.division &&
-              (activeMeta.isDivision || !includeDistrictHubs);
-            return (
-              <button
-                key={item.slug}
-                type="button"
-                onClick={() => handleSelectItem(item)}
-                className={cn(
-                  'px-3.5 py-2.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5',
-                  isSelected
-                    ? 'bg-[#133829] text-white border-[#133829] shadow-2xs'
-                    : 'bg-[#F4F6F4] hover:bg-[#EAF0EC]/70 text-[#111815] border-[#E4EAE6]'
-                )}
-              >
-                <span className="text-[13px] font-semibold leading-tight">
-                  {language === 'bn' ? item.labelBn : item.labelEn}
-                </span>
-                {isSelected && (
-                  <span className="w-4 h-4 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-                    <Check className="w-2.5 h-2.5 text-white" />
+        {/* Search input for all 64 districts */}
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-[#64706A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              language === 'bn'
+                ? 'যেকোনো জেলার নাম লিখে খুঁজুন (৬৪ জেলা)...'
+                : 'Search any of the 64 districts (e.g. Dhaka, Rajshahi, Sylhet)...'
+            }
+            className="w-full pl-9 pr-8 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] placeholder:text-[#64706A] focus:outline-none focus:border-[#133829]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64706A] hover:text-[#111815] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Scrollable 64-District Grid */}
+        <div className="max-h-48 overflow-y-auto pr-1 grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {filteredDistricts.length === 0 ? (
+            <p className="col-span-full text-[12px] text-[#64706A] py-3 text-center">
+              {language === 'bn'
+                ? 'কোনো জেলা পাওয়া যায়নি'
+                : 'No matching district found'}
+            </p>
+          ) : (
+            filteredDistricts.map((item) => {
+              const active = activeMeta.slug === item.slug;
+              return (
+                <button
+                  key={item.slug}
+                  type="button"
+                  onClick={() => handleSelectItem(item)}
+                  className={cn(
+                    'p-2.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5',
+                    active
+                      ? 'bg-[#133829] text-white border-[#133829] shadow-2xs'
+                      : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6] hover:bg-[#EAF0EC]/70 hover:border-[#133829]/35'
+                  )}
+                >
+                  <span className="text-[12px] font-bold leading-tight truncate">
+                    {language === 'bn' ? item.labelBn : item.labelEn}
                   </span>
-                )}
-              </button>
-            );
-          })}
+                  {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                </button>
+              );
+            })
+          )}
         </div>
       </div>
     );
@@ -198,37 +240,30 @@ export function DivisionSelector({
     isOpen && typeof document !== 'undefined'
       ? createPortal(
           <div
-            className="fixed inset-0 z-[110] bg-black/55 flex items-center justify-center p-3 sm:p-5 overflow-hidden"
+            className="fixed inset-0 z-[120] bg-black/55 flex items-center justify-center p-3 sm:p-5 overflow-hidden"
             onClick={() => setIsOpen(false)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              role="dialog"
-              aria-modal="true"
-              aria-label={
-                language === 'bn'
-                  ? 'বিভাগ নির্বাচন করুন'
-                  : 'Select Division'
-              }
-              className="w-full max-w-xl bg-[#F4F6F4] rounded-3xl border border-[#E4EAE6] shadow-2xl overflow-hidden flex flex-col max-h-[88dvh]"
+              className="relative w-full max-w-lg max-h-[86dvh] bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl flex flex-col overflow-hidden"
             >
               {/* Modal Header */}
-              <div className="px-5 py-4 bg-white border-b border-[#E4EAE6] flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[#133829] text-white flex items-center justify-center shrink-0">
-                    <MapPin className="w-5 h-5" />
+              <div className="px-5 py-4 bg-[#133829] text-white flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                    <MapPin className="w-4 h-4 text-[#DFF5E8]" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-[16px] sm:text-[18px] font-bold text-[#111815] leading-snug">
+                    <h3 className="text-[15px] font-bold leading-tight truncate">
                       {language === 'bn'
-                        ? 'বিভাগ নির্বাচন করুন'
-                        : 'Select Division'}
+                        ? 'জেলা নির্বাচন করুন (৬৪ জেলা)'
+                        : 'Select District (All 64 Districts)'}
                     </h3>
-                    <p className="text-[12px] text-[#53645C] truncate">
-                      {detectedAreaLabel ||
+                    <p className="text-[11px] text-white/75 truncate">
+                      {detectedAreaText ||
                         (language === 'bn'
-                          ? activeMeta.labelBn
-                          : activeMeta.labelEn)}
+                          ? `বর্তমান জেলা: ${activeMeta.labelBn}`
+                          : `Current district: ${activeMeta.labelEn}`)}
                     </p>
                   </div>
                 </div>
@@ -236,131 +271,131 @@ export function DivisionSelector({
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  aria-label="Close division selector"
-                  className="w-9 h-9 rounded-full bg-[#F4F6F4] hover:bg-[#EAF0EC] border border-[#E4EAE6] text-[#53645C] hover:text-[#111815] flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label="Close district selector"
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Scrollable Body (No ugly scrollbar) */}
-              <div className="p-4 sm:p-5 overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden space-y-4">
-                {/* Auto-Detect Current Location Bar */}
-                <div className="bg-white rounded-2xl p-3.5 border border-[#E4EAE6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-[#EAF0EC] text-[#133829] flex items-center justify-center shrink-0">
-                      <Navigation
-                        className={cn(
-                          'w-4 h-4',
-                          isDetecting && 'animate-spin'
-                        )}
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-bold text-[#111815]">
-                        {language === 'bn'
-                          ? 'বর্তমান অবস্থান ব্যবহার করুন'
-                          : 'Use current location'}
-                      </p>
-                      {localDetectedNotice || detectedAreaLabel ? (
-                        <p className="text-[11px] text-[#64706A] truncate">
-                          {localDetectedNotice || detectedAreaLabel}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleAutoDetectLocation(false)}
-                    disabled={isDetecting}
-                    className="px-4 py-2 rounded-xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                  >
-                    <Navigation
-                      className={cn(
-                        'w-3.5 h-3.5',
-                        isDetecting && 'animate-spin'
-                      )}
-                    />
-                    <span>
-                      {isDetecting
-                        ? language === 'bn'
-                          ? 'শনাক্ত হচ্ছে...'
-                          : 'Locating...'
-                        : language === 'bn'
-                          ? 'অবস্থান শনাক্ত করুন'
-                          : 'Use My Location'}
-                    </span>
-                  </button>
+              {/* Search Bar + Auto-Detect Location Bar */}
+              <div className="p-4 pb-3 border-b border-[#E4EAE6] bg-[#F4F6F4]/70 space-y-2.5 shrink-0">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[#64706A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={
+                      language === 'bn'
+                        ? 'জেলার নাম লিখুন (যেমন: ঢাকা, রাজশাহী, যশোর, কুমিল্লা)...'
+                        : 'Search district name (e.g. Dhaka, Rajshahi, Jashore, Cumilla)...'
+                    }
+                    className="w-full pl-9 pr-8 py-2.5 rounded-2xl bg-white border border-[#DCE5DF] text-[13px] text-[#111815] placeholder:text-[#64706A] focus:outline-none focus:border-[#133829]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64706A] hover:text-[#111815] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
 
-                {/* 8 Divisions Grid */}
-                <div className="space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A] px-1">
-                    {language === 'bn' ? 'বিভাগ' : 'Divisions'}
+                <button
+                  type="button"
+                  onClick={() => void handleRunLiveDetection(false)}
+                  disabled={isDetectingGps}
+                  className="w-full py-2.5 px-3.5 rounded-2xl bg-white hover:bg-[#EAF0EC] border border-[#133829]/20 text-[#133829] flex items-center justify-between gap-2 text-[12px] font-bold transition-colors cursor-pointer shadow-2xs"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-6 h-6 rounded-xl bg-[#EAF0EC] flex items-center justify-center shrink-0">
+                      {isDetectingGps ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#133829]" />
+                      ) : (
+                        <LocateFixed className="w-3.5 h-3.5 text-[#133829]" />
+                      )}
+                    </div>
+                    <span className="truncate">
+                      {isDetectingGps
+                        ? language === 'bn'
+                          ? 'আপনার বর্তমান জেলা নির্ণয় করা হচ্ছে...'
+                          : 'Detecting your current district...'
+                        : language === 'bn'
+                          ? 'জিপিএস অবস্থান থেকে জেলা অটো-সেট করুন'
+                          : 'Auto-set district from current location'}
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-[#133829] text-white text-[10px] font-semibold shrink-0">
+                    GPS
+                  </span>
+                </button>
+
+                {gpsStatusMessage && (
+                  <p className="text-[11px] font-semibold text-[#157F4B] px-1">
+                    {gpsStatusMessage}
                   </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    {divisionItems.map((item) => {
-                      const isSelected = activeMeta.slug === item.slug;
+                )}
+              </div>
+
+              {/* Scrollable List of All 64 Districts */}
+              <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-4 space-y-3">
+                <div className="flex items-center justify-between px-0.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A]">
+                    {language === 'bn'
+                      ? `বাংলাদেশের সকল জেলা (${filteredDistricts.length})`
+                      : `All Districts of Bangladesh (${filteredDistricts.length})`}
+                  </p>
+                </div>
+
+                {filteredDistricts.length === 0 ? (
+                  <div className="py-8 text-center space-y-1">
+                    <p className="text-[14px] font-bold text-[#111815]">
+                      {language === 'bn'
+                        ? 'কোনো জেলা পাওয়া যায়নি'
+                        : 'No district found'}
+                    </p>
+                    <p className="text-[12px] text-[#64706A]">
+                      {language === 'bn'
+                        ? 'অনুগ্রহ করে অন্য বানানে চেষ্টা করুন।'
+                        : 'Try typing a different spelling in English or Bangla.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {filteredDistricts.map((item) => {
+                      const active = activeMeta.slug === item.slug;
                       return (
                         <button
                           key={item.slug}
                           type="button"
                           onClick={() => handleSelectItem(item)}
                           className={cn(
-                            'px-3.5 py-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2',
-                            isSelected
-                              ? 'bg-[#133829] text-white border-[#133829] shadow-sm'
-                              : 'bg-white hover:bg-[#EAF0EC]/70 text-[#111815] border-[#E4EAE6]'
+                            'p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2',
+                            active
+                              ? 'bg-[#133829] text-white border-[#133829] shadow-xs'
+                              : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6] hover:bg-[#EAF0EC]'
                           )}
                         >
-                          <span className="text-[14px] font-bold leading-tight">
-                            {language === 'bn' ? item.labelBn : item.labelEn}
-                          </span>
-                          {isSelected && (
-                            <span className="w-5 h-5 rounded-full bg-white text-[#133829] flex items-center justify-center shrink-0">
-                              <Check className="w-3 h-3" strokeWidth={2.5} />
+                          <div className="min-w-0">
+                            <span className="text-[13px] font-bold block truncate">
+                              {language === 'bn' ? item.labelBn : item.labelEn}
                             </span>
-                          )}
+                            <span
+                              className={cn(
+                                'text-[10px] block truncate',
+                                active ? 'text-white/75' : 'text-[#64706A]'
+                              )}
+                            >
+                              {language === 'bn' ? item.labelEn : item.labelBn}
+                            </span>
+                          </div>
+                          {active && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </button>
                       );
                     })}
-                  </div>
-                </div>
-
-                {/* Optional Major District Cities */}
-                {includeDistrictHubs && districtItems.length > 0 && (
-                  <div className="space-y-2 pt-1">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A] px-1">
-                      {language === 'bn' ? 'অন্যান্য শহর' : 'Other Cities'}
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {districtItems.map((item) => {
-                        const isSelected = activeMeta.slug === item.slug;
-                        return (
-                          <button
-                            key={item.slug}
-                            type="button"
-                            onClick={() => handleSelectItem(item)}
-                            className={cn(
-                              'px-3.5 py-2.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2',
-                              isSelected
-                                ? 'bg-[#133829] text-white border-[#133829]'
-                                : 'bg-white hover:bg-[#EAF0EC]/60 text-[#111815] border-[#E4EAE6]'
-                            )}
-                          >
-                            <span className="text-[13px] font-bold truncate">
-                              {language === 'bn' ? item.labelBn : item.labelEn}
-                            </span>
-                            {isSelected ? (
-                              <Check className="w-3.5 h-3.5 text-white shrink-0" />
-                            ) : (
-                              <Building2 className="w-3.5 h-3.5 text-[#64706A] shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
                 )}
               </div>
@@ -374,39 +409,45 @@ export function DivisionSelector({
     <>
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
-        aria-label={
+        onClick={() => {
+          setSearchQuery('');
+          setIsOpen(true);
+        }}
+        title={
           language === 'bn'
-            ? `বিভাগ পরিবর্তন করুন (${activeMeta.labelBn})`
-            : `Select Division (${activeMeta.labelEn})`
+            ? `জেলা পরিবর্তন করুন (${activeMeta.labelBn})`
+            : `Select District (${activeMeta.labelEn})`
         }
         className={cn(
-          variant === 'card-button'
-            ? 'px-3.5 py-2 rounded-2xl bg-white hover:bg-[#F4F6F4] border border-[#E4EAE6] inline-flex items-center gap-2.5 text-[12px] font-bold text-[#111815] shadow-2xs transition-all cursor-pointer'
-            : 'bg-white hover:bg-[#EAF0EC]/60 rounded-full py-1.5 pl-1.5 pr-3.5 border border-[#E4EAE6] shadow-2xs inline-flex items-center gap-2 transition-all cursor-pointer',
+          variant === 'header-button'
+            ? 'inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-[12px] font-bold transition-colors cursor-pointer'
+            : 'bg-white rounded-full py-1.5 pl-2.5 pr-3 border border-[#E4EAE6] shadow-2xs inline-flex items-center gap-1.5 text-[12px] font-bold text-[#111815] hover:border-[#133829]/40 transition-colors cursor-pointer',
           className
         )}
       >
-        <span className="w-7 h-7 rounded-full bg-[#133829] text-white flex items-center justify-center shrink-0">
-          {isDetecting ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <MapPin className="w-3.5 h-3.5" />
+        <MapPin
+          className={cn(
+            'w-3.5 h-3.5 shrink-0',
+            variant === 'header-button' ? 'text-[#DFF5E8]' : 'text-[#133829]'
           )}
+        />
+        <span>{language === 'bn' ? activeMeta.labelBn : activeMeta.labelEn}</span>
+        <span
+          className={cn(
+            'px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider',
+            variant === 'header-button'
+              ? 'bg-white/20 text-white'
+              : 'bg-[#EAF0EC] text-[#133829]'
+          )}
+        >
+          {language === 'bn' ? 'জেলা' : 'District'}
         </span>
-
-        <span className="flex flex-col text-left leading-tight">
-          <span className="text-[13px] font-bold text-[#111815] flex items-center gap-1.5 whitespace-nowrap">
-            <span>
-              {language === 'bn' ? activeMeta.labelBn : activeMeta.labelEn}
-            </span>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#EAF0EC] text-[#133829]">
-              {language === 'bn' ? 'বিভাগ' : 'Div'}
-            </span>
-          </span>
-        </span>
-
-        <ChevronDown className="w-3.5 h-3.5 text-[#64706A] shrink-0 ml-0.5" />
+        <ChevronDown
+          className={cn(
+            'w-3.5 h-3.5 shrink-0',
+            variant === 'header-button' ? 'text-white/80' : 'text-[#64706A]'
+          )}
+        />
       </button>
 
       {modalPortal}

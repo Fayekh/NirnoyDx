@@ -17,12 +17,14 @@ import {
 import { SmartUploadTray } from '@/components/intake/smart-upload-tray';
 import { VoiceSymptomBar } from '@/components/intake/voice-symptom-bar';
 import { VerdictDashboard } from '@/components/results/verdict-dashboard';
+import { QuickProfileModal } from '@/components/QuickProfileModal';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import { saveOfflineVerdict } from '@/lib/offline-cache';
 import { translateClinicalTag } from '@/lib/medex-normalizer';
 import {
   CompressedMedicalImage,
   ClinicalAuditResponse,
+  PatientProfile,
 } from '@/types/medical';
 import { cn } from '@/lib/utils';
 
@@ -30,7 +32,9 @@ export default function VerifyMedicinePage() {
   const {
     profiles,
     activeProfile,
+    hasConfiguredProfile,
     setActiveProfileId,
+    upsertProfile,
     language,
     saveScanToHistory,
     setPageWash,
@@ -47,6 +51,9 @@ export default function VerifyMedicinePage() {
   const [auditResult, setAuditResult] = useState<ClinicalAuditResponse | null>(
     null
   );
+  const [isQuickProfileOpen, setIsQuickProfileOpen] = useState(false);
+  const [pendingVerifyAfterProfile, setPendingVerifyAfterProfile] =
+    useState(false);
 
   const flaggedImage = images.find(
     (img) => img.qualityCheck && img.qualityCheck.status !== 'GOOD'
@@ -66,13 +73,16 @@ export default function VerifyMedicinePage() {
     setPageWash(isDanger ? 'rose' : isCaution ? 'amber' : 'green');
   }, [auditResult, setPageWash]);
 
-  const canVerify =
-    images.length > 0 ||
-    symptomsText.trim().length > 0 ||
-    Boolean(audioBase64);
+  const hasSymptomInput =
+    symptomsText.trim().length > 0 || Boolean(audioBase64);
+  const canVerify = images.length > 0 || hasSymptomInput;
 
-  const handleRunVerification = async () => {
+  const executeVerification = async (overrideProfile?: PatientProfile) => {
     if (!canVerify || isVerifying) return;
+
+    const effectiveProfile =
+      overrideProfile || (hasConfiguredProfile ? activeProfile : undefined);
+
     setIsVerifying(true);
     setVerifyError(null);
 
@@ -97,7 +107,7 @@ export default function VerifyMedicinePage() {
                 mimeType: audioMimeType || 'audio/webm',
               }
             : undefined,
-          patientProfile: activeProfile,
+          patientProfile: effectiveProfile,
           symptomsText,
           language,
         }),
@@ -126,13 +136,17 @@ export default function VerifyMedicinePage() {
           .slice(0, 3)
           .join(' · ');
 
-        void saveOfflineVerdict(scanId, activeProfile.name, data);
+        const displayProfileName =
+          effectiveProfile?.name ||
+          (language === 'bn' ? 'প্রেসক্রিপশন যাচাই' : 'Prescription Check');
+
+        void saveOfflineVerdict(scanId, displayProfileName, data);
 
         saveScanToHistory({
           id: scanId,
           timestamp: new Date().toISOString(),
-          profileId: activeProfile.id,
-          profileName: activeProfile.name,
+          profileId: effectiveProfile?.id || '',
+          profileName: displayProfileName,
           mode: data.detectedMode || 'DISPENSING_CHECK',
           verdict:
             data.overallSafetyVerdict ||
@@ -163,6 +177,17 @@ export default function VerifyMedicinePage() {
     } finally {
       setIsVerifying(false);
     }
+  };
+
+  const handleRunVerification = async () => {
+    if (!canVerify || isVerifying) return;
+    // If checking symptoms (without just checking medicines against prescription) and no profile exists, prompt for profile first
+    if (hasSymptomInput && !hasConfiguredProfile) {
+      setPendingVerifyAfterProfile(true);
+      setIsQuickProfileOpen(true);
+      return;
+    }
+    await executeVerification();
   };
 
   const handleReset = () => {
@@ -209,6 +234,10 @@ export default function VerifyMedicinePage() {
                     profiles={profiles}
                     activeProfile={activeProfile}
                     onSelectProfile={setActiveProfileId}
+                    onOpenQuickProfile={() => {
+                      setPendingVerifyAfterProfile(false);
+                      setIsQuickProfileOpen(true);
+                    }}
                     language={language}
                   />
                 </div>
@@ -222,7 +251,7 @@ export default function VerifyMedicinePage() {
 
                 {/* Active Patient Safety Context Card (Visible on Tablet & Desktop) */}
                 <div className="hidden md:block glass-card p-5 space-y-3">
-                  {profiles.length > 0 ? (
+                  {hasConfiguredProfile ? (
                     <>
                       <div className="relative z-10 flex items-center justify-between">
                         <div className="flex items-center gap-2 text-[12px] font-semibold text-[#133829]">
@@ -288,23 +317,27 @@ export default function VerifyMedicinePage() {
                           <UserCheck className="w-4 h-4" />
                           <span>
                             {language === 'bn'
-                              ? 'সাধারণ যাচাইকরণ মোড'
-                              : 'General verification mode'}
+                              ? 'প্রেসক্রিপশন ও ঔষধ যাচাই (প্রোফাইল ছাড়াই করা যাবে)'
+                              : 'Prescription & medicine check (no profile required)'}
                           </span>
                         </div>
-                        <a
-                          href="/profiles"
-                          className="text-[12px] font-semibold text-[#133829] hover:underline"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPendingVerifyAfterProfile(false);
+                            setIsQuickProfileOpen(true);
+                          }}
+                          className="text-[12px] font-semibold text-[#133829] hover:underline cursor-pointer"
                         >
                           {language === 'bn'
-                            ? '+ প্রোফাইল যোগ করুন'
-                            : '+ Add profile'}
-                        </a>
+                            ? '+ প্রোফাইল তৈরি করুন'
+                            : '+ Create profile'}
+                        </button>
                       </div>
                       <p className="text-[12px] text-[#53645C] leading-snug">
                         {language === 'bn'
-                          ? 'বয়স, দীর্ঘমেয়াদী রোগ বা অ্যালার্জি অনুযায়ী ঔষধের ঝুঁকি যাচাই করতে পরিবারের সদস্য যোগ করুন।'
-                          : 'Add a family member profile to cross-check medicines against age, chronic conditions, and allergies.'}
+                          ? 'প্রেসক্রিপশনের সাথে ঔষধ মেলানোর জন্য কোনো প্রোফাইল লাগবে না। তবে লক্ষণ যাচাই করতে সংক্ষিপ্ত প্রোফাইল নির্বাচন করুন।'
+                          : 'You can verify your medicines with your prescription directly without a profile. To check symptoms, select or create a profile.'}
                       </p>
                     </div>
                   )}
@@ -345,8 +378,8 @@ export default function VerifyMedicinePage() {
               <div className="space-y-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#E4EAE6] shadow-2xs">
                 <p className="block text-[12px] font-semibold uppercase tracking-wider text-[#64706A]">
                   {language === 'bn'
-                    ? 'আপনার লক্ষণের সাথে ঔষধগুলো মিলিয়ে দেখুন'
-                    : 'Verify your symptoms with the medicines'}
+                    ? 'আপনার ঔষধ যাচাই করুন'
+                    : 'Verify your medicines'}
                 </p>
 
                 <VoiceSymptomBar
@@ -361,8 +394,8 @@ export default function VerifyMedicinePage() {
                   language={language}
                   placeholder={
                     language === 'bn'
-                      ? 'আপনার লক্ষণ বলুন বা লিখুন...'
-                      : 'Write or speak your symptoms...'
+                      ? 'আপনার লক্ষণ বা ঔষধের নাম বলুন বা লিখুন...'
+                      : 'Write or speak your medicines or symptoms...'
                   }
                 />
 
@@ -416,7 +449,7 @@ export default function VerifyMedicinePage() {
               </div>
             </div>
 
-            {/* Right Column on Tablet & Desktop: Glassmorphic Concentric Circle Camera & 12-Image Upload Studio */}
+            {/* Right Column on Tablet & Desktop: Concentric Circle Camera & 12-Image Upload Studio */}
             <div className="hidden md:flex md:col-span-6 flex-col justify-center min-h-[430px]">
               <SmartUploadTray
                 images={images}
@@ -428,6 +461,34 @@ export default function VerifyMedicinePage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <QuickProfileModal
+        isOpen={isQuickProfileOpen}
+        onClose={() => {
+          setIsQuickProfileOpen(false);
+          setPendingVerifyAfterProfile(false);
+        }}
+        profiles={profiles}
+        language={language}
+        onSelectExistingProfile={(id) => {
+          setActiveProfileId(id);
+          setIsQuickProfileOpen(false);
+          const chosen = profiles.find((p) => p.id === id);
+          if (pendingVerifyAfterProfile && chosen) {
+            setPendingVerifyAfterProfile(false);
+            void executeVerification(chosen);
+          }
+        }}
+        onSaveNewProfile={(newProfile) => {
+          upsertProfile(newProfile);
+          setActiveProfileId(newProfile.id);
+          setIsQuickProfileOpen(false);
+          if (pendingVerifyAfterProfile) {
+            setPendingVerifyAfterProfile(false);
+            void executeVerification(newProfile);
+          }
+        }}
+      />
     </GlassContainer>
   );
 }

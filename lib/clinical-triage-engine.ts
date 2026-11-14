@@ -3101,6 +3101,77 @@ export function parseLiveWebSpecialistsJson(
     .filter((doc): doc is SpecialistDoctorItem => doc !== null);
 }
 
+const SYMPTOM_PHRASE_BN_MAP: Array<[RegExp, string]> = [
+  [/Severe pain in right hypochondrium \(upper right abdomen\)/gi, 'পেটের ডান দিকে উপরিভাগে তীব্র ব্যথা'],
+  [/pain in right hypochondrium \(upper right abdomen\)/gi, 'পেটের ডান দিকে উপরিভাগে ব্যথা'],
+  [/Severe pain in epigastric region \(upper central abdomen\)/gi, 'পেটের উপরিভাগে মাঝখানে তীব্র ব্যথা'],
+  [/pain in epigastric region \(upper central abdomen\)/gi, 'পেটের উপরিভাগে মাঝখানে ব্যথা'],
+  [/Severe pain in central \/ retrosternal chest/gi, 'বুকের মাঝখানে তীব্র ব্যথা'],
+  [/pain in central \/ retrosternal chest/gi, 'বুকের মাঝখানে ব্যথা'],
+  [/Severe pain in lower abdomen \/ suprapubic/gi, 'তলপেটে তীব্র ব্যথা'],
+  [/pain in lower abdomen \/ suprapubic/gi, 'তলপেটে ব্যথা'],
+  [/Acute pain \/ discomfort/gi, 'তীব্র ব্যথা ও অস্বস্তি'],
+  [/Vomiting \(bilious \/ greenish-yellow fluid\)/gi, 'বমি (পিত্তমিশ্রিত সবুজ-হলুদ তরল)'],
+  [/Vomiting \(blood-stained \/ coffee-ground \(hematemesis\)\)/gi, 'রক্তমিশ্রিত বমি'],
+  [/High-grade fever with chills and rigors/gi, 'কাঁপুনিসহ তীব্র জ্বর'],
+  [/Acute watery diarrhea/gi, 'পাতলা পায়খানা (ডায়রিয়া)'],
+  [/Burning micturition \(Dysuria\)/gi, 'প্রস্রাবে জ্বালাপোড়া'],
+  [/Right upper abdominal pain/gi, 'পেটের ডান দিকে উপরিভাগে ব্যথা'],
+  [/Pain in the right upper abdomen/gi, 'পেটের ডান দিকে উপরিভাগে ব্যথা'],
+  [/Right upper belly pain/gi, 'পেটের ডান দিকে ব্যথা'],
+  [/Burning pain and gas in upper stomach/gi, 'পেটের উপরিভাগে জ্বালাপোড়া ও গ্যাস'],
+  [/Burning pain in upper stomach/gi, 'পেটের উপরিভাগে জ্বালাপোড়া'],
+  [/Stomach burning \/ gas/gi, 'পেট জ্বালাপোড়া / গ্যাস'],
+  [/Central chest tightness and discomfort/gi, 'বুকের মাঝখানে চাপ ও অস্বস্তি'],
+  [/Central chest tightness/gi, 'বুকের মাঝখানে চাপ'],
+  [/Chest tightness/gi, 'বুক চাপ'],
+  [/Cough and cold/gi, 'কাশি ও সর্দি'],
+  [/Cough & cold/gi, 'কাশি ও সর্দি'],
+  [/Nausea and vomiting/gi, 'বমি ভাব ও বমি'],
+  [/Vomiting \/ Nausea/gi, 'বমি ভাব'],
+  [/Vomiting/gi, 'বমি'],
+  [/Headache/gi, 'মাথাব্যথা'],
+  [/Dizziness/gi, 'মাথা ঘোরা'],
+  [/Fever/gi, 'জ্বর'],
+  [/Less than 24 hours/gi, '২৪ ঘণ্টার কম'],
+  [/2–3 days/gi, '২–৩ দিন'],
+  [/2-3 days/gi, '২–৩ দিন'],
+  [/4–7 days/gi, '৪–৭ দিন'],
+  [/4-7 days/gi, '৪–৭ দিন'],
+  [/More than 1 week/gi, '১ সপ্তাহের বেশি'],
+  [/Not specified \(assumed recent onset\)/gi, 'সময় উল্লেখ নেই (সাম্প্রতিক ধরে নেওয়া হয়েছে)'],
+  [/Duration not stated/gi, 'সময় উল্লেখ নেই'],
+];
+
+export function translateSymptomPhraseBn(text: string): string {
+  if (!text) return '';
+  let out = text;
+  for (const [pattern, bn] of SYMPTOM_PHRASE_BN_MAP) {
+    out = out.replace(pattern, bn);
+  }
+  return out;
+}
+
+export function translateClinicalAssumptionBn(text: string): string {
+  if (!text) return '';
+  if (/didn't mention how many days/i.test(text)) {
+    return 'আপনি কতদিন ধরে এই সমস্যায় ভুগছেন তা উল্লেখ করেননি, তাই আমরা এটিকে সাম্প্রতিক সমস্যা হিসেবে ধরে নিয়েছি।';
+  }
+  if (/didn't mention if you have a fever/i.test(text)) {
+    return 'আপনি জ্বরের কথা উল্লেখ করেননি, তাই আমরা ধরে নিয়েছি বর্তমানে তীব্র জ্বর বা কাঁপুনি নেই।';
+  }
+  if (/didn't mention vomiting/i.test(text)) {
+    return 'আপনি বমির কথা উল্লেখ করেননি, তাই আমরা ধরে নিয়েছি তীব্র বা বারবার বমি হচ্ছে না।';
+  }
+  if (/long-term health conditions weren't selected/i.test(text)) {
+    return 'দীর্ঘমেয়াদী রোগের তথ্য নির্বাচন করা হয়নি, তাই আমরা ধরে নিয়েছি আপনার ডায়াবেটিস বা উচ্চ রক্তচাপের মতো দীর্ঘমেয়াদী রোগ নেই।';
+  }
+  if (/medicine allergies weren't selected/i.test(text)) {
+    return 'ঔষধের অ্যালার্জির তথ্য দেওয়া হয়নি, তাই আমরা ধরে নিয়েছি আপনার কোনো ঔষধে গুরুতর অ্যালার্জি নেই।';
+  }
+  return text;
+}
+
 /**
  * Converts a completed `ClinicalCaseSheet` into a rich `ClinicalAuditResponse`
  * so Check-Up histories render with full triage details in Recent Checks (`VerdictDashboard`).
@@ -3123,8 +3194,15 @@ export function caseSheetToClinicalAuditResponse(
         ? 'ALL_SAFE'
         : 'CAUTION_NEEDED';
 
-  const symptomSummary = sheet.chiefComplaints
-    .map((c) => `${c.symptom} (${c.duration})`)
+  const symptomSummaryEn = sheet.chiefComplaints
+    .map((c) => (c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`))
+    .join(' · ');
+  const symptomSummaryBn = sheet.chiefComplaints
+    .map((c) =>
+      c.durationAssumed
+        ? translateSymptomPhraseBn(c.symptom)
+        : `${translateSymptomPhraseBn(c.symptom)} (${translateSymptomPhraseBn(c.duration)})`
+    )
     .join(' · ');
 
   const likelyCauses = sheet.triageOutput.differentialDiagnoses.map((d) => ({
@@ -3166,11 +3244,13 @@ export function caseSheetToClinicalAuditResponse(
     overallSafetyVerdict,
     overallTitleEn:
       sheet.patientStatement ||
-      symptomSummary ||
+      symptomSummaryEn ||
       sheet.triageOutput.urgencyHeadlineEn,
     overallTitleBn:
-      sheet.patientStatement ||
-      symptomSummary ||
+      (sheet.patientStatement
+        ? translateSymptomPhraseBn(sheet.patientStatement)
+        : '') ||
+      symptomSummaryBn ||
       sheet.triageOutput.urgencyHeadlineBn,
     overallSummaryEn: sheet.triageOutput.urgencyHeadlineEn,
     overallSummaryBn: sheet.triageOutput.urgencyHeadlineBn,
@@ -3187,6 +3267,7 @@ export function caseSheetToClinicalAuditResponse(
         urg === 'RED' ? 'EMERGENCY' : urg === 'GREEN' ? 'ROUTINE' : 'SOON',
       urgencyLevel:
         urg === 'RED' ? 'EMERGENCY' : urg === 'GREEN' ? 'ROUTINE' : 'SOON',
+      recommendedSpecialtyKey: sheet.triageOutput.recommendedSpecialtyKey,
       recommendedDepartmentEn: sheet.triageOutput.recommendedSpecialtyTitleEn,
       recommendedDepartmentBn: sheet.triageOutput.recommendedSpecialtyTitleBn,
       recommendedSpecialistEn: sheet.triageOutput.recommendedSpecialtyTitleEn,

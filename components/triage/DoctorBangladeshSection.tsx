@@ -307,48 +307,79 @@ export function DoctorBangladeshSection({
       : recommendedSpecialtyTitleEn || activeSpecMeta.titleEn;
 
   return (
-    <div className="bg-white rounded-3xl p-4 sm:p-6 border border-[#E4EAE6] space-y-4">
-      {/* STEP 1: Clear Callout — Which Specialist to Consult + Custom Division Selector */}
+    <div
+      id="specialist-finder-section"
+      className="bg-white rounded-3xl p-4 sm:p-6 border border-[#E4EAE6] space-y-4 scroll-mt-20"
+    >
+      {/* STEP 1: Clear Callout — Which Specialist to Consult + Custom District Selector */}
       <div className="rounded-2xl bg-[#EAF0EC] p-4 sm:p-5 border border-[#133829]/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-2xl bg-[#133829] text-white flex items-center justify-center shrink-0 mt-0.5">
             <Stethoscope className="w-5 h-5" />
           </div>
-          <div className="space-y-0.5 min-w-0">
+          <div className="space-y-1 min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#53645C]">
               {language === 'bn'
-                ? 'আপনার যে বিশেষজ্ঞ ডাক্তার দেখানো উচিত'
-                : 'Doctor you should consult'}
+                ? 'পরামর্শকৃত বিশেষজ্ঞ (Recommended Specialist)'
+                : 'Recommended Specialist'}
             </p>
             <h2 className="text-[18px] sm:text-[21px] font-bold text-[#133829] leading-snug break-words">
               {displaySpecialtyTitle}
             </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('top_doctors');
+                void fetchDoctors(
+                  recommendedSpecialtyKey,
+                  activeCitySlug,
+                  patientCoords,
+                  true
+                );
+              }}
+              className="inline-flex items-center gap-1.5 mt-1 px-3 py-1 rounded-full bg-[#133829] hover:bg-[#0e2a1f] text-white text-[11px] font-semibold transition-colors cursor-pointer"
+            >
+              <Stethoscope className="w-3 h-3" />
+              <span>
+                {language === 'bn'
+                  ? `সরাসরি ${displaySpecialtyTitle} খুঁজুন`
+                  : `Look for ${displaySpecialtyTitle}`}
+              </span>
+            </button>
           </div>
         </div>
 
-        {/* Custom Division & Medical Hub Selector + Refresh */}
+        {/* Custom District Selector + Refresh */}
         <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
           <DivisionSelector
             value={activeCitySlug}
-            onChange={(slug, _division, detectedCoords, areaLabel) => {
+            onChange={(slug, _division, detectedResult) => {
               onChangeCitySlug(slug);
               const meta = getCityHubMetadata(slug);
-              if (detectedCoords) {
-                setPatientCoords(detectedCoords);
+              if (detectedResult?.coords) {
+                setPatientCoords(detectedResult.coords);
+                setDetectedAreaLabel(
+                  language === 'bn'
+                    ? detectedResult.areaLabelBn
+                    : detectedResult.areaLabelEn
+                );
+                setLocationSource(
+                  detectedResult.source === 'fallback'
+                    ? 'default'
+                    : detectedResult.source
+                );
               } else {
                 setPatientCoords({ lat: meta.centerLat, lng: meta.centerLng });
-              }
-              if (areaLabel) {
-                setDetectedAreaLabel(areaLabel);
-                setLocationSource('gps');
-              } else {
-                setDetectedAreaLabel(`${meta.labelEn} (${meta.division})`);
+                setDetectedAreaLabel(
+                  language === 'bn'
+                    ? `${meta.labelBn} জেলা`
+                    : `${meta.labelEn} District`
+                );
               }
             }}
-            detectedAreaLabel={detectedAreaLabel}
             language={language}
             includeDistrictHubs
-            variant="card-button"
+            variant="pill"
           />
 
           <button
@@ -447,8 +478,8 @@ export function DoctorBangladeshSection({
           <span className="font-semibold text-[#111815] truncate">
             {detectedAreaLabel ||
               (language === 'bn'
-                ? `${activeCityMeta.labelBn} বিভাগ`
-                : `${activeCityMeta.labelEn} Division`)}
+                ? `${activeCityMeta.labelBn} জেলা`
+                : `${activeCityMeta.labelEn} District`)}
           </span>
           <span className="px-2 py-0.5 rounded-full bg-white border border-[#E4EAE6] text-[#133829] text-[10px] font-bold shrink-0">
             {language === 'bn'
@@ -894,7 +925,7 @@ export function DoctorBangladeshSection({
                       onChange={(e) => setRosterSearchQuery(e.target.value)}
                       placeholder={
                         language === 'bn'
-                          ? 'ডাক্তারের নাম বা বিভাগ খুঁজুন...'
+                          ? 'ডাক্তারের নাম বা বিশেষজ্ঞতা খুঁজুন...'
                           : 'Search doctors in this clinic...'
                       }
                       className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] focus:outline-none focus:border-[#133829]"

@@ -34,18 +34,6 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const profile = body?.profile || body?.patientProfile;
-
-    if (!profile) {
-      return NextResponse.json(
-        {
-          error:
-            'অনুগ্রহ করে রোগীর প্রোফাইল নির্বাচন করুন (Missing patient profile in request payload).',
-        },
-        { status: 400 }
-      );
-    }
-
     const rawImages = Array.isArray(body.images) ? body.images.slice(0, 12) : [];
     const voiceAudio =
       body.voiceAudio ||
@@ -56,6 +44,18 @@ export async function POST(req: NextRequest) {
           }
         : undefined);
     const symptomText = (body.symptomText || body.symptomsText || '').trim();
+
+    const profile = body?.profile ||
+      body?.patientProfile || {
+        id: 'prescription_only',
+        name: 'Prescription Check',
+        relation: 'Self',
+        age: 30,
+        gender: 'Female',
+        pregnancyOrLactation: false,
+        chronicConditions: [],
+        allergies: [],
+      };
 
     if (rawImages.length === 0 && !voiceAudio?.base64Data && !symptomText) {
       return NextResponse.json(

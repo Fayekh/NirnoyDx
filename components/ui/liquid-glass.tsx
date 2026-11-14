@@ -323,6 +323,7 @@ interface ProfileSelectorPillProps {
   profiles: PatientProfile[];
   activeProfile: PatientProfile;
   onSelectProfile: (id: string) => void;
+  onOpenQuickProfile?: () => void;
   language?: 'bn' | 'en';
 }
 
@@ -330,6 +331,7 @@ export function ProfileSelectorPill({
   profiles,
   activeProfile,
   onSelectProfile,
+  onOpenQuickProfile,
   language = 'en',
 }: ProfileSelectorPillProps) {
   const [open, setOpen] = useState(false);
@@ -359,7 +361,13 @@ export function ProfileSelectorPill({
     <div ref={dropdownRef} className="relative inline-block">
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          if (!hasMembers && onOpenQuickProfile) {
+            onOpenQuickProfile();
+            return;
+          }
+          setOpen((prev) => !prev);
+        }}
         aria-expanded={open}
         aria-label="Select patient profile"
         className="bg-white rounded-full py-1.5 pl-1.5 pr-3.5 border border-[#E4EAE6] shadow-2xs inline-flex items-center gap-2 hover:border-[#133829]/40 transition-colors cursor-pointer"
@@ -378,7 +386,9 @@ export function ProfileSelectorPill({
           </>
         ) : (
           <span className="text-xs sm:text-sm font-semibold text-[#111815] leading-none">
-            {language === 'bn' ? 'রোগীর প্রোফাইল যোগ করুন' : 'Add patient profile'}
+            {language === 'bn'
+              ? 'প্রোফাইল তৈরি / নির্বাচন করুন'
+              : 'Create / Select Profile'}
           </span>
         )}
         <ChevronDown
@@ -437,8 +447,8 @@ export function ProfileSelectorPill({
                           {prof.chronicConditions.length > 0
                             ? prof.chronicConditions.join(' · ')
                             : language === 'bn'
-                            ? 'সাধারণ প্রোফাইল'
-                            : 'No chronic conditions'}
+                              ? 'সাধারণ প্রোফাইল'
+                              : 'No chronic conditions'}
                         </p>
                       </div>
                     </div>
@@ -457,6 +467,23 @@ export function ProfileSelectorPill({
             )}
 
             <div className={cn(hasMembers && 'border-t border-[#E4EAE6] pt-1 mt-1')}>
+              {onOpenQuickProfile ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenQuickProfile();
+                  }}
+                  className="w-full flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#133829] hover:bg-[#EAF0EC]/60 transition-colors cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>
+                    {language === 'bn'
+                      ? 'নতুন প্রোফাইল তৈরি করুন'
+                      : 'Create new profile'}
+                  </span>
+                </button>
+              ) : null}
               <Link
                 href="/profiles"
                 onClick={() => setOpen(false)}
