@@ -124,9 +124,7 @@ export function DivisionSelector({
 
   const handleSelectItem = (item: CityHubMetadata) => {
     onChange(item.slug, item.division);
-    setDetectedAreaText(
-      language === 'bn' ? `${item.labelBn} জেলা` : `${item.labelEn} District`
-    );
+    setDetectedAreaText(language === 'bn' ? item.labelBn : item.labelEn);
     setIsOpen(false);
   };
 
@@ -432,16 +430,6 @@ export function DivisionSelector({
           )}
         />
         <span>{language === 'bn' ? activeMeta.labelBn : activeMeta.labelEn}</span>
-        <span
-          className={cn(
-            'px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider',
-            variant === 'header-button'
-              ? 'bg-white/20 text-white'
-              : 'bg-[#EAF0EC] text-[#133829]'
-          )}
-        >
-          {language === 'bn' ? 'জেলা' : 'District'}
-        </span>
         <ChevronDown
           className={cn(
             'w-3.5 h-3.5 shrink-0',

@@ -8,6 +8,7 @@ import {
   Download,
   FileText,
   Share2,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -37,6 +38,7 @@ interface DoctorCaseSheetModalProps {
   language: 'bn' | 'en';
   onUpdateParticulars: (patch: CaseSheetParticularsPatch) => void;
   onShareCodeSaved?: (updatedSheet: ClinicalCaseSheet, synced: boolean) => void;
+  onDeleteCaseSheet?: (sheetId: string) => void;
 }
 
 /**
@@ -160,7 +162,7 @@ async function generateA4CaseSheetBlob(
 ): Promise<Blob | null> {
   const canvas = document.createElement('canvas');
   const W = 1240;
-  const H = 1754;
+  const H = 1980;
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
@@ -339,14 +341,14 @@ async function generateA4CaseSheetBlob(
 
   y += 18;
 
-  // Section 3: Medical, Surgical & Drug History
+  // Section 3: Medical, Surgical & Drug History (Stacked One After Another)
   drawSectionHeading('Medical, Surgical & Drug History');
 
   ctx.fillStyle = '#111815';
   ctx.font = '600 18px Poppins, sans-serif';
   y = drawWrappedText(
     ctx,
-    `Chronic conditions: ${honest.chronicConditionsText}     ·     Past surgery: ${honest.pastSurgeryText}`,
+    `Chronic conditions: ${honest.chronicConditionsText}`,
     padX,
     y,
     contentW,
@@ -354,7 +356,23 @@ async function generateA4CaseSheetBlob(
   );
   y = drawWrappedText(
     ctx,
-    `Regular medicines: ${honest.regularMedsText}     ·     Taken for this problem: ${honest.episodeMedsText}`,
+    `Past surgery: ${honest.pastSurgeryText}`,
+    padX,
+    y,
+    contentW,
+    28
+  );
+  y = drawWrappedText(
+    ctx,
+    `Regular medicines: ${honest.regularMedsText}`,
+    padX,
+    y,
+    contentW,
+    28
+  );
+  y = drawWrappedText(
+    ctx,
+    `Taken for this problem: ${honest.episodeMedsText}`,
     padX,
     y,
     contentW,
@@ -398,14 +416,14 @@ async function generateA4CaseSheetBlob(
 
   y += 16;
 
-  // Section 4: History of Menstruation & Obstetric History (Female)
+  // Section 4: History of Menstruation & Obstetric History (Stacked One After Another)
   if (memberProfile.sex === 'Female') {
     drawSectionHeading('History of Menstruation & Obstetric History');
     ctx.fillStyle = '#111815';
     ctx.font = '600 18px Poppins, sans-serif';
     y = drawWrappedText(
       ctx,
-      `Menstrual cycle: ${vault.femaleHistory?.cycleRegularity || 'Not mentioned'}     ·     Last menstrual period: ${vault.femaleHistory?.lmpDate || 'Not mentioned'}`,
+      `Menstrual cycle: ${vault.femaleHistory?.cycleRegularity || 'Not mentioned'}`,
       padX,
       y,
       contentW,
@@ -413,19 +431,42 @@ async function generateA4CaseSheetBlob(
     );
     y = drawWrappedText(
       ctx,
-      `Flow duration & pattern: ${vault.femaleHistory?.flowDurationDays || 'Not mentioned'}     ·     Pregnant or breastfeeding: ${memberProfile.isPregnantOrBreastfeeding ? 'Yes' : 'No'}`,
+      `Last menstrual period: ${vault.femaleHistory?.lmpDate || 'Not mentioned'}`,
       padX,
       y,
       contentW,
       28
     );
-    if (
-      vault.femaleHistory?.ageOfMenarche ||
-      vault.femaleHistory?.ageOfLastChild
-    ) {
+    y = drawWrappedText(
+      ctx,
+      `Flow duration & pattern: ${vault.femaleHistory?.flowDurationDays || 'Not mentioned'}`,
+      padX,
+      y,
+      contentW,
+      28
+    );
+    y = drawWrappedText(
+      ctx,
+      `Currently pregnant or breastfeeding: ${memberProfile.isPregnantOrBreastfeeding ? 'Yes' : 'No'}`,
+      padX,
+      y,
+      contentW,
+      28
+    );
+    if (vault.femaleHistory?.ageOfMenarche) {
       y = drawWrappedText(
         ctx,
-        `Age at menarche: ${vault.femaleHistory?.ageOfMenarche || 'Not mentioned'}     ·     Last child age: ${vault.femaleHistory?.ageOfLastChild || 'Not mentioned'}`,
+        `Age at first period (Menarche): ${vault.femaleHistory.ageOfMenarche}`,
+        padX,
+        y,
+        contentW,
+        28
+      );
+    }
+    if (vault.femaleHistory?.ageOfLastChild) {
+      y = drawWrappedText(
+        ctx,
+        `Age of last child: ${vault.femaleHistory.ageOfLastChild}`,
         padX,
         y,
         contentW,
@@ -506,6 +547,7 @@ export function DoctorCaseSheetModal({
   language,
   onUpdateParticulars,
   onShareCodeSaved,
+  onDeleteCaseSheet,
 }: DoctorCaseSheetModalProps) {
   const [occupationInput, setOccupationInput] = useState(
     memberProfile.backgroundVault.occupation || ''
@@ -769,6 +811,28 @@ export function DoctorCaseSheetModal({
                     : 'Download'}
               </span>
             </button>
+
+            {onDeleteCaseSheet && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteCaseSheet(caseSheet.id);
+                  onClose();
+                }}
+                title={
+                  language === 'bn'
+                    ? 'কেস শিট মুছে ফেলুন'
+                    : 'Delete case sheet'
+                }
+                aria-label="Delete case sheet"
+                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-[#FDE2E2] hover:bg-[#f9caca] text-[#C53030] text-[12px] font-semibold transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">
+                  {language === 'bn' ? 'মুছুন' : 'Delete'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1153,7 +1217,7 @@ export function DoctorCaseSheetModal({
               )}
             </section>
 
-            {/* Section 3: Medical, Surgical & Drug History */}
+            {/* Section 3: Medical, Surgical & Drug History (One After Another, Not Side by Side) */}
             <section className="space-y-2">
               <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
                 {language === 'bn'
@@ -1162,13 +1226,13 @@ export function DoctorCaseSheetModal({
               </h3>
 
               <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
-                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-semibold text-[#53645C]">
+                <div className="py-2 space-y-0.5">
+                  <span className="font-semibold text-[#53645C] block">
                     Chronic conditions
                   </span>
                   <span
                     className={cn(
-                      'font-bold text-right break-words',
+                      'font-bold block break-words',
                       honest.chronicConditionsText.includes('Not mentioned')
                         ? 'text-[#8A4D0B]'
                         : 'text-[#111815]'
@@ -1178,13 +1242,13 @@ export function DoctorCaseSheetModal({
                   </span>
                 </div>
 
-                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-semibold text-[#53645C]">
+                <div className="py-2 space-y-0.5">
+                  <span className="font-semibold text-[#53645C] block">
                     Past surgery
                   </span>
                   <span
                     className={cn(
-                      'font-bold text-right break-words',
+                      'font-bold block break-words',
                       honest.pastSurgeryText.includes('Not mentioned')
                         ? 'text-[#8A4D0B]'
                         : 'text-[#111815]'
@@ -1194,13 +1258,13 @@ export function DoctorCaseSheetModal({
                   </span>
                 </div>
 
-                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-semibold text-[#53645C]">
+                <div className="py-2 space-y-0.5">
+                  <span className="font-semibold text-[#53645C] block">
                     Regular medicines
                   </span>
                   <span
                     className={cn(
-                      'font-bold text-right break-words',
+                      'font-bold block break-words',
                       honest.regularMedsText.includes('Not mentioned')
                         ? 'text-[#8A4D0B]'
                         : 'text-[#111815]'
@@ -1210,13 +1274,13 @@ export function DoctorCaseSheetModal({
                   </span>
                 </div>
 
-                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-semibold text-[#53645C]">
+                <div className="py-2 space-y-0.5">
+                  <span className="font-semibold text-[#53645C] block">
                     Taken for this problem
                   </span>
                   <span
                     className={cn(
-                      'font-bold text-right break-words',
+                      'font-bold block break-words',
                       honest.episodeMedsText.includes('Not mentioned')
                         ? 'text-[#8A4D0B]'
                         : 'text-[#111815]'
@@ -1226,13 +1290,13 @@ export function DoctorCaseSheetModal({
                   </span>
                 </div>
 
-                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-semibold text-[#53645C]">
+                <div className="py-2 space-y-0.5">
+                  <span className="font-semibold text-[#53645C] block">
                     Drug allergies
                   </span>
                   <span
                     className={cn(
-                      'font-bold text-right break-words',
+                      'font-bold block break-words',
                       honest.allergyStatus === 'HAS_ALLERGY'
                         ? 'text-[#B91C1C]'
                         : honest.allergyStatus === 'CONFIRMED_NKDA'
@@ -1245,23 +1309,23 @@ export function DoctorCaseSheetModal({
                 </div>
 
                 {memberProfile.baselineLabNotes && (
-                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold text-[#53645C]">
+                  <div className="py-2 space-y-0.5">
+                    <span className="font-semibold text-[#53645C] block">
                       Recent test reports
                     </span>
-                    <span className="font-bold text-[#111815] text-right break-words">
+                    <span className="font-bold text-[#111815] block break-words">
                       {memberProfile.baselineLabNotes}
                     </span>
                   </div>
                 )}
 
-                <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-semibold text-[#53645C]">
+                <div className="py-2 space-y-0.5">
+                  <span className="font-semibold text-[#53645C] block">
                     Personal habits & family history
                   </span>
                   <span
                     className={cn(
-                      'font-bold text-right break-words',
+                      'font-bold block break-words',
                       honest.habitsAndFamilyText.includes('Not mentioned')
                         ? 'text-[#8A4D0B]'
                         : 'text-[#111815]'
@@ -1273,7 +1337,7 @@ export function DoctorCaseSheetModal({
               </div>
             </section>
 
-            {/* Section 4: History of Menstruation & Obstetric History (Female Only) */}
+            {/* Section 4: History of Menstruation & Obstetric History (Female Only, One After Another) */}
             {memberProfile.sex === 'Female' && (
               <section className="space-y-2">
                 <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
@@ -1283,13 +1347,13 @@ export function DoctorCaseSheetModal({
                 </h3>
 
                 <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
-                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold text-[#53645C]">
+                  <div className="py-2 space-y-0.5">
+                    <span className="font-semibold text-[#53645C] block">
                       Menstrual cycle
                     </span>
                     <span
                       className={cn(
-                        'font-bold text-right',
+                        'font-bold block',
                         vault.femaleHistory?.cycleRegularity
                           ? 'text-[#111815]'
                           : 'text-[#8A4D0B]'
@@ -1299,13 +1363,13 @@ export function DoctorCaseSheetModal({
                     </span>
                   </div>
 
-                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold text-[#53645C]">
+                  <div className="py-2 space-y-0.5">
+                    <span className="font-semibold text-[#53645C] block">
                       Last menstrual period
                     </span>
                     <span
                       className={cn(
-                        'font-bold text-right',
+                        'font-bold block',
                         vault.femaleHistory?.lmpDate
                           ? 'text-[#111815]'
                           : 'text-[#8A4D0B]'
@@ -1315,13 +1379,13 @@ export function DoctorCaseSheetModal({
                     </span>
                   </div>
 
-                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold text-[#53645C]">
+                  <div className="py-2 space-y-0.5">
+                    <span className="font-semibold text-[#53645C] block">
                       Flow duration & pattern
                     </span>
                     <span
                       className={cn(
-                        'font-bold text-right',
+                        'font-bold block',
                         vault.femaleHistory?.flowDurationDays
                           ? 'text-[#111815]'
                           : 'text-[#8A4D0B]'
@@ -1331,32 +1395,33 @@ export function DoctorCaseSheetModal({
                     </span>
                   </div>
 
-                  <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold text-[#53645C]">
+                  <div className="py-2 space-y-0.5">
+                    <span className="font-semibold text-[#53645C] block">
                       Currently pregnant or breastfeeding
                     </span>
-                    <span className="font-bold text-[#111815] text-right">
+                    <span className="font-bold text-[#111815] block">
                       {memberProfile.isPregnantOrBreastfeeding ? 'Yes' : 'No'}
                     </span>
                   </div>
 
-                  {(vault.femaleHistory?.ageOfMenarche ||
-                    vault.femaleHistory?.ageOfLastChild) && (
-                    <div className="py-2 flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="font-semibold text-[#53645C]">
-                        Menarche / Last child age
+                  {vault.femaleHistory?.ageOfMenarche && (
+                    <div className="py-2 space-y-0.5">
+                      <span className="font-semibold text-[#53645C] block">
+                        Age at first period (Menarche)
                       </span>
-                      <span className="font-bold text-[#111815] text-right">
-                        {[
-                          vault.femaleHistory?.ageOfMenarche
-                            ? `Menarche: ${vault.femaleHistory.ageOfMenarche}`
-                            : '',
-                          vault.femaleHistory?.ageOfLastChild
-                            ? `Last child: ${vault.femaleHistory.ageOfLastChild}`
-                            : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
+                      <span className="font-bold text-[#111815] block">
+                        {vault.femaleHistory.ageOfMenarche}
+                      </span>
+                    </div>
+                  )}
+
+                  {vault.femaleHistory?.ageOfLastChild && (
+                    <div className="py-2 space-y-0.5">
+                      <span className="font-semibold text-[#53645C] block">
+                        Age of last child
+                      </span>
+                      <span className="font-bold text-[#111815] block">
+                        {vault.femaleHistory.ageOfLastChild}
                       </span>
                     </div>
                   )}

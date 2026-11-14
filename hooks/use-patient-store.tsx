@@ -24,6 +24,8 @@ import {
   getOfflineMemberProfiles,
   saveOfflineCaseSheet,
   getOfflineCaseSheets,
+  deleteOfflineCaseSheet,
+  deleteOfflineVerdict,
 } from '@/lib/offline-cache';
 
 export const FAMILY_PROFILES_STORAGE_KEY = 'kurenix_family_profiles_v3';
@@ -105,6 +107,7 @@ interface PatientStoreContextValue {
   updateMemberCity: (city: string) => void;
   caseSheets: ClinicalCaseSheet[];
   saveCaseSheet: (sheet: ClinicalCaseSheet) => void;
+  deleteCaseSheet: (sheetId: string) => void;
   scanHistory: ScanHistoryItem[];
   saveScanToHistory: (item: ScanHistoryItem) => void;
   clearScanHistory: () => void;
@@ -358,6 +361,36 @@ export function PatientStoreProvider({
     });
   }, []);
 
+  const deleteCaseSheet = useCallback((sheetId: string) => {
+    if (!sheetId) return;
+    setCaseSheets((prev) => {
+      const next = prev.filter((s) => s.id !== sheetId);
+      try {
+        window.localStorage.setItem(
+          CASE_SHEETS_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+    setScanHistory((prev) => {
+      const next = prev.filter((item) => item.id !== sheetId);
+      try {
+        window.localStorage.setItem(
+          SCAN_HISTORY_ITEMS_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+    void deleteOfflineCaseSheet(sheetId);
+    void deleteOfflineVerdict(sheetId);
+  }, []);
+
   const saveScanToHistory = useCallback((item: ScanHistoryItem) => {
     setScanHistory((prev) => {
       const next = [item, ...prev].slice(0, 30);
@@ -420,6 +453,7 @@ export function PatientStoreProvider({
         updateMemberCity,
         caseSheets,
         saveCaseSheet,
+        deleteCaseSheet,
         scanHistory,
         saveScanToHistory,
         clearScanHistory,

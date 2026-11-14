@@ -135,6 +135,7 @@ export default function TriagePage() {
     autoEnrichProfile,
     updateMemberCity,
     saveCaseSheet,
+    deleteCaseSheet,
     saveScanToHistory,
     language,
     setPageWash,
@@ -966,6 +967,11 @@ export default function TriagePage() {
               onShareCodeSaved={(updatedSheet) => {
                 setCompletedCaseSheet(updatedSheet);
                 saveCaseSheet(updatedSheet);
+              }}
+              onDeleteCaseSheet={(sheetId) => {
+                deleteCaseSheet(sheetId);
+                setIsCaseSheetModalOpen(false);
+                handleResetAll();
               }}
             />
           </motion.div>

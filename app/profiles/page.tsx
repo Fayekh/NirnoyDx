@@ -179,6 +179,7 @@ export default function FamilyProfilesPage() {
     deleteProfile,
     caseSheets,
     saveCaseSheet,
+    deleteCaseSheet,
     scanHistory,
     clearScanHistory,
     language,
@@ -533,7 +534,7 @@ export default function FamilyProfilesPage() {
       id: `member-${new Date().getTime()}`,
       name: '',
       relation: 'Self',
-      age: 30,
+      age: 0,
       gender: 'Female',
       sex: 'Female',
       bloodGroup: '',
@@ -1238,10 +1239,17 @@ export default function FamilyProfilesPage() {
                                 </label>
                                 <input
                                   type="number"
-                                  min={0}
+                                  min={1}
                                   max={120}
                                   required
-                                  value={editingProfile.age}
+                                  value={
+                                    editingProfile.age > 0
+                                      ? editingProfile.age
+                                      : ''
+                                  }
+                                  placeholder={
+                                    language === 'bn' ? 'যেমন: ৩০' : 'e.g. 30'
+                                  }
                                   onChange={(e) =>
                                     setEditingProfile({
                                       ...editingProfile,
@@ -2470,9 +2478,8 @@ export default function FamilyProfilesPage() {
                           );
 
                           return (
-                            <button
+                            <div
                               key={sheet.id}
-                              type="button"
                               onClick={() => setSelectedCaseSheetForModal(sheet)}
                               className="card-hover-slick w-full text-left bg-white rounded-2xl p-4 border border-[#E4EAE6] flex items-start justify-between gap-3 cursor-pointer"
                             >
@@ -2526,8 +2533,31 @@ export default function FamilyProfilesPage() {
                                   ))}
                                 </div>
                               </div>
-                              <FileText className="w-4 h-4 text-[#133829] shrink-0 mt-1" />
-                            </button>
+                              <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    deleteCaseSheet(sheet.id);
+                                    if (
+                                      selectedCaseSheetForModal?.id === sheet.id
+                                    ) {
+                                      setSelectedCaseSheetForModal(null);
+                                    }
+                                  }}
+                                  title={
+                                    language === 'bn'
+                                      ? 'কেস শিট মুছে ফেলুন'
+                                      : 'Delete case sheet'
+                                  }
+                                  aria-label="Delete case sheet"
+                                  className="p-1.5 rounded-lg bg-[#F4F6F4] hover:bg-[#FDE2E2] text-[#64706A] hover:text-[#C53030] transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                                <FileText className="w-4 h-4 text-[#133829]" />
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
@@ -2762,6 +2792,10 @@ export default function FamilyProfilesPage() {
           onShareCodeSaved={(updated) => {
             saveCaseSheet(updated);
             setSelectedCaseSheetForModal(updated);
+          }}
+          onDeleteCaseSheet={(sheetId) => {
+            deleteCaseSheet(sheetId);
+            setSelectedCaseSheetForModal(null);
           }}
         />
       )}

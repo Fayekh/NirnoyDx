@@ -1809,3 +1809,64 @@ export async function getOfflineCaseSheets(
   return all;
 }
 
+/**
+ * Deletes a single ClinicalCaseSheet by ID from memory and IndexedDB.
+ */
+export async function deleteOfflineCaseSheet(sheetId: string): Promise<void> {
+  if (!sheetId) return;
+  memoryCaseSheetsMap.delete(sheetId);
+
+  const db = await openOfflineDatabase();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(CASE_SHEETS_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(CASE_SHEETS_STORE_NAME);
+      store.delete(sheetId);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+/**
+ * Deletes a single OfflineVerdictRecord by ID from memory and IndexedDB.
+ */
+export async function deleteOfflineVerdict(verdictId: string): Promise<void> {
+  if (!verdictId) return;
+  memoryVerdictsMap.delete(verdictId);
+
+  const db = await openOfflineDatabase();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(VERDICTS_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(VERDICTS_STORE_NAME);
+      store.delete(verdictId);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+

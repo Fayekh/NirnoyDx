@@ -76,14 +76,12 @@ export function QuickProfileModal({
   onSelectExistingProfile,
   onSaveNewProfile,
   language,
-  reasonMessageEn,
-  reasonMessageBn,
 }: QuickProfileModalProps) {
   const [mode, setMode] = useState<'select' | 'create'>(
     profiles.length > 0 ? 'select' : 'create'
   );
   const [name, setName] = useState('');
-  const [age, setAge] = useState<string>('30');
+  const [age, setAge] = useState<string>('');
   const [gender, setGender] = useState<'Female' | 'Male' | 'Other'>('Female');
   const [citySlug, setCitySlug] =
     useState<DoctorBangladeshCitySlug>('rajshahi');
@@ -91,27 +89,50 @@ export function QuickProfileModal({
   const [cycleRegularity, setCycleRegularity] = useState<string>('');
   const [conditions, setConditions] = useState<string[]>([]);
   const [conditionsConfirmedNone, setConditionsConfirmedNone] = useState(false);
+  const [customConditionInput, setCustomConditionInput] = useState('');
   const [allergies, setAllergies] = useState<string[]>([]);
   const [allergiesConfirmedNone, setAllergiesConfirmedNone] = useState(false);
+  const [customAllergyInput, setCustomAllergyInput] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const effectiveMode = profiles.length === 0 ? 'create' : mode;
-  const numericAge = Number(age) || 0;
+  const trimmedAge = age.trim();
+  const numericAge = trimmedAge ? Number(trimmedAge) : 0;
 
   const toggleCondition = (val: string) => {
     setConditionsConfirmedNone(false);
+    if (errorText) setErrorText(null);
     setConditions((prev) =>
       prev.includes(val) ? prev.filter((c) => c !== val) : [...prev, val]
     );
   };
 
+  const handleAddCustomCondition = () => {
+    const val = customConditionInput.trim();
+    if (!val) return;
+    setConditionsConfirmedNone(false);
+    if (errorText) setErrorText(null);
+    setConditions((prev) => (prev.includes(val) ? prev : [...prev, val]));
+    setCustomConditionInput('');
+  };
+
   const toggleAllergy = (val: string) => {
     setAllergiesConfirmedNone(false);
+    if (errorText) setErrorText(null);
     setAllergies((prev) =>
       prev.includes(val) ? prev.filter((a) => a !== val) : [...prev, val]
     );
+  };
+
+  const handleAddCustomAllergy = () => {
+    const val = customAllergyInput.trim();
+    if (!val) return;
+    setAllergiesConfirmedNone(false);
+    if (errorText) setErrorText(null);
+    setAllergies((prev) => (prev.includes(val) ? prev : [...prev, val]));
+    setCustomAllergyInput('');
   };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
@@ -125,11 +146,45 @@ export function QuickProfileModal({
       );
       return;
     }
-    if (!age || numericAge < 0 || numericAge > 120) {
+    if (!trimmedAge || Number.isNaN(numericAge) || numericAge <= 0 || numericAge > 120) {
       setErrorText(
         language === 'bn'
           ? 'অনুগ্রহ করে সঠিক বয়স লিখুন'
           : 'Please enter a valid age'
+      );
+      return;
+    }
+
+    const finalConditions = [...conditions];
+    if (
+      customConditionInput.trim() &&
+      !finalConditions.includes(customConditionInput.trim())
+    ) {
+      finalConditions.push(customConditionInput.trim());
+    }
+
+    const finalAllergies = [...allergies];
+    if (
+      customAllergyInput.trim() &&
+      !finalAllergies.includes(customAllergyInput.trim())
+    ) {
+      finalAllergies.push(customAllergyInput.trim());
+    }
+
+    if (finalConditions.length === 0 && !conditionsConfirmedNone) {
+      setErrorText(
+        language === 'bn'
+          ? 'অনুগ্রহ করে দীর্ঘমেয়াদী রোগ নির্বাচন করুন অথবা "দীর্ঘমেয়াদী রোগ নেই" চাপুন'
+          : 'Please select chronic conditions or tap "No Chronic Conditions"'
+      );
+      return;
+    }
+
+    if (finalAllergies.length === 0 && !allergiesConfirmedNone) {
+      setErrorText(
+        language === 'bn'
+          ? 'অনুগ্রহ করে ঔষধে অ্যালার্জি নির্বাচন করুন অথবা "ঔষধে অ্যালার্জি নেই" চাপুন'
+          : 'Please select drug allergies or tap "No Drug Allergies"'
       );
       return;
     }
@@ -154,13 +209,13 @@ export function QuickProfileModal({
       preferredCitySlug: cityMeta.slug,
       pregnancyOrLactation: gender === 'Female' ? isPregnant : false,
       isPregnantOrBreastfeeding: gender === 'Female' ? isPregnant : false,
-      chronicConditions: conditions,
-      conditions,
+      chronicConditions: finalConditions,
+      conditions: finalConditions,
       conditionsConfirmedNone:
-        conditions.length === 0 ? conditionsConfirmedNone : false,
-      allergies,
+        finalConditions.length === 0 ? conditionsConfirmedNone : false,
+      allergies: finalAllergies,
       allergiesConfirmedNone:
-        allergies.length === 0 ? allergiesConfirmedNone : false,
+        finalAllergies.length === 0 ? allergiesConfirmedNone : false,
       regularMedications: [],
       regularMedsConfirmedNone: false,
       surgeriesConfirmedNone: false,
@@ -172,8 +227,18 @@ export function QuickProfileModal({
 
     onSaveNewProfile(newProfile);
     setName('');
+    setAge('');
+    setCustomConditionInput('');
+    setCustomAllergyInput('');
     setErrorText(null);
   };
+
+  const customConditionsList = conditions.filter(
+    (c) => !QUICK_CONDITIONS.some((preset) => preset.value === c)
+  );
+  const customAllergiesList = allergies.filter(
+    (a) => !QUICK_ALLERGIES.some((preset) => preset.value === a)
+  );
 
   const modalBody = (
     <div
@@ -204,13 +269,6 @@ export function QuickProfileModal({
                     ? 'রোগীর প্রোফাইল তৈরি করুন'
                     : 'Create Patient Profile'}
               </h3>
-              <p className="text-[11px] text-white/80 truncate">
-                {language === 'bn'
-                  ? reasonMessageBn ||
-                    'সঠিক স্বাস্থ্য বিশ্লেষণের জন্য ন্যূনতম তথ্য দিন'
-                  : reasonMessageEn ||
-                    'Essential details required for accurate clinical analysis'}
-              </p>
             </div>
           </div>
 
@@ -348,10 +406,14 @@ export function QuickProfileModal({
                   <input
                     type="number"
                     required
-                    min={0}
+                    min={1}
                     max={120}
                     value={age}
-                    onChange={(e) => setAge(e.target.value)}
+                    onChange={(e) => {
+                      setAge(e.target.value);
+                      if (errorText) setErrorText(null);
+                    }}
+                    placeholder={language === 'bn' ? 'যেমন: ৩০' : 'e.g. 30'}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[14px] text-[#111815] tabular-nums focus:outline-none focus:border-[#133829]"
                   />
                 </div>
@@ -410,87 +472,90 @@ export function QuickProfileModal({
               </div>
 
               {/* Female-specific quick toggle */}
-              {gender === 'Female' && numericAge >= 12 && numericAge <= 55 && (
-                <div className="rounded-2xl bg-[#F4F6F4] p-3.5 border border-[#E4EAE6] space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setIsPregnant(!isPregnant)}
-                    className={cn(
-                      'w-full flex items-center justify-between px-3 py-2 rounded-xl border text-[12px] font-semibold transition-colors cursor-pointer',
-                      isPregnant
-                        ? 'bg-[#FBF0D1] border-[#B46914] text-[#111815]'
-                        : 'bg-white border-[#E4EAE6] text-[#53645C]'
-                    )}
-                  >
-                    <span>
-                      {language === 'bn'
-                        ? 'বর্তমানে গর্ভবতী বা স্তন্যদানকারী মা?'
-                        : 'Currently pregnant or breastfeeding?'}
-                    </span>
-                    <span
+              {gender === 'Female' &&
+                (!trimmedAge || (numericAge >= 12 && numericAge <= 55)) && (
+                  <div className="rounded-2xl bg-[#F4F6F4] p-3.5 border border-[#E4EAE6] space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsPregnant(!isPregnant)}
                       className={cn(
-                        'px-2.5 py-0.5 rounded-full text-[11px] font-bold',
+                        'w-full flex items-center justify-between px-3 py-2 rounded-xl border text-[12px] font-semibold transition-colors cursor-pointer',
                         isPregnant
-                          ? 'bg-[#B46914] text-white'
-                          : 'bg-[#F4F6F4] text-[#64706A]'
+                          ? 'bg-[#FBF0D1] border-[#B46914] text-[#111815]'
+                          : 'bg-white border-[#E4EAE6] text-[#53645C]'
                       )}
                     >
-                      {isPregnant
-                        ? language === 'bn'
-                          ? 'হ্যাঁ'
-                          : 'Yes'
-                        : language === 'bn'
-                          ? 'না'
-                          : 'No'}
-                    </span>
-                  </button>
+                      <span>
+                        {language === 'bn'
+                          ? 'বর্তমানে গর্ভবতী বা স্তন্যদানকারী মা?'
+                          : 'Currently pregnant or breastfeeding?'}
+                      </span>
+                      <span
+                        className={cn(
+                          'px-2.5 py-0.5 rounded-full text-[11px] font-bold',
+                          isPregnant
+                            ? 'bg-[#B46914] text-white'
+                            : 'bg-[#F4F6F4] text-[#64706A]'
+                        )}
+                      >
+                        {isPregnant
+                          ? language === 'bn'
+                            ? 'হ্যাঁ'
+                            : 'Yes'
+                          : language === 'bn'
+                            ? 'না'
+                            : 'No'}
+                      </span>
+                    </button>
 
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-[11px] font-semibold text-[#53645C]">
-                      {language === 'bn'
-                        ? 'মাসিক চক্র (ঐচ্ছিক):'
-                        : 'Menstrual cycle (optional):'}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {(['Regular', 'Irregular', 'Menopause'] as const).map(
-                        (cyc) => (
-                          <button
-                            key={cyc}
-                            type="button"
-                            onClick={() =>
-                              setCycleRegularity(
-                                cycleRegularity === cyc ? '' : cyc
-                              )
-                            }
-                            className={cn(
-                              'px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer',
-                              cycleRegularity === cyc
-                                ? 'bg-[#133829] text-white border-[#133829]'
-                                : 'bg-white text-[#53645C] border-[#E4EAE6]'
-                            )}
-                          >
-                            {cyc}
-                          </button>
-                        )
-                      )}
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[11px] font-semibold text-[#53645C]">
+                        {language === 'bn'
+                          ? 'মাসিক চক্র (ঐচ্ছিক):'
+                          : 'Menstrual cycle (optional):'}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {(['Regular', 'Irregular', 'Menopause'] as const).map(
+                          (cyc) => (
+                            <button
+                              key={cyc}
+                              type="button"
+                              onClick={() =>
+                                setCycleRegularity(
+                                  cycleRegularity === cyc ? '' : cyc
+                                )
+                              }
+                              className={cn(
+                                'px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer',
+                                cycleRegularity === cyc
+                                  ? 'bg-[#133829] text-white border-[#133829]'
+                                  : 'bg-white text-[#53645C] border-[#E4EAE6]'
+                              )}
+                            >
+                              {cyc}
+                            </button>
+                          )
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* Quick Chronic Conditions (Optional) */}
-              <div className="space-y-2 border-t border-[#E4EAE6] pt-3">
+              {/* Required: Chronic Conditions */}
+              <div className="space-y-2.5 border-t border-[#E4EAE6] pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
                     {language === 'bn'
-                      ? 'দীর্ঘমেয়াদী রোগ (ঐচ্ছিক)'
-                      : 'Chronic Conditions (Optional)'}
+                      ? 'দীর্ঘমেয়াদী রোগ *'
+                      : 'Chronic Conditions *'}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       setConditions([]);
+                      setCustomConditionInput('');
                       setConditionsConfirmedNone(!conditionsConfirmedNone);
+                      if (errorText) setErrorText(null);
                     }}
                     className={cn(
                       'px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer inline-flex items-center gap-1',
@@ -507,6 +572,7 @@ export function QuickProfileModal({
                     </span>
                   </button>
                 </div>
+
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_CONDITIONS.map((c) => {
                     const active = conditions.includes(c.value);
@@ -528,22 +594,65 @@ export function QuickProfileModal({
                       </button>
                     );
                   })}
+                  {customConditionsList.map((customCond) => (
+                    <button
+                      key={customCond}
+                      type="button"
+                      onClick={() => toggleCondition(customCond)}
+                      className="px-2.5 py-1 rounded-full text-[11px] font-medium border bg-[#133829] text-white border-[#133829] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>{customCond}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={customConditionInput}
+                    onChange={(e) => {
+                      setCustomConditionInput(e.target.value);
+                      if (errorText) setErrorText(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomCondition();
+                      }
+                    }}
+                    placeholder={
+                      language === 'bn'
+                        ? 'অন্যান্য দীর্ঘমেয়াদী রোগ লিখুন...'
+                        : 'Add other chronic condition...'
+                    }
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] focus:outline-none focus:border-[#133829]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomCondition}
+                    className="px-3 py-1.5 rounded-xl bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white text-[12px] font-semibold transition-colors cursor-pointer shrink-0"
+                  >
+                    {language === 'bn' ? '+ যোগ করুন' : '+ Add'}
+                  </button>
                 </div>
               </div>
 
-              {/* Quick Drug Allergies (Optional) */}
-              <div className="space-y-2 border-t border-[#E4EAE6] pt-3">
+              {/* Required: Drug Allergies */}
+              <div className="space-y-2.5 border-t border-[#E4EAE6] pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
                     {language === 'bn'
-                      ? 'ঔষধে অ্যালার্জি (ঐচ্ছিক)'
-                      : 'Drug Allergies (Optional)'}
+                      ? 'ঔষধে অ্যালার্জি *'
+                      : 'Drug Allergies *'}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       setAllergies([]);
+                      setCustomAllergyInput('');
                       setAllergiesConfirmedNone(!allergiesConfirmedNone);
+                      if (errorText) setErrorText(null);
                     }}
                     className={cn(
                       'px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer inline-flex items-center gap-1',
@@ -560,6 +669,7 @@ export function QuickProfileModal({
                     </span>
                   </button>
                 </div>
+
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_ALLERGIES.map((a) => {
                     const active = allergies.includes(a.value);
@@ -579,6 +689,47 @@ export function QuickProfileModal({
                       </button>
                     );
                   })}
+                  {customAllergiesList.map((customAllergy) => (
+                    <button
+                      key={customAllergy}
+                      type="button"
+                      onClick={() => toggleAllergy(customAllergy)}
+                      className="px-2.5 py-1 rounded-full text-[11px] font-medium border bg-[#C53030] text-white border-[#C53030] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>{customAllergy}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={customAllergyInput}
+                    onChange={(e) => {
+                      setCustomAllergyInput(e.target.value);
+                      if (errorText) setErrorText(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomAllergy();
+                      }
+                    }}
+                    placeholder={
+                      language === 'bn'
+                        ? 'অন্যান্য ঔষধের অ্যালার্জি লিখুন...'
+                        : 'Add other drug allergy...'
+                    }
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] focus:outline-none focus:border-[#133829]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomAllergy}
+                    className="px-3 py-1.5 rounded-xl bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white text-[12px] font-semibold transition-colors cursor-pointer shrink-0"
+                  >
+                    {language === 'bn' ? '+ যোগ করুন' : '+ Add'}
+                  </button>
                 </div>
               </div>
 

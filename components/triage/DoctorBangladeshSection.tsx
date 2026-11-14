@@ -311,9 +311,9 @@ export function DoctorBangladeshSection({
       id="specialist-finder-section"
       className="bg-white rounded-3xl p-4 sm:p-6 border border-[#E4EAE6] space-y-4 scroll-mt-20"
     >
-      {/* STEP 1: Clear Callout — Which Specialist to Consult + Custom District Selector */}
-      <div className="rounded-2xl bg-[#EAF0EC] p-4 sm:p-5 border border-[#133829]/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-        <div className="flex items-start gap-3">
+      {/* STEP 1: Clear Callout — Which Specialist to Consult */}
+      <div className="rounded-2xl bg-[#EAF0EC] p-4 sm:p-5 border border-[#133829]/15 flex items-center justify-between gap-3.5">
+        <div className="flex items-start gap-3 min-w-0">
           <div className="w-10 h-10 rounded-2xl bg-[#133829] text-white flex items-center justify-center shrink-0 mt-0.5">
             <Stethoscope className="w-5 h-5" />
           </div>
@@ -326,61 +326,41 @@ export function DoctorBangladeshSection({
             <h2 className="text-[18px] sm:text-[21px] font-bold text-[#133829] leading-snug break-words">
               {displaySpecialtyTitle}
             </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode('top_doctors');
-                void fetchDoctors(
-                  recommendedSpecialtyKey,
-                  activeCitySlug,
-                  patientCoords,
-                  true
-                );
-              }}
-              className="inline-flex items-center gap-1.5 mt-1 px-3 py-1 rounded-full bg-[#133829] hover:bg-[#0e2a1f] text-white text-[11px] font-semibold transition-colors cursor-pointer"
-            >
-              <Stethoscope className="w-3 h-3" />
-              <span>
-                {language === 'bn'
-                  ? `সরাসরি ${displaySpecialtyTitle} খুঁজুন`
-                  : `Look for ${displaySpecialtyTitle}`}
-              </span>
-            </button>
           </div>
         </div>
 
-        {/* Custom District Selector + Refresh */}
-        <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
-          <DivisionSelector
-            value={activeCitySlug}
-            onChange={(slug, _division, detectedResult) => {
-              onChangeCitySlug(slug);
-              const meta = getCityHubMetadata(slug);
-              if (detectedResult?.coords) {
-                setPatientCoords(detectedResult.coords);
-                setDetectedAreaLabel(
-                  language === 'bn'
-                    ? detectedResult.areaLabelBn
-                    : detectedResult.areaLabelEn
-                );
-                setLocationSource(
-                  detectedResult.source === 'fallback'
-                    ? 'default'
-                    : detectedResult.source
-                );
-              } else {
-                setPatientCoords({ lat: meta.centerLat, lng: meta.centerLng });
-                setDetectedAreaLabel(
-                  language === 'bn'
-                    ? `${meta.labelBn} জেলা`
-                    : `${meta.labelEn} District`
-                );
-              }
-            }}
-            language={language}
-            includeDistrictHubs
-            variant="pill"
-          />
+        {/* Location Selector (only when Nearby Doctors / Nearby Clinics is selected) + Refresh */}
+        <div className="flex items-center gap-2 shrink-0">
+          {viewMode !== 'top_doctors' && (
+            <DivisionSelector
+              value={activeCitySlug}
+              onChange={(slug, _division, detectedResult) => {
+                onChangeCitySlug(slug);
+                const meta = getCityHubMetadata(slug);
+                if (detectedResult?.coords) {
+                  setPatientCoords(detectedResult.coords);
+                  setDetectedAreaLabel(
+                    language === 'bn'
+                      ? detectedResult.areaLabelBn
+                      : detectedResult.areaLabelEn
+                  );
+                  setLocationSource(
+                    detectedResult.source === 'fallback'
+                      ? 'default'
+                      : detectedResult.source
+                  );
+                } else {
+                  setPatientCoords({ lat: meta.centerLat, lng: meta.centerLng });
+                  setDetectedAreaLabel(
+                    language === 'bn' ? meta.labelBn : meta.labelEn
+                  );
+                }
+              }}
+              language={language}
+              includeDistrictHubs
+              variant="pill"
+            />
+          )}
 
           <button
             type="button"
@@ -464,52 +444,49 @@ export function DoctorBangladeshSection({
         </button>
       </div>
 
-      {/* Live Auto-Detected Location Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#F4F6F4] border border-[#E4EAE6] text-[11px] text-[#53645C]">
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className={cn(
-              'w-2 h-2 rounded-full shrink-0',
-              locationSource === 'gps' || locationSource === 'ip'
-                ? 'bg-[#157F4B]'
-                : 'bg-[#B46914]'
-            )}
-          />
-          <span className="font-semibold text-[#111815] truncate">
-            {detectedAreaLabel ||
-              (language === 'bn'
-                ? `${activeCityMeta.labelBn} জেলা`
-                : `${activeCityMeta.labelEn} District`)}
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E4EAE6] text-[#133829] text-[10px] font-bold shrink-0">
-            {language === 'bn'
-              ? `${activeCityMeta.labelBn}`
-              : `${activeCityMeta.labelEn}`}
-          </span>
-        </div>
+      {/* Live Auto-Detected Location Banner (Only shown for Nearby Doctors & Nearby Clinics) */}
+      {viewMode !== 'top_doctors' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#F4F6F4] border border-[#E4EAE6] text-[11px] text-[#53645C]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={cn(
+                'w-2 h-2 rounded-full shrink-0',
+                locationSource === 'gps' || locationSource === 'ip'
+                  ? 'bg-[#157F4B]'
+                  : 'bg-[#B46914]'
+              )}
+            />
+            <span className="font-semibold text-[#111815] truncate">
+              {detectedAreaLabel ||
+                (language === 'bn'
+                  ? activeCityMeta.labelBn
+                  : activeCityMeta.labelEn)}
+            </span>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => void handleAutoDetectDivisionAndGps(true)}
-          disabled={isLocatingGps}
-          className="text-[#133829] font-bold hover:underline cursor-pointer inline-flex items-center gap-1 shrink-0"
-        >
-          {isLocatingGps ? (
-            <RefreshCw className="w-3 h-3 animate-spin" />
-          ) : (
-            <LocateFixed className="w-3 h-3" />
-          )}
-          <span>
-            {isLocatingGps
-              ? language === 'bn'
-                ? 'লোকেশন খোঁজা হচ্ছে...'
-                : 'Detecting location...'
-              : language === 'bn'
-                ? 'আমার বর্তমান লোকেশন ব্যবহার করুন'
-                : 'Auto-detect my location'}
-          </span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => void handleAutoDetectDivisionAndGps(true)}
+            disabled={isLocatingGps}
+            className="text-[#133829] font-bold hover:underline cursor-pointer inline-flex items-center gap-1 shrink-0"
+          >
+            {isLocatingGps ? (
+              <RefreshCw className="w-3 h-3 animate-spin" />
+            ) : (
+              <LocateFixed className="w-3 h-3" />
+            )}
+            <span>
+              {isLocatingGps
+                ? language === 'bn'
+                  ? 'লোকেশন খোঁজা হচ্ছে...'
+                  : 'Detecting location...'
+                : language === 'bn'
+                  ? 'আমার বর্তমান লোকেশন ব্যবহার করুন'
+                  : 'Auto-detect my location'}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* STEP 3: Content List Based on Selected Option */}
       {viewMode !== 'nearby_clinics' ? (
@@ -519,8 +496,8 @@ export function DoctorBangladeshSection({
               <RefreshCw className="w-4 h-4 text-[#133829] animate-spin shrink-0" />
               <span>
                 {language === 'bn'
-                  ? `${activeCityMeta.labelBn}-এর বিশেষজ্ঞ ডাক্তারদের তালিকা লোড হচ্ছে...`
-                  : `Loading ${displaySpecialtyTitle}s in ${activeCityMeta.labelEn}...`}
+                  ? 'বিশেষজ্ঞ ডাক্তারদের তালিকা লোড হচ্ছে...'
+                  : `Loading ${displaySpecialtyTitle}s...`}
               </span>
             </div>
           ) : (
@@ -589,23 +566,26 @@ export function DoctorBangladeshSection({
                               <span>{doc.rating.toFixed(1)}</span>
                             </span>
                           )}
-                          <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E4EAE6] text-[#133829] text-[11px] font-bold">
-                            {doc.city}
-                          </span>
+                          {viewMode !== 'top_doctors' && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E4EAE6] text-[#133829] text-[11px] font-bold">
+                              {doc.city}
+                            </span>
+                          )}
                         </div>
 
-                        {typeof doc.distance_meters === 'number' && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#157F4B] tabular-nums">
-                            <MapPin className="w-3 h-3" />
-                            <span>
-                              {formatDistanceLabel(
-                                doc.distance_meters,
-                                language
-                              )}{' '}
-                              {language === 'bn' ? 'দূরে' : 'away'}
+                        {viewMode === 'nearby_doctors' &&
+                          typeof doc.distance_meters === 'number' && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#157F4B] tabular-nums">
+                              <MapPin className="w-3 h-3" />
+                              <span>
+                                {formatDistanceLabel(
+                                  doc.distance_meters,
+                                  language
+                                )}{' '}
+                                {language === 'bn' ? 'দূরে' : 'away'}
+                              </span>
                             </span>
-                          </span>
-                        )}
+                          )}
                       </div>
                     </div>
 
@@ -617,14 +597,16 @@ export function DoctorBangladeshSection({
                             <Building2 className="w-3.5 h-3.5 text-[#133829] shrink-0" />
                             <span>{primaryChamber.chamberName}</span>
                           </div>
-                          {typeof primaryChamber.distanceMeters === 'number' && (
-                            <span className="text-[11px] font-semibold text-[#53645C] tabular-nums">
-                              {formatDistanceLabel(
-                                primaryChamber.distanceMeters,
-                                language
-                              )}
-                            </span>
-                          )}
+                          {viewMode === 'nearby_doctors' &&
+                            typeof primaryChamber.distanceMeters ===
+                              'number' && (
+                              <span className="text-[11px] font-semibold text-[#53645C] tabular-nums">
+                                {formatDistanceLabel(
+                                  primaryChamber.distanceMeters,
+                                  language
+                                )}
+                              </span>
+                            )}
                         </div>
 
                         {primaryChamber.address && (
