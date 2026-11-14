@@ -1,14 +1,37 @@
 import {
-  GoogleGenAI,
-  ThinkingLevel,
   Type,
   type Schema,
 } from '@google/genai';
+import {
+  DEFAULT_FREE_TIER_CASCADE,
+  buildHydrogenCompatibleConfig,
+  createServerGeminiClient,
+  generateWithFallback,
+  getModelRotationQueue,
+  isSupportedModernGeminiModel,
+  mapAdaptiveThinkingLevel,
+  type AdaptiveThinkingLevel,
+  type GenerateWithFallbackOptions,
+  type GenerateWithFallbackResult,
+} from './gemini-client';
 import type {
   VerificationRequestPayload,
   MultimodalExtractionResult,
   ExtractedPrescriptionDrug,
 } from '@/types/kurenix';
+
+export {
+  DEFAULT_FREE_TIER_CASCADE,
+  buildHydrogenCompatibleConfig,
+  createServerGeminiClient,
+  generateWithFallback,
+  getModelRotationQueue,
+  isSupportedModernGeminiModel,
+  mapAdaptiveThinkingLevel,
+  type AdaptiveThinkingLevel,
+  type GenerateWithFallbackOptions,
+  type GenerateWithFallbackResult,
+};
 
 /**
  * Comprehensive Bangladeshi Clinical Few-Shot System Prompt for Gemini.
@@ -456,45 +479,6 @@ export function normalizeExtractedDrugFields(
   };
 }
 
-/**
- * Checks whether a model name is a retired/unsupported legacy model (such as gemini-2.5-*, gemini-2.0-*, gemini-1.5-*).
- */
-function isSupportedModernGeminiModel(model: string): boolean {
-  const normalized = model.trim().toLowerCase();
-  if (!normalized) return false;
-  if (
-    normalized.includes('gemini-1.5') ||
-    normalized.includes('gemini-2.0') ||
-    normalized.includes('gemini-2.5') ||
-    normalized === 'gemini-pro'
-  ) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * Returns the ordered Free-Tier Gemini model rotation list using active Gemini 3.x models.
- */
-export function getModelRotationQueue(): string[] {
-  const rawCandidates = [
-    process.env.GEMINI_PRIMARY_MODEL || 'gemini-3-flash-preview',
-    process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.1-flash-lite-preview',
-    'gemini-3-flash-preview',
-    'gemini-3.8-flash',
-    'gemini-3.1-flash-lite-preview',
-    'gemini-flash-latest',
-  ];
-
-  const valid = rawCandidates.filter(isSupportedModernGeminiModel);
-  return Array.from(
-    new Set(
-      valid.length > 0
-        ? valid
-        : ['gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview']
-    )
-  );
-}
 
 interface KnownTextBrandPattern {
   regex: RegExp;
@@ -1037,26 +1021,21 @@ function buildFallbackExtraction(
 
 /**
  * Executes single-call multimodal perception across 1-12 compressed WebP medical photos,
- * optional Bangla voice note, and symptom text using Free-Tier Gemini 3.x model rotation.
+ * optional Bangla voice note, and symptom text using Gemini 4 Hydrogen ("gemini-4-hydrogen")
+ * and the 5-tier Free-Tier model fallback cascade.
  */
 export async function extractMultimodalMedicalData(
-  payload: VerificationRequestPayload
+  payload: VerificationRequestPayload,
+  thinkingLevel: AdaptiveThinkingLevel = 'high'
 ): Promise<MultimodalExtractionResult> {
+  const defaultPrimaryModel =
+    getModelRotationQueue()[0] || 'gemini-4-hydrogen';
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey.trim() === '') {
-    return buildFallbackExtraction(payload, 'gemini-3-flash-preview');
+    return buildFallbackExtraction(payload, defaultPrimaryModel);
   }
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-
-  const parts: Array<Record<string, any>> = [];
+  const parts: Array<Record<string, unknown>> = [];
 
   for (const img of payload.images || []) {
     if (img.base64Data) {
@@ -1102,104 +1081,63 @@ EXECUTION CHECKLIST:
 
   parts.push({ text: promptText });
 
-  const modelsToTry = getModelRotationQueue();
+  try {
+    const { text: rawText, modelUsed } = await generateWithFallback({
+      apiKey,
+      contents: { parts },
+      thinkingLevel,
+      timeoutMs: 25000,
+      config: {
+        systemInstruction: BANGLADESHI_CLINICAL_SYSTEM_PROMPT,
+        responseMimeType: 'application/json',
+        responseSchema: EXTRACTION_RESPONSE_SCHEMA,
+      },
+    });
 
-  for (const modelName of modelsToTry) {
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const supportsLowThinking =
-        modelName.includes('gemini-3-flash') ||
-        modelName.includes('gemini-3.8-flash');
+    const parsed = JSON.parse(rawText.trim());
+    let prescribedDrugs: ExtractedPrescriptionDrug[] = Array.isArray(
+      parsed.prescribedDrugs
+    )
+      ? parsed.prescribedDrugs.map(normalizeExtractedDrugFields)
+      : [];
+    const dispensedStrips = Array.isArray(parsed.dispensedStrips)
+      ? parsed.dispensedStrips
+      : [];
 
-      const response = await Promise.race([
-        ai.models.generateContent({
-          model: modelName,
-          contents: { parts },
-          config: {
-            systemInstruction: BANGLADESHI_CLINICAL_SYSTEM_PROMPT,
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-            responseSchema: EXTRACTION_RESPONSE_SCHEMA,
-            ...(supportsLowThinking
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-              : {}),
-          },
-        }),
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(
-            () => reject(new Error(`Timeout (503) on model ${modelName}`)),
-            25000
-          );
-        }),
-      ]);
-      if (timeoutId) clearTimeout(timeoutId);
-
-      const rawText = response.text;
-      if (!rawText) {
-        throw new Error(`Empty JSON response from model ${modelName}`);
+    // If Gemini didn't extract prescribedDrugs from text when user explicitly typed medicine names, merge them
+    if (
+      prescribedDrugs.length === 0 &&
+      dispensedStrips.length === 0 &&
+      payload.symptomText
+    ) {
+      const textExtracted = extractDrugsFromSymptomText(payload.symptomText);
+      if (textExtracted.length > 0) {
+        prescribedDrugs = textExtracted;
       }
-
-      const parsed = JSON.parse(rawText.trim());
-      let prescribedDrugs: ExtractedPrescriptionDrug[] = Array.isArray(
-        parsed.prescribedDrugs
-      )
-        ? parsed.prescribedDrugs.map(normalizeExtractedDrugFields)
-        : [];
-      const dispensedStrips = Array.isArray(parsed.dispensedStrips)
-        ? parsed.dispensedStrips
-        : [];
-
-      // If Gemini didn't extract prescribedDrugs from text when user explicitly typed medicine names, merge them
-      if (
-        prescribedDrugs.length === 0 &&
-        dispensedStrips.length === 0 &&
-        payload.symptomText
-      ) {
-        const textExtracted = extractDrugsFromSymptomText(payload.symptomText);
-        if (textExtracted.length > 0) {
-          prescribedDrugs = textExtracted;
-        }
-      }
-
-      return {
-        prescribedDrugs,
-        dispensedStrips,
-        labBiomarkers: Array.isArray(parsed.labBiomarkers)
-          ? parsed.labBiomarkers
-          : [],
-        structuredSymptoms: {
-          normalizedSymptoms: Array.isArray(
-            parsed.structuredSymptoms?.normalizedSymptoms
-          )
-            ? parsed.structuredSymptoms.normalizedSymptoms
-            : [],
-          voiceTranscriptBangla:
-            parsed.structuredSymptoms?.voiceTranscriptBangla || undefined,
-          doctorDiagnosisOnPad:
-            parsed.structuredSymptoms?.doctorDiagnosisOnPad || undefined,
-        },
-        triage: parsed.triage || undefined,
-        modelUsed: modelName,
-        imagesAnalyzed: (payload.images || []).length,
-      };
-    } catch (err: any) {
-      if (timeoutId) clearTimeout(timeoutId);
-      const status = err?.status || err?.statusCode || '';
-      const message = String(err?.message || err);
-      const isRetryable =
-        status === 429 ||
-        status === 404 ||
-        status === 503 ||
-        /429|404|503|timeout|quota|rate|not found|unavailable|overloaded/i.test(
-          message
-        );
-
-      if (!isRetryable) {
-        break;
-      }
-      // Continue rotating to the next supported Gemini 3.x model
     }
-  }
 
-  return buildFallbackExtraction(payload, 'gemini-3-flash-preview');
+    return {
+      prescribedDrugs,
+      dispensedStrips,
+      labBiomarkers: Array.isArray(parsed.labBiomarkers)
+        ? parsed.labBiomarkers
+        : [],
+      structuredSymptoms: {
+        normalizedSymptoms: Array.isArray(
+          parsed.structuredSymptoms?.normalizedSymptoms
+        )
+          ? parsed.structuredSymptoms.normalizedSymptoms
+          : [],
+        voiceTranscriptBangla:
+          parsed.structuredSymptoms?.voiceTranscriptBangla || undefined,
+        doctorDiagnosisOnPad:
+          parsed.structuredSymptoms?.doctorDiagnosisOnPad || undefined,
+      },
+      triage: parsed.triage || undefined,
+      modelUsed,
+      imagesAnalyzed: (payload.images || []).length,
+    };
+  } catch {
+    return buildFallbackExtraction(payload, defaultPrimaryModel);
+  }
 }

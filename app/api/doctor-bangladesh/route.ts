@@ -22,7 +22,14 @@ import {
   resolveLocationCoordinatesAndDistance,
   type OsmAmenityNode,
 } from '@/lib/doctor-bangladesh-engine';
-import { filterSpecialistsByKeyAndCity } from '@/lib/clinical-triage-engine';
+import {
+  filterSpecialistsByKeyAndCity,
+  parseLiveWebSpecialistsJson,
+} from '@/lib/clinical-triage-engine';
+import {
+  generateWithFallback,
+  getModelRotationQueue,
+} from '@/lib/gemini-client';
 
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -574,6 +581,7 @@ export async function GET(req: NextRequest) {
           cityLabelEn: cityMeta.labelEn,
           division: cityMeta.division,
           specialtyKey,
+          modelUsed: getModelRotationQueue()[0],
           source: 'supabase_cache',
         });
       }
@@ -778,8 +786,55 @@ export async function GET(req: NextRequest) {
       division: cityMeta.division,
       specialtyKey,
       sourceUrl: resolvedListingUrl,
+      modelUsed: getModelRotationQueue()[0],
       source: 'doctorbangladesh_live',
     });
+  }
+
+  // Step 3B: Optional Gemini 4 Hydrogen Live Search Fallback when HTML listing was unreachable
+  const apiKey = process.env.GEMINI_API_KEY;
+  let modelUsedForFallback = getModelRotationQueue()[0];
+  if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
+    try {
+      const searchPrompt = `Return a raw JSON array (no markdown) of 5 real specialist doctors in ${specMeta.titleEn} practicing in ${cityMeta.labelEn}, Bangladesh with keys: doctor_name, qualifications, designation, institute, chamber_name, chamber_address, visiting_hours, appointment_phone, source_url.`;
+      const { response, text: rawText, modelUsed } = await generateWithFallback({
+        apiKey,
+        contents: searchPrompt,
+        thinkingLevel: 'low',
+        timeoutMs: 9000,
+        config: {
+          tools: [{ googleSearch: {} }],
+        },
+      });
+      modelUsedForFallback = modelUsed;
+      const groundingUri =
+        response.candidates?.[0]?.groundingMetadata?.groundingChunks?.find(
+          (c: any) => c?.web?.uri
+        )?.web?.uri || resolvedListingUrl;
+
+      const aiDoctors = parseLiveWebSpecialistsJson(
+        rawText,
+        cityMeta.division,
+        specialtyKey,
+        specMeta.titleEn,
+        groundingUri
+      );
+      if (aiDoctors.length > 0) {
+        return NextResponse.json({
+          doctors: aiDoctors,
+          specialists: aiDoctors,
+          citySlug,
+          cityLabelEn: cityMeta.labelEn,
+          division: cityMeta.division,
+          specialtyKey,
+          sourceUrl: groundingUri,
+          modelUsed,
+          source: 'gemini_live_search',
+        });
+      }
+    } catch {
+      // Fall through to verified Bangladesh specialist directory
+    }
   }
 
   // Fallback to verified Bangladesh specialist directory with distance enrichment
@@ -828,6 +883,7 @@ export async function GET(req: NextRequest) {
     division: cityMeta.division,
     specialtyKey,
     sourceUrl: resolvedListingUrl,
+    modelUsed: modelUsedForFallback,
     source: 'verified_bd_directory',
   });
 }

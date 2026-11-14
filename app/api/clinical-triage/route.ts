@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenAI, Type, Schema } from '@google/genai';
+import { Type, Schema } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 import type {
   ClinicalCaseSheet,
@@ -12,6 +12,11 @@ import {
   generateClinicalProseHPI,
   generateShareCode,
 } from '@/lib/clinical-triage-engine';
+import {
+  generateWithFallback,
+  getModelRotationQueue,
+  type AdaptiveThinkingLevel,
+} from '@/lib/gemini-client';
 
 const GEMINI_CLINICAL_STEP_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -98,6 +103,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as ClinicalTriageRequestPayload;
     const memberProfile = normalizeToMemberProfile(body.memberProfile);
+    const primaryDefaultModel = getModelRotationQueue()[0] || 'gemini-4-hydrogen';
 
     // 1. Run deterministic clinical matrix baseline (0ms safety guarantees, Red-Flag Short-Circuit, and complete fallback)
     const deterministicResult = runDeterministicAdaptiveTriageStep({
@@ -105,34 +111,35 @@ export async function POST(req: NextRequest) {
       memberProfile,
     });
 
-    // If Red-Flag Short-Circuit triggered on Round 0 or user requested instant completion without audio, return immediately
+    // If Red-Flag Short-Circuit triggered on Round 0, return immediately with modelUsed metadata
     if (
-      (deterministicResult.redFlagShortCircuit || body.forceComplete) &&
+      deterministicResult.redFlagShortCircuit &&
       !body.voiceAudio?.base64Data
     ) {
-      return NextResponse.json(deterministicResult);
+      return NextResponse.json({
+        ...deterministicResult,
+        modelUsed: deterministicResult.modelUsed || primaryDefaultModel,
+      });
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(deterministicResult);
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      return NextResponse.json({
+        ...deterministicResult,
+        modelUsed: deterministicResult.modelUsed || primaryDefaultModel,
+      });
     }
 
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-
-    const candidateModels = Array.from(
-      new Set(
-        [
-          process.env.GEMINI_PRIMARY_MODEL || 'gemini-3.8-flash',
-          process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.7-flash',
-          'gemini-3.5-flash-lite',
-          'gemini-2.5-flash',
-        ].filter(Boolean)
-      )
+    // Use "low" thinking level on Rounds 1-3 tap-chip generation for instant sub-second responses,
+    // and "medium" thinking level on final Triage + MBBS Case Sheet synthesis (Output A & Output B).
+    const isFinalSynthesis = Boolean(
+      body.forceComplete ||
+        deterministicResult.isComplete ||
+        (typeof body.currentRound === 'number' && body.currentRound >= 3)
     );
+    const thinkingLevel: AdaptiveThinkingLevel = isFinalSynthesis
+      ? 'medium'
+      : 'low';
 
     const promptText = `PATIENT TIER-1 PERSISTENT PROFILE:
 ${JSON.stringify(memberProfile, null, 2)}
@@ -146,7 +153,7 @@ CURRENT INTERVIEW STATE:
 
 Enhance the clinical extraction or refine nextQuestions if needed.`;
 
-    const contentsParts: any[] = [{ text: promptText }];
+    const contentsParts: Array<Record<string, unknown>> = [{ text: promptText }];
     if (body.voiceAudio?.base64Data) {
       contentsParts.push({
         inlineData: {
@@ -156,77 +163,69 @@ Enhance the clinical extraction or refine nextQuestions if needed.`;
       });
     }
 
-    for (const modelName of candidateModels) {
-      try {
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: modelName,
-            contents: contentsParts,
-            config: {
-              systemInstruction: buildAdaptiveClinicalSystemPrompt(),
-              responseMimeType: 'application/json',
-              responseSchema: GEMINI_CLINICAL_STEP_SCHEMA,
-            },
-          }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Gemini timeout')), 2200)
-          ),
-        ]);
+    try {
+      const { text: rawText, modelUsed } = await generateWithFallback({
+        contents: { parts: contentsParts },
+        thinkingLevel,
+        timeoutMs: isFinalSynthesis ? 8000 : 4500,
+        config: {
+          systemInstruction: buildAdaptiveClinicalSystemPrompt(),
+          responseMimeType: 'application/json',
+          responseSchema: GEMINI_CLINICAL_STEP_SCHEMA,
+        },
+      });
 
-        const rawText = response.text;
-        if (!rawText) continue;
+      const parsed = JSON.parse(rawText) as {
+        isComplete?: boolean;
+        redFlagShortCircuit?: boolean;
+        chiefComplaints?: { symptom: string; duration: string }[];
+        nextQuestions?: ClinicalTriageResponsePayload['nextQuestions'];
+        hpiClinicalProseOverride?: string;
+      };
 
-        const parsed = JSON.parse(rawText) as {
-          isComplete?: boolean;
-          redFlagShortCircuit?: boolean;
-          chiefComplaints?: { symptom: string; duration: string }[];
-          nextQuestions?: ClinicalTriageResponsePayload['nextQuestions'];
-          hpiClinicalProseOverride?: string;
-        };
+      const deterministicHadAssumedDuration =
+        deterministicResult.chiefComplaints.some((c) => c.durationAssumed);
 
-        const deterministicHadAssumedDuration =
-          deterministicResult.chiefComplaints.some((c) => c.durationAssumed);
+      const mergedChiefComplaints =
+        Array.isArray(parsed.chiefComplaints) &&
+        parsed.chiefComplaints.length > 0
+          ? parsed.chiefComplaints.map((c) => ({
+              symptom: c.symptom,
+              duration: deterministicHadAssumedDuration
+                ? 'Not specified (assumed recent onset)'
+                : c.duration,
+              durationAssumed: deterministicHadAssumedDuration,
+            }))
+          : deterministicResult.chiefComplaints;
 
-        const mergedChiefComplaints =
-          Array.isArray(parsed.chiefComplaints) &&
-          parsed.chiefComplaints.length > 0
-            ? parsed.chiefComplaints.map((c) => ({
-                symptom: c.symptom,
-                duration: deterministicHadAssumedDuration
-                  ? 'Not specified (assumed recent onset)'
-                  : c.duration,
-                durationAssumed: deterministicHadAssumedDuration,
-              }))
-            : deterministicResult.chiefComplaints;
-
-        let mergedCaseSheet = deterministicResult.caseSheet;
-        if (mergedCaseSheet) {
-          mergedCaseSheet = {
-            ...mergedCaseSheet,
-            chiefComplaints: mergedChiefComplaints,
-            hpiClinicalProse: generateClinicalProseHPI(
-              memberProfile,
-              mergedChiefComplaints,
-              deterministicResult.hpiStructured,
-              mergedCaseSheet.answeredFields || []
-            ),
-          };
-        }
-
-        const finalResult: ClinicalTriageResponsePayload = {
-          ...deterministicResult,
+      let mergedCaseSheet = deterministicResult.caseSheet;
+      if (mergedCaseSheet) {
+        mergedCaseSheet = {
+          ...mergedCaseSheet,
           chiefComplaints: mergedChiefComplaints,
-          caseSheet: mergedCaseSheet,
-          modelUsed: modelName,
+          hpiClinicalProse: generateClinicalProseHPI(
+            memberProfile,
+            mergedChiefComplaints,
+            deterministicResult.hpiStructured,
+            mergedCaseSheet.answeredFields || []
+          ),
         };
-
-        return NextResponse.json(finalResult);
-      } catch {
-        continue;
       }
-    }
 
-    return NextResponse.json(deterministicResult);
+      const finalResult: ClinicalTriageResponsePayload = {
+        ...deterministicResult,
+        chiefComplaints: mergedChiefComplaints,
+        caseSheet: mergedCaseSheet,
+        modelUsed,
+      };
+
+      return NextResponse.json(finalResult);
+    } catch {
+      return NextResponse.json({
+        ...deterministicResult,
+        modelUsed: deterministicResult.modelUsed || primaryDefaultModel,
+      });
+    }
   } catch {
     return NextResponse.json(
       { error: 'Failed to process clinical triage request' },

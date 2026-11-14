@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenAI } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
+import { generateWithFallback, getModelRotationQueue } from '@/lib/gemini-client';
 import type {
   SpecialistDoctorItem,
   SpecialtyKey,
@@ -169,6 +169,7 @@ export async function GET(req: NextRequest) {
           doctors: cachedDoctors,
           specialists: cachedDoctors,
           source: 'supabase_cache',
+          modelUsed: getModelRotationQueue()[0],
           division,
           city: division,
           specialtyKey,
@@ -181,23 +182,7 @@ export async function GET(req: NextRequest) {
 
   // Step 2 — Live Web Discovery via Gemini Google Search Grounding (`tools: [{ googleSearch: {} }]`)
   const apiKey = process.env.GEMINI_API_KEY;
-  if (apiKey) {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-
-    const candidateModels = Array.from(
-      new Set(
-        [
-          process.env.GEMINI_PRIMARY_MODEL || 'gemini-3.8-flash',
-          process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.7-flash',
-          'gemini-3.5-flash-lite',
-          'gemini-2.5-flash',
-        ].filter(Boolean)
-      )
-    );
-
+  if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
     const searchPrompt = `Search Bangladeshi medical directories and hospital chamber lists (doctorbangladesh.com, bdspecialistdoctors.com, sasthyaseba.com, Popular Diagnostic Centre, Labaid, Ibn Sina, Square Hospital, Evercare, United Hospital, BSMMU, Dhaka Medical College, Rajshahi Medical College, Chittagong Medical College, Khulna Medical College, MAG Osmani Medical College Sylhet, Rangpur Medical College, Sher-e-Bangla Medical College Barishal, Mymensingh Medical College) for top Professors, Associate Professors, and Senior Consultants in ${specialtyTitleEn} (${specialtyKey}) practicing in ${division} Division, Bangladesh.
 
 Return ONLY a raw JSON array (no markdown explanations, no prose) of 5 to 8 real, well-known Bangladeshi specialist doctors practicing in ${division} Division.
@@ -216,71 +201,71 @@ Each object in the JSON array MUST contain these exact keys:
   }
 ]`;
 
-    for (const modelName of candidateModels) {
-      try {
-        // SDK Compatibility Rule: Do NOT set responseMimeType or responseSchema when using googleSearch
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: searchPrompt,
-          config: {
-            tools: [{ googleSearch: {} }],
-          },
-        });
+    try {
+      // SDK Compatibility Rule: Do NOT set responseMimeType or responseSchema when using googleSearch
+      const { response, text: rawText, modelUsed } = await generateWithFallback({
+        apiKey,
+        contents: searchPrompt,
+        thinkingLevel: 'low',
+        timeoutMs: 12000,
+        config: {
+          tools: [{ googleSearch: {} }],
+        },
+      });
 
-        const rawText = response.text || '';
-        const groundingUri =
-          response.candidates?.[0]?.groundingMetadata?.groundingChunks?.find(
-            (c: any) => c?.web?.uri
-          )?.web?.uri || 'https://www.doctorbangladesh.com';
+      const groundingUri =
+        response.candidates?.[0]?.groundingMetadata?.groundingChunks?.find(
+          (c: any) => c?.web?.uri
+        )?.web?.uri || 'https://www.doctorbangladesh.com';
 
-        const discoveredDoctors = parseLiveWebSpecialistsJson(
-          rawText,
-          division,
-          specialtyKey,
-          specialtyTitleEn,
-          groundingUri
-        );
+      const discoveredDoctors = parseLiveWebSpecialistsJson(
+        rawText,
+        division,
+        specialtyKey,
+        specialtyTitleEn,
+        groundingUri
+      );
 
-        if (discoveredDoctors.length > 0) {
-          // Step 3 — Auto-Upsert Discovered Doctors into Supabase (`public.specialist_directory`)
-          if (supabase) {
-            try {
-              const upsertRows = discoveredDoctors.map((doc) => ({
-                doctor_name: doc.doctor_name || doc.nameEn,
-                qualifications: doc.qualifications,
-                designation: doc.designation,
-                institute: doc.institute,
-                chamber_name: doc.chamber_name,
-                chamber_address: doc.chamber_address,
-                visiting_hours: doc.visiting_hours || doc.visitingHoursEn,
-                appointment_phone: doc.appointment_phone || doc.serialPhone,
-                source_url: doc.source_url || groundingUri,
-                division,
-                city: division,
-                specialty_key: specialtyKey,
-                updated_at: new Date().toISOString(),
-              }));
+      if (discoveredDoctors.length > 0) {
+        // Step 3 — Auto-Upsert Discovered Doctors into Supabase (`public.specialist_directory`)
+        if (supabase) {
+          try {
+            const upsertRows = discoveredDoctors.map((doc) => ({
+              doctor_name: doc.doctor_name || doc.nameEn,
+              qualifications: doc.qualifications,
+              designation: doc.designation,
+              institute: doc.institute,
+              chamber_name: doc.chamber_name,
+              chamber_address: doc.chamber_address,
+              visiting_hours: doc.visiting_hours || doc.visitingHoursEn,
+              appointment_phone: doc.appointment_phone || doc.serialPhone,
+              source_url: doc.source_url || groundingUri,
+              division,
+              city: division,
+              specialty_key: specialtyKey,
+              updated_at: new Date().toISOString(),
+            }));
 
-              await supabase.from('specialist_directory').upsert(upsertRows, {
-                onConflict: 'doctor_name,division,specialty_key',
-              });
-            } catch {
-              // Non-blocking cache upsert
-            }
+            await supabase.from('specialist_directory').upsert(upsertRows, {
+              onConflict: 'doctor_name,division,specialty_key',
+            });
+          } catch {
+            // Non-blocking cache upsert
           }
-
-          return NextResponse.json({
-            doctors: discoveredDoctors,
-            specialists: discoveredDoctors,
-            source: 'live_web_search',
-            division,
-            city: division,
-            specialtyKey,
-          });
         }
-      } catch {
-        continue;
+
+        return NextResponse.json({
+          doctors: discoveredDoctors,
+          specialists: discoveredDoctors,
+          source: 'live_web_search',
+          modelUsed,
+          division,
+          city: division,
+          specialtyKey,
+        });
       }
+    } catch {
+      // Fall through to verified directory fallback
     }
   }
 
@@ -303,6 +288,7 @@ Each object in the JSON array MUST contain these exact keys:
     doctors: combined,
     specialists: combined,
     source: cachedDoctors.length > 0 ? 'supabase_cache' : 'verified_bd_directory',
+    modelUsed: getModelRotationQueue()[0],
     division,
     city: division,
     specialtyKey,
