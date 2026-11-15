@@ -1247,12 +1247,19 @@ export function rephraseAndEnsureChiefComplaints(params: {
         (r) =>
           r.symptom.toLowerCase() === lowerClean ||
           (lowerClean === 'acute pain / discomfort' &&
-            r.symptom.toLowerCase().includes('pain'))
+            (r.symptom.toLowerCase().includes('pain') ||
+              r.symptom.toLowerCase().includes('ache') ||
+              r.symptom.toLowerCase().includes('discomfort')))
       )
     ) {
       return;
     }
-    if (lowerClean.includes('pain in ') || lowerClean.includes('pain (')) {
+    if (
+      lowerClean !== 'acute pain / discomfort' &&
+      (lowerClean.includes('pain') ||
+        lowerClean.includes('ache') ||
+        lowerClean.includes('discomfort'))
+    ) {
       const genericIdx = result.findIndex(
         (r) => r.symptom.toLowerCase() === 'acute pain / discomfort'
       );

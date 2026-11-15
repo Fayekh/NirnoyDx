@@ -16,7 +16,7 @@ import type {
   MemberProfile,
 } from '@/types/clinical-case-sheet';
 import {
-  translateClinicalAssumptionBn,
+  rephraseAndEnsureChiefComplaints,
   translateSymptomPhraseBn,
 } from '@/lib/clinical-triage-engine';
 import { cn } from '@/lib/utils';
@@ -248,74 +248,28 @@ async function generateA4CaseSheetBlob(
   // Section 1: Presenting Complaints
   drawSectionHeading('Presenting Complaints');
 
-  if (caseSheet.patientStatement) {
-    ctx.fillStyle = '#33423B';
-    ctx.font = '600 18px Poppins, sans-serif';
-    y = drawWrappedText(
-      ctx,
-      `Patient's words: “${caseSheet.patientStatement}”`,
-      padX,
-      y,
-      contentW,
-      27
-    );
-    y += 6;
-  }
+  const presentingComplaints = rephraseAndEnsureChiefComplaints({
+    statement: caseSheet.patientStatement,
+    chiefComplaints: caseSheet.chiefComplaints,
+    hpi: caseSheet.hpiStructured,
+    visualFindings: caseSheet.visualFindings,
+    extractedLabValues: caseSheet.extractedLabValues,
+  });
 
   ctx.fillStyle = '#111815';
   ctx.font = 'bold 20px Poppins, sans-serif';
-  caseSheet.chiefComplaints.forEach((cc, idx) => {
-    const durLabel = cc.durationAssumed
-      ? 'Duration not mentioned'
-      : `For ${cc.duration}`;
+  presentingComplaints.forEach((cc, idx) => {
     const formattedSymptom = cc.symptom
       ? cc.symptom.charAt(0).toUpperCase() + cc.symptom.slice(1)
       : '';
-    y = drawWrappedText(
-      ctx,
-      `${idx + 1}. ${formattedSymptom}  —  ${durLabel}`,
-      padX,
-      y,
-      contentW,
-      29
-    );
+    const lineText =
+      !cc.durationAssumed && cc.duration
+        ? `${idx + 1}. ${formattedSymptom} (${cc.duration})`
+        : `${idx + 1}. ${formattedSymptom}`;
+    y = drawWrappedText(ctx, lineText, padX, y, contentW, 29);
   });
 
-  // Assumptions (Simple Left Line, No Box)
-  if (
-    caseSheet.clinicalAssumptions &&
-    caseSheet.clinicalAssumptions.length > 0
-  ) {
-    y += 10;
-    const startAssumpY = y - 14;
-    ctx.fillStyle = '#8A4D0B';
-    ctx.font = 'bold 18px Poppins, sans-serif';
-    ctx.fillText('What we assumed (in simple words):', padX + 16, y);
-    y += 26;
-
-    ctx.fillStyle = '#3D2000';
-    ctx.font = '500 17px Poppins, sans-serif';
-    caseSheet.clinicalAssumptions.slice(0, 3).forEach((assump) => {
-      y = drawWrappedText(
-        ctx,
-        `• ${assump}`,
-        padX + 16,
-        y,
-        contentW - 20,
-        25
-      );
-    });
-
-    ctx.strokeStyle = '#D9822B';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(padX + 2, startAssumpY);
-    ctx.lineTo(padX + 2, y - 12);
-    ctx.stroke();
-    y += 16;
-  } else {
-    y += 16;
-  }
+  y += 16;
 
   // Section 2: History of Present Illness
   drawSectionHeading('History of Present Illness');
@@ -771,8 +725,19 @@ export function DoctorCaseSheetModal({
     setIsSharing(true);
     try {
       void syncCaseSheetToServer();
-      const complaintsText = caseSheet.chiefComplaints
-        .map((c) => `${c.symptom} (${c.duration})`)
+      const presentingComplaints = rephraseAndEnsureChiefComplaints({
+        statement: caseSheet.patientStatement,
+        chiefComplaints: caseSheet.chiefComplaints,
+        hpi: caseSheet.hpiStructured,
+        visualFindings: caseSheet.visualFindings,
+        extractedLabValues: caseSheet.extractedLabValues,
+      });
+      const complaintsText = presentingComplaints
+        .map((c) =>
+          !c.durationAssumed && c.duration
+            ? `${c.symptom} (${c.duration})`
+            : c.symptom
+        )
         .join(', ');
       const shareSummaryText = [
         `NirnoyDx Medical Case Sheet (${caseSheet.shareCode})`,
@@ -1172,84 +1137,56 @@ export function DoctorCaseSheetModal({
             </div>
 
             {/* Section 1: Presenting Complaints */}
-            <section className="space-y-2.5">
+            <section className="space-y-2">
               <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
                 {language === 'bn'
-                  ? 'রোগীর মূল সমস্যা (Presenting Complaints)'
+                  ? 'সমস্যা ও লক্ষণ (Presenting Complaints)'
                   : 'Presenting Complaints'}
               </h3>
 
-              {caseSheet.patientStatement && (
-                <p className="text-[14px] sm:text-[15px] text-[#111815] leading-snug break-words">
-                  <span className="font-semibold text-[#53645C]">
-                    {language === 'bn' ? 'রোগীর নিজের কথায়: ' : "Patient's words: "}
-                  </span>
-                  <span className="font-semibold">
-                    “
-                    {language === 'bn'
-                      ? translateSymptomPhraseBn(caseSheet.patientStatement)
-                      : caseSheet.patientStatement}
-                    ”
-                  </span>
-                </p>
-              )}
+              {(() => {
+                const presentingComplaints = rephraseAndEnsureChiefComplaints({
+                  statement: caseSheet.patientStatement,
+                  chiefComplaints: caseSheet.chiefComplaints,
+                  hpi: caseSheet.hpiStructured,
+                  visualFindings: caseSheet.visualFindings,
+                  extractedLabValues: caseSheet.extractedLabValues,
+                });
 
-              <ol className="divide-y divide-[#E4EAE6] text-[14px] sm:text-[15px]">
-                {caseSheet.chiefComplaints.map((cc, i) => {
-                  const rawSym =
-                    language === 'bn'
-                      ? translateSymptomPhraseBn(cc.symptom)
-                      : cc.symptom;
-                  const formattedSymptom = rawSym
-                    ? rawSym.charAt(0).toUpperCase() + rawSym.slice(1)
-                    : '';
-                  return (
-                    <li
-                      key={i}
-                      className="py-2 first:pt-1 last:pb-1 flex flex-wrap items-baseline justify-between gap-2"
-                    >
-                      <span className="font-bold text-[#111815] break-words">
-                        {i + 1}. {formattedSymptom}
-                      </span>
-                      <span
-                        className={cn(
-                          'text-[13px] sm:text-[14px] font-semibold tabular-nums',
-                          cc.durationAssumed ? 'text-[#8A4D0B]' : 'text-[#133829]'
-                        )}
-                      >
-                        {cc.durationAssumed
-                          ? language === 'bn'
-                            ? 'সময় উল্লেখ নেই'
-                            : 'Duration not mentioned'
-                          : language === 'bn'
-                            ? translateSymptomPhraseBn(cc.duration)
-                            : `For ${cc.duration}`}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
+                return (
+                  <ol className="divide-y divide-[#E4EAE6] text-[14px] sm:text-[15px]">
+                    {presentingComplaints.map((cc, i) => {
+                      const rawSym =
+                        language === 'bn'
+                          ? translateSymptomPhraseBn(cc.symptom)
+                          : cc.symptom;
+                      const formattedSymptom = rawSym
+                        ? rawSym.charAt(0).toUpperCase() + rawSym.slice(1)
+                        : '';
+                      const hasStatedDuration =
+                        !cc.durationAssumed && Boolean(cc.duration?.trim());
 
-              {/* Plain-Language Assumptions (Simple Left Accent Line, No Box) */}
-              {caseSheet.clinicalAssumptions &&
-                caseSheet.clinicalAssumptions.length > 0 && (
-                  <div className="border-l-2 border-[#B46914] pl-3.5 py-1 mt-2 space-y-1">
-                    <p className="text-[13px] font-bold text-[#8A4D0B]">
-                      {language === 'bn'
-                        ? 'আমরা যা ধরে নিয়েছি (সহজ ভাষায়):'
-                        : 'What we assumed (in simple words):'}
-                    </p>
-                    <ul className="space-y-1 text-[13px] sm:text-[14px] text-[#3D2000] leading-snug list-disc pl-4">
-                      {caseSheet.clinicalAssumptions.map((item, idx) => (
-                        <li key={idx} className="break-words">
-                          {language === 'bn'
-                            ? translateClinicalAssumptionBn(item)
-                            : item}
+                      return (
+                        <li
+                          key={i}
+                          className="py-2 first:pt-1 last:pb-1 flex flex-wrap items-baseline justify-between gap-2"
+                        >
+                          <span className="font-bold text-[#111815] break-words">
+                            {i + 1}. {formattedSymptom}
+                          </span>
+                          {hasStatedDuration && (
+                            <span className="text-[13px] sm:text-[14px] font-semibold text-[#133829] tabular-nums">
+                              {language === 'bn'
+                                ? translateSymptomPhraseBn(cc.duration)
+                                : cc.duration}
+                            </span>
+                          )}
                         </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+                      );
+                    })}
+                  </ol>
+                );
+              })()}
             </section>
 
             {/* Section 2: History of Present Illness */}
