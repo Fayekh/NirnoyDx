@@ -36,7 +36,9 @@ import {
 import {
   caseSheetToClinicalAuditResponse,
   createDefaultBackgroundVault,
+  formatRephrasedSymptomsSummary,
   normalizeToMemberProfile,
+  rephraseAndEnsureChiefComplaints,
   translateSymptomPhraseBn,
 } from '@/lib/clinical-triage-engine';
 import {
@@ -274,10 +276,17 @@ export default function FamilyProfilesPage() {
           : language === 'bn'
             ? 'রোগী'
             : 'Patient';
-      const symptomChipsEn = sheet.chiefComplaints.map((c) =>
+      const ensuredComplaints = rephraseAndEnsureChiefComplaints({
+        statement: sheet.patientStatement,
+        chiefComplaints: sheet.chiefComplaints,
+        hpi: sheet.hpiStructured,
+        visualFindings: sheet.visualFindings,
+        extractedLabValues: sheet.extractedLabValues,
+      });
+      const symptomChipsEn = ensuredComplaints.map((c) =>
         c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`
       );
-      const symptomChipsBn = sheet.chiefComplaints.map((c) =>
+      const symptomChipsBn = ensuredComplaints.map((c) =>
         c.durationAssumed
           ? translateSymptomPhraseBn(c.symptom)
           : `${translateSymptomPhraseBn(c.symptom)} (${translateSymptomPhraseBn(c.duration)})`
@@ -285,13 +294,13 @@ export default function FamilyProfilesPage() {
       const symptomTitleEn = symptomChipsEn.join(' · ');
       const symptomTitleBn = symptomChipsBn.join(' · ');
       const problemsSaidEn =
-        sheet.patientStatement ||
-        sheet.chiefComplaints.map((c) => c.symptom).join(', ');
-      const problemsSaidBn = sheet.patientStatement
-        ? translateSymptomPhraseBn(sheet.patientStatement)
-        : sheet.chiefComplaints
-            .map((c) => translateSymptomPhraseBn(c.symptom))
-            .join(', ');
+        formatRephrasedSymptomsSummary(ensuredComplaints, 'en') ||
+        sheet.patientStatement;
+      const problemsSaidBn =
+        formatRephrasedSymptomsSummary(ensuredComplaints, 'bn') ||
+        (sheet.patientStatement
+          ? translateSymptomPhraseBn(sheet.patientStatement)
+          : '');
       const urg = sheet.triageOutput.urgency;
       const verdict =
         urg === 'RED'
@@ -2471,11 +2480,24 @@ export default function FamilyProfilesPage() {
                               : urg === 'GREEN'
                                 ? '#157F4B'
                                 : '#B46914';
-                          const symptomList = sheet.chiefComplaints.map((c) =>
+                          const ensuredComplaints =
+                            rephraseAndEnsureChiefComplaints({
+                              statement: sheet.patientStatement,
+                              chiefComplaints: sheet.chiefComplaints,
+                              hpi: sheet.hpiStructured,
+                              visualFindings: sheet.visualFindings,
+                              extractedLabValues: sheet.extractedLabValues,
+                            });
+                          const symptomList = ensuredComplaints.map((c) =>
                             c.durationAssumed
                               ? c.symptom
                               : `${c.symptom} (${c.duration})`
                           );
+                          const rephrasedSummaryText =
+                            formatRephrasedSymptomsSummary(
+                              ensuredComplaints,
+                              language
+                            );
 
                           return (
                             <div
@@ -2503,22 +2525,14 @@ export default function FamilyProfilesPage() {
                                   </span>
                                 </div>
 
-                                {sheet.patientStatement && (
-                                  <p className="text-[13px] font-bold text-[#111815] leading-snug break-words">
-                                    <span className="text-[#133829]">
-                                      {language === 'bn'
-                                        ? 'বলা সমস্যা: '
-                                        : 'Problems said: '}
-                                    </span>
-                                    “
+                                <p className="text-[13px] font-bold text-[#111815] leading-snug break-words">
+                                  <span className="text-[#133829]">
                                     {language === 'bn'
-                                      ? translateSymptomPhraseBn(
-                                          sheet.patientStatement
-                                        )
-                                      : sheet.patientStatement}
-                                    ”
-                                  </p>
-                                )}
+                                      ? 'সমস্যা ও লক্ষণ: '
+                                      : 'Problems / Symptoms: '}
+                                  </span>
+                                  {rephrasedSummaryText}
+                                </p>
 
                                 <div className="flex flex-wrap gap-1.5 pt-0.5">
                                   {symptomList.map((sym, idx) => (
@@ -2679,14 +2693,12 @@ export default function FamilyProfilesPage() {
                                       <p className="text-[13px] sm:text-[14px] font-bold text-[#111815] leading-snug break-words">
                                         <span className="text-[#133829]">
                                           {language === 'bn'
-                                            ? 'বলা সমস্যা ও লক্ষণ: '
-                                            : 'Problems / symptoms said: '}
+                                            ? 'সমস্যা ও লক্ষণ: '
+                                            : 'Problems / Symptoms: '}
                                         </span>
-                                        “
                                         {language === 'bn'
                                           ? check.problemsSaidBn || title
                                           : check.problemsSaidEn || title}
-                                        ”
                                       </p>
                                       {((language === 'bn'
                                         ? check.symptomChipsBn

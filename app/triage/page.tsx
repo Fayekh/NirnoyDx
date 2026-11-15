@@ -42,8 +42,10 @@ import {
   caseSheetToClinicalAuditResponse,
   createEmptyHpiStructured,
   detectSilentVideoCheckTrigger,
+  formatRephrasedSymptomsSummary,
   generateTriageAndCaseSheet,
   normalizeToMemberProfile,
+  rephraseAndEnsureChiefComplaints,
   runDeterministicAdaptiveTriageStep,
   translateClinicalAssumptionBn,
   translateSymptomPhraseBn,
@@ -188,6 +190,7 @@ export default function TriagePage() {
   const [accumulatedChiefComplaints, setAccumulatedChiefComplaints] = useState<
     ChiefComplaintEntry[]
   >([]);
+  const [accumulatedStatement, setAccumulatedStatement] = useState<string>('');
   const [accumulatedHPI, setAccumulatedHPI] = useState<HPIStructured>(
     createEmptyHpiStructured
   );
@@ -427,7 +430,8 @@ export default function TriagePage() {
       )
       .map((c) => (language === 'bn' ? c.labelBn : c.labelEn));
     const parts = [text, ...selectedLabels].filter(Boolean);
-    return Array.from(new Set(parts)).join('. ');
+    const combined = Array.from(new Set(parts)).join('. ');
+    return combined || accumulatedStatement;
   };
 
   const processTriageApiResult = (
@@ -435,8 +439,32 @@ export default function TriagePage() {
     statement: string,
     forceDone: boolean
   ) => {
+    const resolvedVisualFindings =
+      payload.visualFindings || accumulatedVisualFindings;
+    const resolvedLabValues =
+      payload.extractedLabValues || accumulatedLabValues;
+    const ensuredComplaints = rephraseAndEnsureChiefComplaints({
+      statement,
+      chiefComplaints:
+        payload.chiefComplaints && payload.chiefComplaints.length > 0
+          ? payload.chiefComplaints
+          : accumulatedChiefComplaints,
+      hpi: payload.hpiStructured,
+      visualFindings: resolvedVisualFindings,
+      extractedLabValues: resolvedLabValues,
+      hasVoiceAudio: Boolean(audioBase64),
+      hasPhotos: labImages.length > 0,
+    });
+
     setExtractedBadges(payload.extractedEntityBadges || []);
-    setAccumulatedChiefComplaints(payload.chiefComplaints || []);
+    setAccumulatedChiefComplaints(ensuredComplaints);
+    if (statement.trim()) {
+      setAccumulatedStatement(statement.trim());
+    } else if (!accumulatedStatement && ensuredComplaints.length > 0) {
+      setAccumulatedStatement(
+        formatRephrasedSymptomsSummary(ensuredComplaints, 'en')
+      );
+    }
     setAccumulatedHPI(payload.hpiStructured);
     setAccumulatedAnsweredFields(payload.answeredFields || []);
     if (payload.visualFindings) {
@@ -482,7 +510,7 @@ export default function TriagePage() {
         generateTriageAndCaseSheet(
           activeMemberProfile,
           statement,
-          payload.chiefComplaints,
+          ensuredComplaints,
           payload.hpiStructured,
           payload.redFlagShortCircuit,
           payload.answeredFields || [],
@@ -491,17 +519,34 @@ export default function TriagePage() {
               uploadedPhotoThumbnails.length > 0
                 ? uploadedPhotoThumbnails
                 : undefined,
-            visualFindings:
-              payload.visualFindings || accumulatedVisualFindings,
-            extractedLabValues:
-              payload.extractedLabValues || accumulatedLabValues,
+            visualFindings: resolvedVisualFindings,
+            extractedLabValues: resolvedLabValues,
             medicineReactionAlert:
               payload.medicineReactionAlert ?? accumulatedMedicineReaction,
           }
         );
 
+      const finalSheetComplaints = rephraseAndEnsureChiefComplaints({
+        statement: statement || baseSheet.patientStatement,
+        chiefComplaints:
+          baseSheet.chiefComplaints && baseSheet.chiefComplaints.length > 0
+            ? baseSheet.chiefComplaints
+            : ensuredComplaints,
+        hpi: baseSheet.hpiStructured || payload.hpiStructured,
+        visualFindings: baseSheet.visualFindings || resolvedVisualFindings,
+        extractedLabValues: baseSheet.extractedLabValues || resolvedLabValues,
+        hasVoiceAudio: Boolean(audioBase64),
+        hasPhotos: labImages.length > 0,
+      });
+
+      const rephrasedSummaryEn = formatRephrasedSymptomsSummary(
+        finalSheetComplaints,
+        'en'
+      );
+
       const sheet: ClinicalCaseSheet = {
         ...baseSheet,
+        chiefComplaints: finalSheetComplaints,
         uploadedPhotoThumbnails:
           baseSheet.uploadedPhotoThumbnails ||
           (uploadedPhotoThumbnails.length > 0
@@ -524,16 +569,15 @@ export default function TriagePage() {
         patientStatement:
           statement.trim() ||
           baseSheet.patientStatement ||
-          baseSheet.chiefComplaints.map((c) => c.symptom).join(', '),
+          rephrasedSummaryEn,
       };
 
       setCompletedCaseSheet(sheet);
       saveCaseSheet(sheet);
-      const symptomTitle = sheet.chiefComplaints
-        .map((c) =>
-          c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`
-        )
-        .join(' · ');
+      const symptomTitle = formatRephrasedSymptomsSummary(
+        sheet.chiefComplaints,
+        'en'
+      );
       const statedSummary =
         sheet.patientStatement &&
         sheet.patientStatement.toLowerCase() !== symptomTitle.toLowerCase()
@@ -732,6 +776,7 @@ export default function TriagePage() {
     setCurrentQuestions([]);
     setExtractedBadges([]);
     setAccumulatedChiefComplaints([]);
+    setAccumulatedStatement('');
     setAccumulatedHPI(createEmptyHpiStructured());
     setAccumulatedAnsweredFields([]);
     setAccumulatedVisualFindings([]);
@@ -980,44 +1025,57 @@ export default function TriagePage() {
                         </p>
                       </div>
 
-                      {/* Problems / Symptoms Stated by User */}
-                      <div className="rounded-2xl bg-[#F4F6F4] border border-[#DCE5DF] p-3.5 space-y-1.5">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#133829]">
-                          {language === 'bn'
-                            ? 'আপনার বলা সমস্যা ও লক্ষণ'
-                            : 'Problems / Symptoms You Said'}
-                        </p>
-                        {completedCaseSheet.patientStatement && (
-                          <p className="text-[14px] font-bold text-[#111815] leading-snug">
-                            “
-                            {language === 'bn'
-                              ? translateSymptomPhraseBn(
-                                  completedCaseSheet.patientStatement
-                                )
-                              : completedCaseSheet.patientStatement}
-                            ”
-                          </p>
-                        )}
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          {completedCaseSheet.chiefComplaints.map((cc, idx) => (
-                            <span
-                              key={idx}
-                              className="px-2.5 py-1 rounded-lg bg-white border border-[#D0DDD6] text-[12px] font-semibold text-[#133829]"
-                            >
+                      {/* Problems / Symptoms (Rephrased & Structured) */}
+                      {(() => {
+                        const displayComplaints =
+                          rephraseAndEnsureChiefComplaints({
+                            statement: completedCaseSheet.patientStatement,
+                            chiefComplaints: completedCaseSheet.chiefComplaints,
+                            hpi: completedCaseSheet.hpiStructured,
+                            visualFindings: completedCaseSheet.visualFindings,
+                            extractedLabValues:
+                              completedCaseSheet.extractedLabValues,
+                          });
+                        const rephrasedSummaryText =
+                          formatRephrasedSymptomsSummary(
+                            displayComplaints,
+                            language
+                          );
+
+                        return (
+                          <div className="rounded-2xl bg-[#F4F6F4] border border-[#DCE5DF] p-3.5 space-y-2">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#133829]">
                               {language === 'bn'
-                                ? translateSymptomPhraseBn(cc.symptom)
-                                : cc.symptom}
-                              {!cc.durationAssumed
-                                ? ` · ${
-                                    language === 'bn'
-                                      ? translateSymptomPhraseBn(cc.duration)
-                                      : cc.duration
-                                  }`
-                                : ''}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
+                                ? 'সমস্যা ও লক্ষণ'
+                                : 'Problems / Symptoms'}
+                            </p>
+                            <p className="text-[14px] font-bold text-[#111815] leading-snug">
+                              {rephrasedSummaryText}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {displayComplaints.map((cc, idx) => (
+                                <span
+                                  key={idx}
+                                  className="px-2.5 py-1 rounded-lg bg-white border border-[#D0DDD6] text-[12px] font-semibold text-[#133829]"
+                                >
+                                  {language === 'bn'
+                                    ? translateSymptomPhraseBn(cc.symptom)
+                                    : cc.symptom}
+                                  {!cc.durationAssumed && cc.duration
+                                    ? ` · ${
+                                        language === 'bn'
+                                          ? translateSymptomPhraseBn(
+                                              cc.duration
+                                            )
+                                          : cc.duration
+                                      }`
+                                    : ''}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Recommended Specialist + Direct Look Option */}
                       <div className="rounded-2xl bg-[#EAF0EC]/85 border border-[#133829]/15 p-3.5 flex flex-wrap items-center justify-between gap-2.5">

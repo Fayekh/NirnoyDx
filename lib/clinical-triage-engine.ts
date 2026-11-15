@@ -677,17 +677,17 @@ export function extractSilentEntitiesRound0(
   const answeredFields = new Set<string>();
   const profileUpdates: ProfileAutoUpdatePayload = {};
 
-  // 1. Duration extraction (Bangla & English numbers + units)
+  // 1. Duration extraction (Bangla, Banglish & English numbers + units)
   // Do NOT silently invent "1 day" if the patient did not mention a duration.
   let extractedDuration = 'Not specified (assumed recent onset)';
   let durationAssumed = true;
   const durationMatch =
     text.match(
-      /(\d+(?:\.\d+)?|[০-৯]+)\s*(hour|hours|hr|hrs|ঘণ্টা|ঘন্টা|দিন|day|days|week|weeks|সপ্তাহ|মাস|month|months|minute|minutes|মিনিট)/i
+      /(\d+(?:\.\d+)?|[০-৯]+)\s*(hour|hours|hr|hrs|ghonta|ঘণ্টা|ঘন্টা|দিন|din|day|days|week|weeks|shoptaho|সপ্তাহ|মাস|mash|month|months|minute|minutes|মিনিট)/i
     ) ||
-    (lower.includes('since morning') || lower.includes('সকাল থেকে')
+    (lower.includes('since morning') || lower.includes('সকাল থেকে') || lower.includes('shokal theke')
       ? ['since morning', '6', 'hours']
-      : lower.includes('today') || lower.includes('আজকে') || lower.includes('আজ থেকে')
+      : lower.includes('today') || lower.includes('আজকে') || lower.includes('আজ থেকে') || lower.includes('ajke')
         ? ['today', '1', 'day']
         : null);
 
@@ -707,16 +707,17 @@ export function extractSilentEntitiesRound0(
     const unitEn =
       rawUnit.includes('ঘণ্টা') ||
       rawUnit.includes('ঘন্টা') ||
+      rawUnit.includes('ghonta') ||
       rawUnit.startsWith('hr') ||
       rawUnit.startsWith('hour')
         ? Number(rawNum) === 1
           ? 'hour'
           : 'hours'
-        : rawUnit.includes('দিন') || rawUnit.startsWith('day')
+        : rawUnit.includes('দিন') || rawUnit.includes('din') || rawUnit.startsWith('day')
           ? Number(rawNum) === 1
             ? 'day'
             : 'days'
-          : rawUnit.includes('সপ্তাহ') || rawUnit.startsWith('week')
+          : rawUnit.includes('সপ্তাহ') || rawUnit.includes('shoptaho') || rawUnit.startsWith('week')
             ? Number(rawNum) === 1
               ? 'week'
               : 'weeks'
@@ -863,8 +864,8 @@ export function extractSilentEntitiesRound0(
   }
 
   // 3. Vomiting extraction
-  if (/vomit|vomited|vomiting|nausea|বমি/i.test(text)) {
-    if (/no vomit|বমি নেই|বমি হয়নি/i.test(text)) {
+  if (/vomit|vomited|vomiting|nausea|bomi|বমি/i.test(text)) {
+    if (/no vomit|bomi nai|বমি নেই|বমি হয়নি/i.test(text)) {
       hpi.vomiting = { present: false };
       hpi.pertinentNegatives.push('no vomiting');
       answeredFields.add('vomiting');
@@ -900,12 +901,12 @@ export function extractSilentEntitiesRound0(
   }
 
   // 4. Fever extraction
-  if (/no fever|afebrile|জ্বর নেই/i.test(text)) {
+  if (/no fever|afebrile|jor nai|জ্বর নেই/i.test(text)) {
     hpi.fever = { present: false };
     hpi.pertinentNegatives.push('no fever or chills');
     answeredFields.add('fever');
-  } else if (/fever|temperature|জ্বর|কাঁপুনি/i.test(text)) {
-    const hasChills = /chill|rigor|কাঁপুনি/i.test(text);
+  } else if (/fever|temperature|jor|jwor|kapuni|জ্বর|কাঁপুনি/i.test(text)) {
+    const hasChills = /chill|rigor|kapuni|কাঁপুনি/i.test(text);
     hpi.fever = {
       present: true,
       tempDetails: hasChills ? 'High-grade with chills/rigors' : 'Present',
@@ -974,57 +975,14 @@ export function extractSilentEntitiesRound0(
     });
   }
 
-  // Build Chief Complaints array
-  const chiefComplaints: ChiefComplaintEntry[] = [];
-  if (hpi.painAnalysis?.present) {
-    chiefComplaints.push({
-      symptom: hpi.painAnalysis.site
-        ? `${hpi.painAnalysis.severity ? 'Severe ' : ''}pain in ${hpi.painAnalysis.site.toLowerCase()}`
-        : 'Acute pain / discomfort',
-      duration: extractedDuration,
-      durationAssumed,
-    });
-  }
-  if (hpi.vomiting.present) {
-    chiefComplaints.push({
-      symptom: hpi.vomiting.contentAndColor
-        ? `Vomiting (${hpi.vomiting.contentAndColor.toLowerCase()})`
-        : 'Nausea and vomiting',
-      duration: extractedDuration,
-      durationAssumed,
-    });
-  }
-  if (hpi.fever.present) {
-    chiefComplaints.push({
-      symptom: hpi.fever.chillsOrRigors
-        ? 'High-grade fever with chills and rigors'
-        : 'Fever',
-      duration: extractedDuration,
-      durationAssumed,
-    });
-  }
-  if (hpi.visceralHabits.bowelHabit === 'Acute watery diarrhea') {
-    chiefComplaints.push({
-      symptom: 'Acute watery diarrhea',
-      duration: extractedDuration,
-      durationAssumed,
-    });
-  }
-  if (hpi.visceralHabits.bladderHabit === 'Burning micturition (Dysuria)') {
-    chiefComplaints.push({
-      symptom: 'Burning micturition (Dysuria)',
-      duration: extractedDuration,
-      durationAssumed,
-    });
-  }
-
-  if (chiefComplaints.length === 0 && text) {
-    chiefComplaints.push({
-      symptom: text.length > 90 ? `${text.slice(0, 87)}...` : text,
-      duration: extractedDuration,
-      durationAssumed,
-    });
-  }
+  // Build Chief Complaints array with automatic clinical rephrasing
+  const chiefComplaints = rephraseAndEnsureChiefComplaints({
+    statement: text,
+    chiefComplaints: [],
+    hpi,
+    defaultDuration: extractedDuration,
+    defaultDurationAssumed: durationAssumed,
+  });
 
   // Add active profile context badges so user sees their profile was calibrated
   if (profile.conditions.length > 0) {
@@ -1043,6 +1001,441 @@ export function extractSilentEntitiesRound0(
     answeredFields: Array.from(answeredFields),
     profileAutoUpdates: profileUpdates,
   };
+}
+
+/**
+ * Cleans and rephrases a raw or cluttered patient symptom phrase into a clear,
+ * patient-friendly clinical symptom item.
+ */
+export function rephraseClutteredSymptomText(rawText: string): string[] {
+  const text = (rawText || '').trim();
+  if (!text) return [];
+
+  const matched: string[] = [];
+  const addUnique = (label: string) => {
+    const clean = label.trim();
+    if (
+      clean &&
+      !matched.some((m) => m.toLowerCase() === clean.toLowerCase())
+    ) {
+      matched.push(clean);
+    }
+  };
+
+  if (
+    /right upper|upper right|right hypochondrium|পেটের ডান দিকে|ডান পাশে উপরের পেটে|ডান পেটে/i.test(
+      text
+    )
+  ) {
+    addUnique(
+      /severe|প্রচন্ড|প্রচণ্ড|তীব্র/i.test(text)
+        ? 'Severe pain in right hypochondrium (upper right abdomen)'
+        : 'Pain in right hypochondrium (upper right abdomen)'
+    );
+  } else if (
+    /epigastric|upper stomach|upper abdomen|stomach burn|burning.*stomach|heartburn|acidity|গ্যাস্ট্রিক|পেট জ্বালাপোড়া|পেটের উপরিভাগে|বুক জ্বালাপোড়া|এসিডিটি/i.test(
+      text
+    )
+  ) {
+    addUnique('Burning pain and gas in upper stomach');
+  } else if (/lower abdomen|lower belly|pelvic|তলপেট|তলপেটে/i.test(text)) {
+    addUnique(
+      /severe|প্রচন্ড|প্রচণ্ড|তীব্র/i.test(text)
+        ? 'Severe pain in lower abdomen / suprapubic'
+        : 'Pain in lower abdomen / suprapubic'
+    );
+  } else if (
+    /stomach pain|abdominal pain|belly pain|stomach ache|pet betha|pete betha|পেট ব্যথা|পেটে ব্যথা|পেটে কামড়ানো/i.test(
+      text
+    )
+  ) {
+    addUnique('Abdominal pain and discomfort');
+  }
+
+  if (
+    /chest pain|chest tight|tightness in chest|central chest|buk betha|buke betha|buke chap|বুকে ব্যথা|বুক চাপ|বুকের মাঝখানে চাপ/i.test(
+      text
+    )
+  ) {
+    addUnique('Central chest tightness and discomfort');
+  }
+
+  if (
+    /shortness of breath|breathing difficulty|hard to breathe|difficulty breathing|breathless|wheez|shashkoshto|শ্বাসকষ্ট|শ্বাস নিতে কষ্ট|দম নিতে কষ্ট|হাঁপানি/i.test(
+      text
+    )
+  ) {
+    addUnique('Shortness of breath / breathing difficulty');
+  }
+
+  if (
+    !/no vomit|বমি নেই|বমি হয়নি/i.test(text) &&
+    /vomit|vomited|vomiting|nausea|bomi|বমি/i.test(text)
+  ) {
+    if (/blood|coffee|রক্ত|কালচে/i.test(text)) {
+      addUnique('Vomiting (blood-stained / coffee-ground (hematemesis))');
+    } else if (/green|greenish|bilious|bile|সবুজ|পিত্ত/i.test(text)) {
+      addUnique('Vomiting (bilious / greenish-yellow fluid)');
+    } else {
+      addUnique('Nausea and vomiting');
+    }
+  }
+
+  if (
+    !/no fever|afebrile|জ্বর নেই/i.test(text) &&
+    /fever|temperature|chills|rigor|jor|jwor|জ্বর|কাঁপুনি/i.test(text)
+  ) {
+    addUnique(
+      /chill|rigor|কাঁপুনি/i.test(text)
+        ? 'High-grade fever with chills and rigors'
+        : 'Fever'
+    );
+  }
+
+  if (
+    /diarrhea|loose motion|watery stool|patla paykhana|পাতলা পায়খানা|ডায়রিয়া/i.test(
+      text
+    )
+  ) {
+    addUnique('Acute watery diarrhea');
+  } else if (/black stool|tarry stool|melena|কালো পায়খানা/i.test(text)) {
+    addUnique('Black tarry stool (Melena)');
+  } else if (/constipation|hard stool|kosha|কষা|কোষ্ঠকাঠিন্য/i.test(text)) {
+    addUnique('Constipation');
+  }
+
+  if (
+    /burning urination|dysuria|urine burn|প্রস্রাবে জ্বালাপোড়া/i.test(text)
+  ) {
+    addUnique('Burning micturition (Dysuria)');
+  }
+
+  if (/headache|head pain|migraine|matha betha|মাথাব্যথা|মাথা ব্যথা/i.test(text)) {
+    addUnique('Headache');
+  }
+
+  if (/dizz|vertigo|lightheaded|matha ghora|মাথা ঘোরা/i.test(text)) {
+    addUnique('Dizziness');
+  }
+
+  if (
+    /cough|cold|runny nose|sore throat|kashi|shordi|gola betha|কাশি|সর্দি|গলা ব্যথা/i.test(
+      text
+    )
+  ) {
+    addUnique('Cough and cold');
+  }
+
+  if (
+    /skin rash|rash|itch|hives|urticaria|red spots|blister|চুলকানি|র‍্যাশ|ফোসকা|চাকা চাকা|এলার্জি/i.test(
+      text
+    )
+  ) {
+    addUnique('Skin rash and itching');
+  }
+
+  if (
+    /lip swell|swollen lip|eyelid swell|swollen eyelid|face swell|ঠোঁট ফুলে|চোখের পাতা ফুলে|চোখ ফুলে|মুখ ফুলে/i.test(
+      text
+    )
+  ) {
+    addUnique('Lip, eyelid, or facial swelling');
+  }
+
+  if (
+    /face droop|facial droop|facial weakness|one side weak|slurred speech|মুখ বেঁকে|এক পাশ অবশ|কথা জড়িয়ে/i.test(
+      text
+    )
+  ) {
+    addUnique('Sudden facial weakness or numbness');
+  }
+
+  if (
+    /hand shak|tremor|shaking hand|হাত কাঁপা|হাত কাঁপছে|হাতের কাঁপুনি/i.test(
+      text
+    )
+  ) {
+    addUnique('Hand shaking (Tremor)');
+  }
+
+  if (
+    /weakness|feeling weak|fatigue|body ache|body pain|durbol|shorir betha|দুর্বলতা|শরীর ব্যথা|ক্লান্তি/i.test(
+      text
+    )
+  ) {
+    addUnique('General weakness and body ache');
+  }
+
+  if (matched.length > 0) {
+    return matched;
+  }
+
+  // Fallback for custom free-text complaints: strip conversational filler and capitalize cleanly
+  const cleanedClauses = text
+    .split(/(?:[.;,\n]+|\band\b|\balso\b|এবং|আর)/i)
+    .map((part) =>
+      part
+        .replace(
+          /^(\s*(i have been having|i am having|i have|i've had|i feel|feeling|suffering from|my|amar|problem is|symptoms?:?)\s+)+/i,
+          ''
+        )
+        .replace(
+          /\s+(for|since)\s+(\d+|[০-৯]+|morning|today|yesterday|last night).*$/i,
+          ''
+        )
+        .trim()
+    )
+    .filter((part) => part.length >= 2);
+
+  const targetList = cleanedClauses.length > 0 ? cleanedClauses : [text];
+  for (const item of targetList.slice(0, 4)) {
+    const formatted =
+      item.charAt(0).toUpperCase() +
+      (item.length > 90 ? `${item.slice(1, 87)}...` : item.slice(1));
+    addUnique(formatted);
+  }
+
+  return matched;
+}
+
+/**
+ * Ensures `chiefComplaints` is always populated with cleanly rephrased, structured
+ * symptom items combining Round 0 statement, follow-up HPI answers, visual findings,
+ * and test report findings so the "Problems / Symptoms" display is never empty.
+ */
+export function rephraseAndEnsureChiefComplaints(params: {
+  statement?: string;
+  chiefComplaints?: ChiefComplaintEntry[];
+  hpi?: HPIStructured;
+  visualFindings?: VisualClinicalFinding[];
+  extractedLabValues?: ExtractedLabReportValue[];
+  hasVoiceAudio?: boolean;
+  hasPhotos?: boolean;
+  defaultDuration?: string;
+  defaultDurationAssumed?: boolean;
+}): ChiefComplaintEntry[] {
+  const existingValid = (params.chiefComplaints || []).filter(
+    (c) => c && typeof c.symptom === 'string' && c.symptom.trim().length > 0
+  );
+
+  const nonAssumedExisting = existingValid.find(
+    (c) => !c.durationAssumed && c.duration && c.duration.trim().length > 0
+  );
+  const resolvedDuration =
+    nonAssumedExisting?.duration ||
+    existingValid[0]?.duration ||
+    params.defaultDuration ||
+    'Not specified (assumed recent onset)';
+  const resolvedAssumed = nonAssumedExisting
+    ? false
+    : (existingValid[0]?.durationAssumed ??
+      params.defaultDurationAssumed ??
+      true);
+
+  const result: ChiefComplaintEntry[] = [];
+  const addEntry = (
+    symptomLabel: string,
+    dur = resolvedDuration,
+    assumed = resolvedAssumed
+  ) => {
+    const clean = (symptomLabel || '').trim();
+    if (!clean) return;
+    const formatted = clean.charAt(0).toUpperCase() + clean.slice(1);
+    const lowerClean = formatted.toLowerCase();
+    if (
+      result.some(
+        (r) =>
+          r.symptom.toLowerCase() === lowerClean ||
+          (lowerClean === 'acute pain / discomfort' &&
+            r.symptom.toLowerCase().includes('pain'))
+      )
+    ) {
+      return;
+    }
+    if (lowerClean.includes('pain in ') || lowerClean.includes('pain (')) {
+      const genericIdx = result.findIndex(
+        (r) => r.symptom.toLowerCase() === 'acute pain / discomfort'
+      );
+      if (genericIdx !== -1) {
+        result[genericIdx] = {
+          symptom: formatted,
+          duration: dur,
+          durationAssumed: assumed,
+        };
+        return;
+      }
+    }
+    result.push({
+      symptom: formatted,
+      duration: dur,
+      durationAssumed: assumed,
+    });
+  };
+
+  // 1. Add structured HPI symptoms first (includes follow-up round answers!)
+  const hpi = params.hpi;
+  if (hpi?.painAnalysis?.present) {
+    const site = hpi.painAnalysis.site;
+    const sev = hpi.painAnalysis.severity?.toLowerCase().includes('severe')
+      ? 'Severe '
+      : '';
+    const charSuffix =
+      hpi.painAnalysis.character && !site?.includes(hpi.painAnalysis.character)
+        ? ` (${hpi.painAnalysis.character})`
+        : '';
+    if (site) {
+      addEntry(`${sev}pain in ${site.toLowerCase()}`);
+    } else if (hpi.painAnalysis.character) {
+      addEntry(`${sev}${hpi.painAnalysis.character}`);
+    } else {
+      addEntry(`Acute pain / discomfort${charSuffix}`);
+    }
+  }
+
+  if (hpi?.vomiting?.present) {
+    addEntry(
+      hpi.vomiting.contentAndColor &&
+        !/none/i.test(hpi.vomiting.contentAndColor)
+        ? `Vomiting (${hpi.vomiting.contentAndColor.toLowerCase()})`
+        : 'Nausea and vomiting'
+    );
+  }
+
+  if (hpi?.fever?.present) {
+    if (hpi.fever.chillsOrRigors) {
+      addEntry('High-grade fever with chills and rigors');
+    } else if (
+      hpi.fever.tempDetails &&
+      !/^present$/i.test(hpi.fever.tempDetails)
+    ) {
+      addEntry(`Fever (${hpi.fever.tempDetails})`);
+    } else {
+      addEntry('Fever');
+    }
+  }
+
+  if (
+    hpi?.visceralHabits?.bowelHabit &&
+    !/^normal$/i.test(hpi.visceralHabits.bowelHabit)
+  ) {
+    addEntry(hpi.visceralHabits.bowelHabit);
+  }
+
+  if (
+    hpi?.visceralHabits?.bladderHabit &&
+    !/^normal$/i.test(hpi.visceralHabits.bladderHabit)
+  ) {
+    addEntry(hpi.visceralHabits.bladderHabit);
+  }
+
+  if (
+    hpi?.constitutionalRedFlags?.weightLoss ||
+    hpi?.constitutionalRedFlags?.anorexia
+  ) {
+    addEntry('Recent weight loss or reduced appetite');
+  }
+
+  if (Array.isArray(hpi?.pertinentPositives)) {
+    for (const pos of hpi.pertinentPositives) {
+      if (pos && !/^fever/i.test(pos)) {
+        addEntry(pos);
+      }
+    }
+  }
+
+  // 2. Add existing chiefComplaints (rephrasing if raw/cluttered)
+  for (const item of existingValid) {
+    const rephrasedList = rephraseClutteredSymptomText(item.symptom);
+    if (rephrasedList.length > 0) {
+      for (const rep of rephrasedList) {
+        addEntry(rep, item.duration || resolvedDuration, item.durationAssumed);
+      }
+    } else {
+      addEntry(
+        item.symptom,
+        item.duration || resolvedDuration,
+        item.durationAssumed
+      );
+    }
+  }
+
+  // 3. Rephrase any remaining symptoms from `statement`
+  if (params.statement && params.statement.trim()) {
+    const rephrasedFromStatement = rephraseClutteredSymptomText(
+      params.statement
+    );
+    for (const rep of rephrasedFromStatement) {
+      addEntry(rep);
+    }
+  }
+
+  // 4. Include visual findings from uploaded photos / silent video if not already represented
+  if (Array.isArray(params.visualFindings) && params.visualFindings.length > 0) {
+    for (const vf of params.visualFindings) {
+      if (vf?.findingEn?.trim()) {
+        addEntry(vf.findingEn.trim());
+      }
+    }
+  }
+
+  // 5. Include uploaded test report summary if no symptoms were stated
+  if (
+    result.length === 0 &&
+    Array.isArray(params.extractedLabValues) &&
+    params.extractedLabValues.length > 0
+  ) {
+    const testNames = params.extractedLabValues
+      .map((l) => l.testName?.trim())
+      .filter(Boolean)
+      .slice(0, 3)
+      .join(', ');
+    addEntry(
+      testNames
+        ? `Test report review (${testNames})`
+        : 'Medical test report evaluation'
+    );
+  }
+
+  // 6. Guaranteed non-empty fallback
+  if (result.length === 0) {
+    if (params.hasVoiceAudio) {
+      addEntry('Spoken symptom check-up');
+    } else if (params.hasPhotos) {
+      addEntry('Uploaded affected area / test report check');
+    } else {
+      addEntry('General symptom & health check-up');
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Formats a non-empty list of ChiefComplaintEntry items into a clean, readable
+ * summary string in English or Bangla.
+ */
+export function formatRephrasedSymptomsSummary(
+  chiefComplaints: ChiefComplaintEntry[],
+  language: 'en' | 'bn' = 'en'
+): string {
+  const valid = (chiefComplaints || []).filter(
+    (c) => c && c.symptom && c.symptom.trim().length > 0
+  );
+  if (valid.length === 0) {
+    return language === 'bn'
+      ? 'সাধারণ লক্ষণ ও স্বাস্থ্য চেকআপ'
+      : 'General symptom & health check-up';
+  }
+  return valid
+    .map((c) => {
+      const sym =
+        language === 'bn' ? translateSymptomPhraseBn(c.symptom) : c.symptom;
+      if (c.durationAssumed || !c.duration) return sym;
+      const dur =
+        language === 'bn' ? translateSymptomPhraseBn(c.duration) : c.duration;
+      return `${sym} (${dur})`;
+    })
+    .join(' · ');
 }
 
 export interface SilentVideoCheckTriggerResult {
@@ -1551,9 +1944,14 @@ export function applyRoundAnswersToState(
     }
   }
 
+  const ensuredChiefComplaints = rephraseAndEnsureChiefComplaints({
+    chiefComplaints: nextChiefComplaints,
+    hpi,
+  });
+
   return {
     updatedHpi: hpi,
-    updatedChiefComplaints: nextChiefComplaints,
+    updatedChiefComplaints: ensuredChiefComplaints,
     updatedAnsweredFields: Array.from(answeredSet),
     profileAutoUpdates: profileUpdates,
   };
@@ -2386,6 +2784,21 @@ export function generateTriageAndCaseSheet(
 ): ClinicalCaseSheet {
   const visualFindings = extras?.visualFindings || [];
   const extractedLabValues = extras?.extractedLabValues || [];
+  const ensuredChiefComplaints = rephraseAndEnsureChiefComplaints({
+    statement,
+    chiefComplaints,
+    hpi,
+    visualFindings,
+    extractedLabValues,
+    hasPhotos: Boolean(
+      (extras?.uploadedPhotoThumbnails &&
+        extras.uploadedPhotoThumbnails.length > 0) ||
+        visualFindings.length > 0 ||
+        extractedLabValues.length > 0
+    ),
+  });
+  chiefComplaints = ensuredChiefComplaints;
+
   const medicineReactionAlert =
     extras?.medicineReactionAlert !== undefined
       ? extras.medicineReactionAlert
@@ -2398,6 +2811,7 @@ export function generateTriageAndCaseSheet(
 
   const lower = [
     statement,
+    ...chiefComplaints.map((c) => c.symptom),
     hpi.painAnalysis?.site,
     hpi.painAnalysis?.character,
     hpi.painAnalysis?.radiation,
@@ -2874,13 +3288,18 @@ export function generateTriageAndCaseSheet(
     suggestedPreliminaryWorkup: filteredWorkup,
   };
 
+  const rephrasedStatementFallback = formatRephrasedSymptomsSummary(
+    chiefComplaints,
+    'en'
+  );
+
   return {
     id,
     shareCode,
     memberId: profile.id,
     memberName: profile.name,
     examinedAt: nowIso,
-    patientStatement: statement.trim() || undefined,
+    patientStatement: statement.trim() || rephrasedStatementFallback,
     chiefComplaints,
     hpiStructured: hpi,
     hpiClinicalProse: hpiProse,
@@ -2911,26 +3330,16 @@ export function runDeterministicAdaptiveTriageStep(
     ''
   ).trim();
   const hasPhotos = Array.isArray(req.photos) && req.photos.length > 0;
+  const hasVoiceAudio = Boolean(req.voiceAudio?.base64Data);
 
   // Start from either Round 0 extraction or accumulated state
   const round0 = extractSilentEntitiesRound0(statementText, memberProfile);
-
-  const fallbackPhotoComplaint: ChiefComplaintEntry[] =
-    round0.chiefComplaints.length === 0 && hasPhotos
-      ? [
-          {
-            symptom: 'Uploaded photo & test report review',
-            duration: 'Recent',
-            durationAssumed: true,
-          },
-        ]
-      : round0.chiefComplaints;
 
   const baseChiefComplaints =
     req.accumulatedState?.chiefComplaints &&
     req.accumulatedState.chiefComplaints.length > 0
       ? req.accumulatedState.chiefComplaints
-      : fallbackPhotoComplaint;
+      : round0.chiefComplaints;
 
   const baseHpi = req.accumulatedState?.hpiStructured || round0.hpiStructured;
   const baseAnswered =
@@ -2945,6 +3354,16 @@ export function runDeterministicAdaptiveTriageStep(
     req.roundAnswers || [],
     baseChiefComplaints
   );
+
+  applied.updatedChiefComplaints = rephraseAndEnsureChiefComplaints({
+    statement: statementText,
+    chiefComplaints: applied.updatedChiefComplaints,
+    hpi: applied.updatedHpi,
+    visualFindings: baseVisualFindings,
+    extractedLabValues: baseExtractedLabValues,
+    hasVoiceAudio,
+    hasPhotos,
+  });
 
   const formattedLabNotes = formatLabValuesForProfileNote(
     baseExtractedLabValues
@@ -3532,18 +3951,26 @@ export function parseLiveWebSpecialistsJson(
 
 const SYMPTOM_PHRASE_BN_MAP: Array<[RegExp, string]> = [
   [/Severe pain in right hypochondrium \(upper right abdomen\)/gi, 'পেটের ডান দিকে উপরিভাগে তীব্র ব্যথা'],
-  [/pain in right hypochondrium \(upper right abdomen\)/gi, 'পেটের ডান দিকে উপরিভাগে ব্যথা'],
+  [/Pain in right hypochondrium \(upper right abdomen\)/gi, 'পেটের ডান দিকে উপরিভাগে ব্যথা'],
   [/Severe pain in epigastric region \(upper central abdomen\)/gi, 'পেটের উপরিভাগে মাঝখানে তীব্র ব্যথা'],
-  [/pain in epigastric region \(upper central abdomen\)/gi, 'পেটের উপরিভাগে মাঝখানে ব্যথা'],
+  [/Pain in epigastric region \(upper central abdomen\)/gi, 'পেটের উপরিভাগে মাঝখানে ব্যথা'],
+  [/Pain in epigastric \(upper central abdomen\)/gi, 'পেটের উপরিভাগে মাঝখানে ব্যথা'],
   [/Severe pain in central \/ retrosternal chest/gi, 'বুকের মাঝখানে তীব্র ব্যথা'],
-  [/pain in central \/ retrosternal chest/gi, 'বুকের মাঝখানে ব্যথা'],
+  [/Pain in central \/ retrosternal chest/gi, 'বুকের মাঝখানে ব্যথা'],
+  [/Pain in central chest/gi, 'বুকের মাঝখানে ব্যথা'],
   [/Severe pain in lower abdomen \/ suprapubic/gi, 'তলপেটে তীব্র ব্যথা'],
-  [/pain in lower abdomen \/ suprapubic/gi, 'তলপেটে ব্যথা'],
+  [/Pain in lower abdomen \/ suprapubic/gi, 'তলপেটে ব্যথা'],
+  [/Pain in lower abdomen \/ pelvic/gi, 'তলপেটে ব্যথা'],
+  [/Abdominal pain and discomfort/gi, 'পেটে ব্যথা ও অস্বস্তি'],
   [/Acute pain \/ discomfort/gi, 'তীব্র ব্যথা ও অস্বস্তি'],
+  [/Colicky cramping pain/gi, 'থেমে থেমে কামড়ানো ব্যথা'],
+  [/Sharp burning pain/gi, 'জ্বালাপোড়া বা তীব্র ব্যথা'],
   [/Vomiting \(bilious \/ greenish-yellow fluid\)/gi, 'বমি (পিত্তমিশ্রিত সবুজ-হলুদ তরল)'],
   [/Vomiting \(blood-stained \/ coffee-ground \(hematemesis\)\)/gi, 'রক্তমিশ্রিত বমি'],
   [/High-grade fever with chills and rigors/gi, 'কাঁপুনিসহ তীব্র জ্বর'],
   [/Acute watery diarrhea/gi, 'পাতলা পায়খানা (ডায়রিয়া)'],
+  [/Black tarry stool \(Melena\)/gi, 'কালো পায়খানা (মেলেনা)'],
+  [/Constipation/gi, 'কোষ্ঠকাঠিন্য'],
   [/Burning micturition \(Dysuria\)/gi, 'প্রস্রাবে জ্বালাপোড়া'],
   [/Right upper abdominal pain/gi, 'পেটের ডান দিকে উপরিভাগে ব্যথা'],
   [/Pain in the right upper abdomen/gi, 'পেটের ডান দিকে উপরিভাগে ব্যথা'],
@@ -3554,6 +3981,17 @@ const SYMPTOM_PHRASE_BN_MAP: Array<[RegExp, string]> = [
   [/Central chest tightness and discomfort/gi, 'বুকের মাঝখানে চাপ ও অস্বস্তি'],
   [/Central chest tightness/gi, 'বুকের মাঝখানে চাপ'],
   [/Chest tightness/gi, 'বুক চাপ'],
+  [/Shortness of breath \/ breathing difficulty/gi, 'শ্বাসকষ্ট বা শ্বাস নিতে অসুবিধা'],
+  [/Skin rash and itching/gi, 'ত্বকে র‍্যাশ ও চুলকানি'],
+  [/Skin rash \/ itching/gi, 'ত্বকে র‍্যাশ বা চুলকানি'],
+  [/Lip, eyelid, or facial swelling/gi, 'ঠোঁট, চোখের পাতা বা মুখ ফুলে যাওয়া'],
+  [/Sudden facial weakness or numbness/gi, 'হঠাৎ মুখ বা শরীরের এক পাশ অবশ হওয়া'],
+  [/Hand shaking \(Tremor\)/gi, 'হাত কাঁপা (ট্রেমর)'],
+  [/General weakness and body ache/gi, 'শারীরিক দুর্বলতা ও শরীর ব্যথা'],
+  [/Recent weight loss or reduced appetite/gi, 'সাম্প্রতিক ওজন হ্রাস বা খাবারে অরুচি'],
+  [/Spoken symptom check-up/gi, 'ভয়েস নোটের মাধ্যমে লক্ষণ চেকআপ'],
+  [/Uploaded affected area \/ test report check/gi, 'আক্রান্ত স্থানের ছবি / টেস্ট রিপোর্ট যাচাই'],
+  [/General symptom & health check-up/gi, 'সাধারণ লক্ষণ ও স্বাস্থ্য চেকআপ'],
   [/Cough and cold/gi, 'কাশি ও সর্দি'],
   [/Cough & cold/gi, 'কাশি ও সর্দি'],
   [/Nausea and vomiting/gi, 'বমি ভাব ও বমি'],

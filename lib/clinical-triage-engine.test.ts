@@ -12,6 +12,9 @@ import {
   filterSpecialistsByKeyAndCity,
   normalizeBangladeshDivision,
   parseLiveWebSpecialistsJson,
+  rephraseClutteredSymptomText,
+  rephraseAndEnsureChiefComplaints,
+  formatRephrasedSymptomsSummary,
 } from './clinical-triage-engine';
 
 test('normalizeToMemberProfile and mergeProfileAutoUpdates enrich Tier 1 MemberProfile and backgroundVault', () => {
@@ -421,4 +424,65 @@ test('evaluateMedicineReactionRisk flags possible medicine reactions and escalat
   assert.equal(labNote, 'Hemoglobin: 10.2 g/dL (LOW), S. Creatinine: 1.6 mg/dL (HIGH)');
 });
 
+test('rephraseAndEnsureChiefComplaints rephrases cluttered patient statements and never returns empty chiefComplaints', () => {
+  // 1. Cluttered Banglish + English statement rephrased into clean clinical items
+  const rephrased = rephraseClutteredSymptomText(
+    'amar 2 din dhore matha betha ar jor lagche bomi bomi vab'
+  );
+  assert.ok(rephrased.includes('Nausea and vomiting'));
+  assert.ok(rephrased.includes('Fever'));
+  assert.ok(rephrased.includes('Headache'));
 
+  // 2. Empty initial statement with follow-up round answers still produces non-empty ChiefComplaints and patientStatement
+  const member = normalizeToMemberProfile({
+    id: 'fayekh-1',
+    name: 'Fayekh',
+    age: 22,
+    sex: 'Male',
+  });
+
+  const stepWithEmptyInitialStatement = runDeterministicAdaptiveTriageStep({
+    memberProfile: member,
+    initialStatement: '',
+    currentRound: 1,
+    forceComplete: true,
+    roundAnswers: [
+      {
+        questionId: 'q_symptom_duration',
+        targetField: 'symptom.duration',
+        targetTier: 'HPI',
+        selectedValues: ['2–3 days'],
+      },
+      {
+        questionId: 'q_fever',
+        targetField: 'fever',
+        targetTier: 'HPI',
+        selectedValues: ['High fever with chills'],
+      },
+    ],
+    language: 'en',
+  });
+
+  assert.ok(stepWithEmptyInitialStatement.chiefComplaints.length > 0);
+  assert.ok(stepWithEmptyInitialStatement.caseSheet);
+  assert.ok(stepWithEmptyInitialStatement.caseSheet!.chiefComplaints.length > 0);
+  assert.ok(
+    Boolean(
+      stepWithEmptyInitialStatement.caseSheet!.patientStatement &&
+        stepWithEmptyInitialStatement.caseSheet!.patientStatement.trim().length > 0
+    )
+  );
+  const summaryEn = formatRephrasedSymptomsSummary(
+    stepWithEmptyInitialStatement.caseSheet!.chiefComplaints,
+    'en'
+  );
+  assert.ok(summaryEn.includes('High-grade fever with chills and rigors'));
+
+  // 3. Totally blank input still guarantees a non-empty fallback entry
+  const fallback = rephraseAndEnsureChiefComplaints({
+    statement: '',
+    chiefComplaints: [],
+  });
+  assert.equal(fallback.length, 1);
+  assert.equal(fallback[0].symptom, 'General symptom & health check-up');
+});

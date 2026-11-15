@@ -465,44 +465,46 @@ export function VerdictDashboard({
             ))
           ) : triageCategories.length > 0 ? (
             <div className="space-y-4">
-              {/* Problems / Symptoms the User Said */}
-              {(result.triage?.patientStatement ||
-                (result.triage?.reportedSymptoms &&
-                  result.triage.reportedSymptoms.length > 0)) && (
-                <div className="bg-white rounded-2xl p-5 border-2 border-[#133829]/25 space-y-2.5 shadow-2xs">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#133829]">
-                    {language === 'bn'
-                      ? 'আপনার বলা সমস্যা ও লক্ষণ'
-                      : 'Problems / Symptoms You Said'}
-                  </p>
-                  {result.triage?.patientStatement && (
-                    <p className="text-[16px] font-bold text-[#111815] leading-snug">
-                      “
-                      {language === 'bn'
-                        ? translateSymptomPhraseBn(
-                            result.triage.patientStatement
-                          )
-                        : result.triage.patientStatement}
-                      ”
-                    </p>
-                  )}
-                  {result.triage?.reportedSymptoms &&
-                    result.triage.reportedSymptoms.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-0.5">
-                        {result.triage.reportedSymptoms.map((sym, idx) => (
-                          <span
-                            key={idx}
-                            className="px-3 py-1 rounded-xl bg-[#EAF0EC] border border-[#133829]/20 text-[13px] font-bold text-[#133829]"
-                          >
-                            {language === 'bn'
-                              ? translateSymptomPhraseBn(sym)
-                              : sym}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                </div>
-              )}
+              {/* Problems / Symptoms */}
+              <div className="bg-white rounded-2xl p-5 border-2 border-[#133829]/25 space-y-2.5 shadow-2xs">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#133829]">
+                  {language === 'bn' ? 'সমস্যা ও লক্ষণ' : 'Problems / Symptoms'}
+                </p>
+                {(() => {
+                  const reportedList = (
+                    result.triage?.reportedSymptoms || []
+                  ).filter((s) => s && s.trim().length > 0);
+                  const primaryText =
+                    reportedList.join(' · ') ||
+                    result.triage?.patientStatement ||
+                    result.overallTitleEn ||
+                    'General symptom & health check-up';
+
+                  return (
+                    <>
+                      <p className="text-[16px] font-bold text-[#111815] leading-snug">
+                        {language === 'bn'
+                          ? translateSymptomPhraseBn(primaryText)
+                          : primaryText}
+                      </p>
+                      {reportedList.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-0.5">
+                          {reportedList.map((sym, idx) => (
+                            <span
+                              key={idx}
+                              className="px-3 py-1 rounded-xl bg-[#EAF0EC] border border-[#133829]/20 text-[13px] font-bold text-[#133829]"
+                            >
+                              {language === 'bn'
+                                ? translateSymptomPhraseBn(sym)
+                                : sym}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
 
               {/* Simple-Words Assumptions First */}
               {result.triage?.clinicalAssumptions &&

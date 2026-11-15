@@ -17,6 +17,7 @@ import {
   evaluateMedicineReactionRisk,
   detectRedFlagShortCircuit,
   mergeProfileAutoUpdates,
+  rephraseAndEnsureChiefComplaints,
 } from '@/lib/clinical-triage-engine';
 import {
   generateWithFallback,
@@ -125,12 +126,13 @@ function buildAdaptiveClinicalSystemPrompt(): string {
 
 YOUR MISSION:
 1. Read all uploaded test report values (blood tests, USG, X-ray), visible physical signs from photos (skin rash, wound, swelling, eye, nail) or silent video check (facial droop/weakness, hand tremor, breathing effort), and written/spoken symptoms together in one unified pass.
-2. Populate visualFindings for any visible physical signs in photos or video (plain patient-friendly findingEn/findingBn + standard medical English clinicalObservationEn).
-3. Populate extractedLabValues for any printed medical test report numbers in the uploaded photos (testName, value, unit, flag: NORMAL | HIGH | LOW | CRITICAL, and simple summaryEn/summaryBn).
-4. NEVER re-ask anything already present in the patient's statement, uploaded reports/photos, answered rounds, or persistent MemberProfile (age, sex, conditions, allergies, regularMedications, baselineLabNotes, backgroundVault).
-5. CRITICAL NON-ASSUMPTION RULE: NEVER fabricate or assume any clinical detail, symptom duration, or pertinent negative. If duration was not stated, set duration to "Not specified (assumed recent onset)".
-6. EMERGENCY SHORT-CIRCUIT: If emergency warning signs are detected (such as sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, or blood vomiting), skip follow-up questions by setting isComplete = true and redFlagShortCircuit = true immediately.
-7. Otherwise, ask at most 2–3 simple tap-based follow-up questions (max 3 rounds) only when critical clinical details are missing.`;
+2. SYMPTOM REPHRASING (CRITICAL): Patients often describe their problems in a cluttered, informal, or conversational way (in English, Bangla, or Banglish) or via voice audio. You MUST rephrase their issues into clear, well-structured, patient-friendly symptom items in chiefComplaints (e.g., turning "amar 2 din dhore pet জ্বালাপোড়া আর বমি ভাব" into [{ symptom: "Burning pain and gas in upper stomach", duration: "2 days" }, { symptom: "Nausea and vomiting", duration: "2 days" }]). Never return an empty chiefComplaints array or blank symptom strings.
+3. Populate visualFindings for any visible physical signs in photos or video (plain patient-friendly findingEn/findingBn + standard medical English clinicalObservationEn).
+4. Populate extractedLabValues for any printed medical test report numbers in the uploaded photos (testName, value, unit, flag: NORMAL | HIGH | LOW | CRITICAL, and simple summaryEn/summaryBn).
+5. NEVER re-ask anything already present in the patient's statement, uploaded reports/photos, answered rounds, or persistent MemberProfile (age, sex, conditions, allergies, regularMedications, baselineLabNotes, backgroundVault).
+6. CRITICAL NON-ASSUMPTION RULE: NEVER fabricate or assume any clinical detail, symptom duration, or pertinent negative. If duration was not stated, set duration to "Not specified (assumed recent onset)".
+7. EMERGENCY SHORT-CIRCUIT: If emergency warning signs are detected (such as sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, or blood vomiting), skip follow-up questions by setting isComplete = true and redFlagShortCircuit = true immediately.
+8. Otherwise, ask at most 2–3 simple tap-based follow-up questions (max 3 rounds) only when critical clinical details are missing.`;
 }
 
 function getSupabaseServerClient() {
@@ -288,17 +290,11 @@ Analyze any attached photos (affected body area + medical test reports) and sile
       const deterministicHadAssumedDuration =
         deterministicResult.chiefComplaints.some((c) => c.durationAssumed);
 
-      const mergedChiefComplaints =
-        Array.isArray(parsed.chiefComplaints) &&
-        parsed.chiefComplaints.length > 0
-          ? parsed.chiefComplaints.map((c) => ({
-              symptom: c.symptom,
-              duration: deterministicHadAssumedDuration
-                ? 'Not specified (assumed recent onset)'
-                : c.duration,
-              durationAssumed: deterministicHadAssumedDuration,
-            }))
-          : deterministicResult.chiefComplaints;
+      const validParsedChiefComplaints = (
+        Array.isArray(parsed.chiefComplaints) ? parsed.chiefComplaints : []
+      ).filter(
+        (c) => c && typeof c.symptom === 'string' && c.symptom.trim().length > 0
+      );
 
       const mergedVisualFindings: VisualClinicalFinding[] = [
         ...(body.accumulatedState?.visualFindings || []),
@@ -331,6 +327,27 @@ Analyze any attached photos (affected body area + medical test reports) and sile
             }))
           : []),
       ];
+
+      const rawMergedChiefComplaints =
+        validParsedChiefComplaints.length > 0
+          ? validParsedChiefComplaints.map((c) => ({
+              symptom: c.symptom.trim(),
+              duration: deterministicHadAssumedDuration
+                ? 'Not specified (assumed recent onset)'
+                : c.duration || 'Not specified (assumed recent onset)',
+              durationAssumed: deterministicHadAssumedDuration,
+            }))
+          : deterministicResult.chiefComplaints;
+
+      const mergedChiefComplaints = rephraseAndEnsureChiefComplaints({
+        statement: statementText,
+        chiefComplaints: rawMergedChiefComplaints,
+        hpi: deterministicResult.hpiStructured,
+        visualFindings: mergedVisualFindings,
+        extractedLabValues: mergedLabValues,
+        hasVoiceAudio: Boolean(body.voiceAudio?.base64Data),
+        hasPhotos: Boolean(body.photos && body.photos.length > 0),
+      });
 
       // Auto-save newly read lab report values into member's saved lab notes
       const mergedProfileUpdates = {
