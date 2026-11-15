@@ -5,6 +5,9 @@ import {
   mergeProfileAutoUpdates,
   extractSilentEntitiesRound0,
   detectRedFlagShortCircuit,
+  detectSilentVideoCheckTrigger,
+  evaluateMedicineReactionRisk,
+  formatLabValuesForProfileNote,
   runDeterministicAdaptiveTriageStep,
   filterSpecialistsByKeyAndCity,
   normalizeBangladeshDivision,
@@ -337,4 +340,85 @@ test('Case sheet never fabricates unasked clinical details and explicitly disclo
     )
   );
 });
+
+test('detectSilentVideoCheckTrigger stays hidden by default and activates only for facial droop, hand tremor, or breathing difficulty', () => {
+  assert.equal(
+    detectSilentVideoCheckTrigger('Mild stomach burning after food').shouldShow,
+    false
+  );
+
+  const faceCheck = detectSilentVideoCheckTrigger(
+    'Sudden facial drooping and mouth crooked on one side'
+  );
+  assert.equal(faceCheck.shouldShow, true);
+  assert.equal(faceCheck.checkType, 'FACE_STROKE');
+  assert.equal(faceCheck.fps, 1);
+  assert.equal(
+    faceCheck.promptTitleEn,
+    'Want to record an 8-second silent check for the doctor?'
+  );
+  assert.ok(faceCheck.instructionEn.includes('Smile wide'));
+
+  const tremorCheck = detectSilentVideoCheckTrigger('আমার হাত কাঁপছে ২ দিন ধরে');
+  assert.equal(tremorCheck.shouldShow, true);
+  assert.equal(tremorCheck.checkType, 'HAND_TREMOR');
+  assert.equal(tremorCheck.fps, 3);
+
+  const breathingCheck = detectSilentVideoCheckTrigger(
+    'Breathing difficulty since morning'
+  );
+  assert.equal(breathingCheck.shouldShow, true);
+  assert.equal(breathingCheck.checkType, 'BREATHING');
+  assert.equal(breathingCheck.fps, 1);
+});
+
+test('evaluateMedicineReactionRisk flags possible medicine reactions and escalates lip/eyelid swelling to RED emergency', () => {
+  const member = normalizeToMemberProfile({
+    id: 'm-1',
+    name: 'Ayesha',
+    age: 31,
+    sex: 'Female',
+    regularMedications: ['Comet 500', 'Bizoran 5/20'],
+  });
+
+  const rashAlert = evaluateMedicineReactionRisk({
+    statement: 'Itchy red skin rash and hives on arms',
+    memberProfile: member,
+    recentlyVerifiedMedicines: ['Cef-3 200mg'],
+  });
+  assert.ok(rashAlert);
+  assert.equal(rashAlert!.triggered, true);
+  assert.equal(rashAlert!.severity, 'AMBER');
+  assert.ok(rashAlert!.culpritMedicines.includes('Cef-3 200mg'));
+
+  const angioedemaAlert = evaluateMedicineReactionRisk({
+    statement: 'Sudden lip swelling and eyelid swelling after taking medicine',
+    memberProfile: member,
+  });
+  assert.ok(angioedemaAlert);
+  assert.equal(angioedemaAlert!.triggered, true);
+  assert.equal(angioedemaAlert!.severity, 'RED');
+
+  // Auto-saves newly read lab report values into MemberProfile.baselineLabNotes
+  const labNote = formatLabValuesForProfileNote([
+    {
+      testName: 'Hemoglobin',
+      value: '10.2',
+      unit: 'g/dL',
+      flag: 'LOW',
+      summaryEn: 'Mild anemia',
+      summaryBn: 'রক্তস্বল্পতা',
+    },
+    {
+      testName: 'S. Creatinine',
+      value: '1.6',
+      unit: 'mg/dL',
+      flag: 'HIGH',
+      summaryEn: 'Elevated',
+      summaryBn: 'বেশি',
+    },
+  ]);
+  assert.equal(labNote, 'Hemoglobin: 10.2 g/dL (LOW), S. Creatinine: 1.6 mg/dL (HIGH)');
+});
+
 

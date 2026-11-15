@@ -341,6 +341,103 @@ async function generateA4CaseSheetBlob(
 
   y += 18;
 
+  // Optional Section: Visual & Report Findings
+  const hasVisualOrReportFindings =
+    (caseSheet.uploadedPhotoThumbnails &&
+      caseSheet.uploadedPhotoThumbnails.length > 0) ||
+    (caseSheet.visualFindings && caseSheet.visualFindings.length > 0) ||
+    (caseSheet.extractedLabValues && caseSheet.extractedLabValues.length > 0) ||
+    Boolean(caseSheet.medicineReactionAlert?.triggered);
+
+  if (hasVisualOrReportFindings) {
+    drawSectionHeading('Visual & Report Findings');
+
+    if (
+      caseSheet.uploadedPhotoThumbnails &&
+      caseSheet.uploadedPhotoThumbnails.length > 0
+    ) {
+      const thumbSize = 96;
+      const thumbGap = 16;
+      let thumbX = padX;
+      for (const src of caseSheet.uploadedPhotoThumbnails.slice(0, 5)) {
+        try {
+          const img = await new Promise<HTMLImageElement | null>((resolve) => {
+            const el = new window.Image();
+            el.crossOrigin = 'anonymous';
+            el.onload = () => resolve(el);
+            el.onerror = () => resolve(null);
+            el.src = src;
+          });
+          if (img) {
+            ctx.drawImage(img, thumbX, y - 10, thumbSize, thumbSize);
+            ctx.strokeStyle = '#C8D6CE';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(thumbX, y - 10, thumbSize, thumbSize);
+            thumbX += thumbSize + thumbGap;
+          }
+        } catch {
+          // Ignore thumbnail draw errors
+        }
+      }
+      if (thumbX > padX) {
+        y += thumbSize + 14;
+      }
+    }
+
+    if (caseSheet.visualFindings && caseSheet.visualFindings.length > 0) {
+      ctx.fillStyle = '#111815';
+      ctx.font = '600 18px Poppins, sans-serif';
+      for (const vf of caseSheet.visualFindings) {
+        const obs = vf.clinicalObservationEn || vf.findingEn;
+        y = drawWrappedText(
+          ctx,
+          `• Clinical observation (${vf.source === 'SILENT_VIDEO' ? '8s camera check' : 'photo'}): ${obs}`,
+          padX,
+          y,
+          contentW,
+          27
+        );
+      }
+    }
+
+    if (
+      caseSheet.extractedLabValues &&
+      caseSheet.extractedLabValues.length > 0
+    ) {
+      ctx.fillStyle = '#111815';
+      ctx.font = '600 18px Poppins, sans-serif';
+      const labSummaryLine = caseSheet.extractedLabValues
+        .map(
+          (l) =>
+            `${l.testName}: ${l.value}${l.unit ? ` ${l.unit}` : ''}${l.flag !== 'NORMAL' ? ` (${l.flag})` : ''}`
+        )
+        .join('   ·   ');
+      y = drawWrappedText(
+        ctx,
+        `• Summarized test report values: ${labSummaryLine}`,
+        padX,
+        y,
+        contentW,
+        27
+      );
+    }
+
+    if (caseSheet.medicineReactionAlert?.triggered) {
+      ctx.fillStyle = '#B91C1C';
+      ctx.font = 'bold 18px Poppins, sans-serif';
+      y = drawWrappedText(
+        ctx,
+        `• Medicine reaction check: ${caseSheet.medicineReactionAlert.headlineEn} (${caseSheet.medicineReactionAlert.culpritMedicines.join(', ')})`,
+        padX,
+        y,
+        contentW,
+        27
+      );
+    }
+
+    y += 14;
+  }
+
   // Section 3: Medical, Surgical & Drug History (Stacked One After Another)
   drawSectionHeading('Medical, Surgical & Drug History');
 
@@ -1216,6 +1313,116 @@ export function DoctorCaseSheetModal({
                 </div>
               )}
             </section>
+
+            {/* Compact Visual & Report Findings Section (Shown when photos, video findings, or lab report values exist) */}
+            {((caseSheet.uploadedPhotoThumbnails &&
+              caseSheet.uploadedPhotoThumbnails.length > 0) ||
+              (caseSheet.visualFindings &&
+                caseSheet.visualFindings.length > 0) ||
+              (caseSheet.extractedLabValues &&
+                caseSheet.extractedLabValues.length > 0) ||
+              caseSheet.medicineReactionAlert?.triggered) && (
+              <section className="space-y-2.5">
+                <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
+                  {language === 'bn'
+                    ? 'ছবি ও টেস্ট রিপোর্টের সারসংক্ষেপ (Visual & Report Findings)'
+                    : 'Visual & Report Findings'}
+                </h3>
+
+                {caseSheet.uploadedPhotoThumbnails &&
+                  caseSheet.uploadedPhotoThumbnails.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                      {caseSheet.uploadedPhotoThumbnails
+                        .slice(0, 5)
+                        .map((thumbUrl, idx) => (
+                          <div
+                            key={idx}
+                            className="w-16 h-16 sm:w-20 sm:h-20 border border-[#D5DFDA] bg-[#F4F6F4] overflow-hidden shrink-0"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={thumbUrl}
+                              alt={`Uploaded clinical attachment ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ))}
+                    </div>
+                  )}
+
+                {caseSheet.visualFindings &&
+                  caseSheet.visualFindings.length > 0 && (
+                    <div className="space-y-1 text-[13px] sm:text-[14px] text-[#111815]">
+                      <span className="font-semibold text-[#53645C] block">
+                        Clinical observations (Standard Medical English)
+                      </span>
+                      <ul className="list-disc pl-4 space-y-1">
+                        {caseSheet.visualFindings.map((vf, idx) => (
+                          <li key={idx} className="font-medium break-words">
+                            <strong className="text-[#133829]">
+                              {vf.source === 'SILENT_VIDEO'
+                                ? '8s Silent Camera Check: '
+                                : 'Photo Inspection: '}
+                            </strong>
+                            {vf.clinicalObservationEn || vf.findingEn}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {caseSheet.extractedLabValues &&
+                  caseSheet.extractedLabValues.length > 0 && (
+                    <div className="space-y-1 text-[13px] sm:text-[14px] text-[#111815]">
+                      <span className="font-semibold text-[#53645C] block">
+                        Summarized test report values
+                      </span>
+                      <div className="divide-y divide-[#E4EAE6]">
+                        {caseSheet.extractedLabValues.map((lab, idx) => (
+                          <div
+                            key={idx}
+                            className="py-1.5 flex flex-wrap items-baseline justify-between gap-2"
+                          >
+                            <span className="font-bold text-[#111815]">
+                              {lab.testName}:{' '}
+                              <span className="tabular-nums">
+                                {lab.value} {lab.unit}
+                              </span>
+                            </span>
+                            <span
+                              className={cn(
+                                'text-[12px] font-bold',
+                                lab.flag === 'CRITICAL' || lab.flag === 'HIGH'
+                                  ? 'text-[#B91C1C]'
+                                  : lab.flag === 'LOW'
+                                    ? 'text-[#8A4D0B]'
+                                    : 'text-[#133829]'
+                              )}
+                            >
+                              {lab.flag} — {lab.summaryEn}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                {caseSheet.medicineReactionAlert?.triggered && (
+                  <div className="border-l-2 border-[#C53030] pl-3 py-1 text-[13px] sm:text-[14px]">
+                    <p className="font-bold text-[#C53030]">
+                      {caseSheet.medicineReactionAlert.headlineEn} (
+                      {caseSheet.medicineReactionAlert.culpritMedicines.join(
+                        ', '
+                      )}
+                      )
+                    </p>
+                    <p className="text-[#111815]">
+                      {caseSheet.medicineReactionAlert.detailEn}
+                    </p>
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Section 3: Medical, Surgical & Drug History (One After Another, Not Side by Side) */}
             <section className="space-y-2">

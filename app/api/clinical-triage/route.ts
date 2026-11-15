@@ -5,12 +5,18 @@ import type {
   ClinicalCaseSheet,
   ClinicalTriageRequestPayload,
   ClinicalTriageResponsePayload,
+  ExtractedLabReportValue,
+  VisualClinicalFinding,
 } from '@/types/clinical-case-sheet';
 import {
   normalizeToMemberProfile,
   runDeterministicAdaptiveTriageStep,
-  generateClinicalProseHPI,
+  generateTriageAndCaseSheet,
   generateShareCode,
+  formatLabValuesForProfileNote,
+  evaluateMedicineReactionRisk,
+  detectRedFlagShortCircuit,
+  mergeProfileAutoUpdates,
 } from '@/lib/clinical-triage-engine';
 import {
   generateWithFallback,
@@ -32,6 +38,46 @@ const GEMINI_CLINICAL_STEP_SCHEMA: Schema = {
           duration: { type: Type.STRING },
         },
         required: ['symptom', 'duration'],
+      },
+    },
+    visualFindings: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          source: { type: Type.STRING },
+          findingEn: { type: Type.STRING },
+          findingBn: { type: Type.STRING },
+          clinicalObservationEn: { type: Type.STRING },
+        },
+        required: [
+          'source',
+          'findingEn',
+          'findingBn',
+          'clinicalObservationEn',
+        ],
+      },
+    },
+    extractedLabValues: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          testName: { type: Type.STRING },
+          value: { type: Type.STRING },
+          unit: { type: Type.STRING },
+          flag: { type: Type.STRING },
+          summaryEn: { type: Type.STRING },
+          summaryBn: { type: Type.STRING },
+        },
+        required: [
+          'testName',
+          'value',
+          'unit',
+          'flag',
+          'summaryEn',
+          'summaryBn',
+        ],
       },
     },
     nextQuestions: {
@@ -75,15 +121,16 @@ const GEMINI_CLINICAL_STEP_SCHEMA: Schema = {
 };
 
 function buildAdaptiveClinicalSystemPrompt(): string {
-  return `You are an elite Bangladeshi Clinical History, Triage & Doctor Case Sheet Engine ("Speak First, Tap to Finish") trained on standard Bangladeshi MBBS clinical history-taking protocols (Rajshahi Medical College / DMCH / BSMMU format).
+  return `You are an elite Bangladeshi Clinical History, Triage & Doctor Case Sheet Engine trained on standard Bangladeshi MBBS clinical history-taking protocols (Rajshahi Medical College / DMCH / BSMMU format).
 
 YOUR MISSION:
-1. Extract structured Chief Complaints (C/C) and History of Present Illness (HPI) from the patient's natural Bangla, Banglish, or English narrative + answered tap-chip rounds.
-2. NEVER re-ask anything already present in the patient's initial statement, answered rounds, or persistent MemberProfile (age, sex, conditions, allergies, regularMedications, baselineLabNotes, backgroundVault).
-3. CRITICAL NON-ASSUMPTION RULE: NEVER fabricate or assume any clinical detail, symptom duration, or pertinent negative (e.g., do NOT claim "no fever", "no hematemesis/melena", "normal bowel/bladder habits", or "no drug allergy" unless the patient explicitly stated or confirmed it). If duration was not stated, set duration to "Not specified (assumed recent onset)".
-4. RED-FLAG SHORT-CIRCUIT (ROUND 0):
-   If the patient reports life-threatening red flags (crushing central chest pain radiating to left arm/jaw, acute severe shortness of breath, stroke/hemiparesis, massive hematemesis/melena, eclampsia/pregnancy bleeding, or altered consciousness), set isComplete = true and redFlagShortCircuit = true on Round 0.
-5. When isComplete is true, provide hpiClinicalProseOverride in standard MBBS clinical English prose reporting ONLY facts explicitly provided by the patient.`;
+1. Read all uploaded test report values (blood tests, USG, X-ray), visible physical signs from photos (skin rash, wound, swelling, eye, nail) or silent video check (facial droop/weakness, hand tremor, breathing effort), and written/spoken symptoms together in one unified pass.
+2. Populate visualFindings for any visible physical signs in photos or video (plain patient-friendly findingEn/findingBn + standard medical English clinicalObservationEn).
+3. Populate extractedLabValues for any printed medical test report numbers in the uploaded photos (testName, value, unit, flag: NORMAL | HIGH | LOW | CRITICAL, and simple summaryEn/summaryBn).
+4. NEVER re-ask anything already present in the patient's statement, uploaded reports/photos, answered rounds, or persistent MemberProfile (age, sex, conditions, allergies, regularMedications, baselineLabNotes, backgroundVault).
+5. CRITICAL NON-ASSUMPTION RULE: NEVER fabricate or assume any clinical detail, symptom duration, or pertinent negative. If duration was not stated, set duration to "Not specified (assumed recent onset)".
+6. EMERGENCY SHORT-CIRCUIT: If emergency warning signs are detected (such as sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, or blood vomiting), skip follow-up questions by setting isComplete = true and redFlagShortCircuit = true immediately.
+7. Otherwise, ask at most 2–3 simple tap-based follow-up questions (max 3 rounds) only when critical clinical details are missing.`;
 }
 
 function getSupabaseServerClient() {
@@ -102,20 +149,33 @@ function getSupabaseServerClient() {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as ClinicalTriageRequestPayload;
+    const statementText = (
+      body.symptomsText ??
+      body.initialStatement ??
+      ''
+    ).trim();
+    const normalizedBody: ClinicalTriageRequestPayload = {
+      ...body,
+      initialStatement: statementText,
+      symptomsText: statementText,
+    };
+
     const memberProfile = normalizeToMemberProfile(body.memberProfile);
     const primaryDefaultModel = getModelRotationQueue()[0] || 'gemini-4-hydrogen';
 
     // 1. Run deterministic clinical matrix baseline (0ms safety guarantees, Red-Flag Short-Circuit, and complete fallback)
     const deterministicResult = runDeterministicAdaptiveTriageStep({
-      ...body,
+      ...normalizedBody,
       memberProfile,
     });
 
-    // If Red-Flag Short-Circuit triggered on Round 0, return immediately with modelUsed metadata
-    if (
-      deterministicResult.redFlagShortCircuit &&
-      !body.voiceAudio?.base64Data
-    ) {
+    const hasMultimodalInputs =
+      Boolean(body.voiceAudio?.base64Data) ||
+      Boolean(body.photos && body.photos.length > 0) ||
+      Boolean(body.silentVideo?.base64Data);
+
+    // If Red-Flag Short-Circuit triggered on Round 0 and there are no photos/video/audio to inspect, return immediately
+    if (deterministicResult.redFlagShortCircuit && !hasMultimodalInputs) {
       return NextResponse.json({
         ...deterministicResult,
         modelUsed: deterministicResult.modelUsed || primaryDefaultModel,
@@ -131,29 +191,36 @@ export async function POST(req: NextRequest) {
     }
 
     // Use "low" thinking level on Rounds 1-3 tap-chip generation for instant sub-second responses,
-    // and "medium" thinking level on final Triage + MBBS Case Sheet synthesis (Output A & Output B).
+    // and "medium" thinking level when analyzing photos/video or synthesizing final Case Sheet.
     const isFinalSynthesis = Boolean(
       body.forceComplete ||
         deterministicResult.isComplete ||
+        hasMultimodalInputs ||
         (typeof body.currentRound === 'number' && body.currentRound >= 3)
     );
     const thinkingLevel: AdaptiveThinkingLevel = isFinalSynthesis
       ? 'medium'
       : 'low';
 
-    const promptText = `PATIENT TIER-1 PERSISTENT PROFILE:
+    const promptText = `PATIENT PERSISTENT PROFILE:
 ${JSON.stringify(memberProfile, null, 2)}
 
-CURRENT INTERVIEW STATE:
+RECENTLY VERIFIED PRESCRIPTION MEDICINES:
+${JSON.stringify(body.recentlyVerifiedMedicines || [], null, 2)}
+
+CURRENT CHECK-UP STATE:
 - Current Round: ${body.currentRound}
 - Force Complete Now: ${Boolean(body.forceComplete)}
-- Initial Statement: "${body.initialStatement}"
+- Symptoms Text: "${statementText || '(Photo / Test Report Upload)'}"
+- Attached Photos Count: ${body.photos?.length || 0}
+- Attached 8s Silent Video Check: ${body.silentVideo ? `${body.silentVideo.checkType} (${body.silentVideo.fps} fps)` : 'None'}
 - Round Answers: ${JSON.stringify(body.roundAnswers || [], null, 2)}
 - Baseline Extracted HPI: ${JSON.stringify(deterministicResult.hpiStructured, null, 2)}
 
-Enhance the clinical extraction or refine nextQuestions if needed.`;
+Analyze any attached photos (affected body area + medical test reports) and silent video together with the symptoms and patient profile.`;
 
     const contentsParts: Array<Record<string, unknown>> = [{ text: promptText }];
+
     if (body.voiceAudio?.base64Data) {
       contentsParts.push({
         inlineData: {
@@ -163,11 +230,44 @@ Enhance the clinical extraction or refine nextQuestions if needed.`;
       });
     }
 
+    if (Array.isArray(body.photos) && body.photos.length > 0) {
+      for (const photo of body.photos.slice(0, 5)) {
+        if (!photo?.base64Data) continue;
+        contentsParts.push({
+          inlineData: {
+            data: photo.base64Data,
+            mimeType: photo.mimeType || 'image/webp',
+          },
+          mediaResolution: {
+            level: 'MEDIA_RESOLUTION_HIGH',
+          },
+        });
+      }
+    }
+
+    if (body.silentVideo?.base64Data) {
+      const fps =
+        body.silentVideo.fps ||
+        (body.silentVideo.checkType === 'HAND_TREMOR' ? 3 : 1);
+      contentsParts.push({
+        inlineData: {
+          data: body.silentVideo.base64Data,
+          mimeType: body.silentVideo.mimeType || 'video/webm',
+        },
+        mediaResolution: {
+          level: 'MEDIA_RESOLUTION_LOW',
+        },
+        videoMetadata: {
+          fps,
+        },
+      });
+    }
+
     try {
       const { text: rawText, modelUsed } = await generateWithFallback({
         contents: { parts: contentsParts },
         thinkingLevel,
-        timeoutMs: isFinalSynthesis ? 8000 : 4500,
+        timeoutMs: hasMultimodalInputs || isFinalSynthesis ? 14000 : 5000,
         config: {
           systemInstruction: buildAdaptiveClinicalSystemPrompt(),
           responseMimeType: 'application/json',
@@ -179,6 +279,8 @@ Enhance the clinical extraction or refine nextQuestions if needed.`;
         isComplete?: boolean;
         redFlagShortCircuit?: boolean;
         chiefComplaints?: { symptom: string; duration: string }[];
+        visualFindings?: VisualClinicalFinding[];
+        extractedLabValues?: ExtractedLabReportValue[];
         nextQuestions?: ClinicalTriageResponsePayload['nextQuestions'];
         hpiClinicalProseOverride?: string;
       };
@@ -198,24 +300,123 @@ Enhance the clinical extraction or refine nextQuestions if needed.`;
             }))
           : deterministicResult.chiefComplaints;
 
-      let mergedCaseSheet = deterministicResult.caseSheet;
-      if (mergedCaseSheet) {
-        mergedCaseSheet = {
-          ...mergedCaseSheet,
-          chiefComplaints: mergedChiefComplaints,
-          hpiClinicalProse: generateClinicalProseHPI(
-            memberProfile,
-            mergedChiefComplaints,
-            deterministicResult.hpiStructured,
-            mergedCaseSheet.answeredFields || []
-          ),
-        };
+      const mergedVisualFindings: VisualClinicalFinding[] = [
+        ...(body.accumulatedState?.visualFindings || []),
+        ...(Array.isArray(parsed.visualFindings)
+          ? parsed.visualFindings.map((v) => ({
+              source: (v.source === 'SILENT_VIDEO'
+                ? 'SILENT_VIDEO'
+                : 'PHOTO') as 'PHOTO' | 'SILENT_VIDEO',
+              findingEn: v.findingEn,
+              findingBn: v.findingBn,
+              clinicalObservationEn: v.clinicalObservationEn,
+            }))
+          : []),
+      ];
+
+      const mergedLabValues: ExtractedLabReportValue[] = [
+        ...(body.accumulatedState?.extractedLabValues || []),
+        ...(Array.isArray(parsed.extractedLabValues)
+          ? parsed.extractedLabValues.map((l) => ({
+              testName: l.testName,
+              value: l.value,
+              unit: l.unit || '',
+              flag: (['NORMAL', 'HIGH', 'LOW', 'CRITICAL'].includes(
+                String(l.flag).toUpperCase()
+              )
+                ? String(l.flag).toUpperCase()
+                : 'NORMAL') as 'NORMAL' | 'HIGH' | 'LOW' | 'CRITICAL',
+              summaryEn: l.summaryEn,
+              summaryBn: l.summaryBn,
+            }))
+          : []),
+      ];
+
+      // Auto-save newly read lab report values into member's saved lab notes
+      const mergedProfileUpdates = {
+        ...deterministicResult.profileAutoUpdates,
+      };
+      const formattedLabNotes = formatLabValuesForProfileNote(mergedLabValues);
+      if (formattedLabNotes) {
+        mergedProfileUpdates.baselineLabNotesToAppend = formattedLabNotes;
+      }
+
+      const workingProfile = mergeProfileAutoUpdates(
+        memberProfile,
+        mergedProfileUpdates
+      ).updatedProfile;
+
+      // Cross-check medicine reaction against daily meds, episode meds, and recently verified prescriptions
+      const medicineReactionAlert = evaluateMedicineReactionRisk({
+        statement: statementText,
+        visualFindings: mergedVisualFindings,
+        memberProfile: workingProfile,
+        episodeMedications:
+          deterministicResult.hpiStructured.episodeSelfMedication,
+        recentlyVerifiedMedicines: body.recentlyVerifiedMedicines,
+      });
+
+      const isEmergencyRedFlag =
+        Boolean(parsed.redFlagShortCircuit) ||
+        deterministicResult.redFlagShortCircuit ||
+        detectRedFlagShortCircuit(
+          statementText,
+          deterministicResult.hpiStructured,
+          workingProfile,
+          mergedVisualFindings,
+          medicineReactionAlert
+        );
+
+      const finalIsComplete =
+        isEmergencyRedFlag ||
+        Boolean(body.forceComplete) ||
+        Boolean(parsed.isComplete) ||
+        deterministicResult.isComplete;
+
+      const photoThumbnails = (body.photos || [])
+        .slice(0, 5)
+        .map(
+          (p) =>
+            p.previewDataUrl ||
+            `data:${p.mimeType || 'image/webp'};base64,${p.base64Data}`
+        );
+
+      let mergedCaseSheet: ClinicalCaseSheet | null = null;
+      if (finalIsComplete) {
+        mergedCaseSheet = generateTriageAndCaseSheet(
+          workingProfile,
+          statementText,
+          mergedChiefComplaints,
+          deterministicResult.hpiStructured,
+          isEmergencyRedFlag,
+          deterministicResult.answeredFields || [],
+          {
+            uploadedPhotoThumbnails:
+              photoThumbnails.length > 0 ? photoThumbnails : undefined,
+            visualFindings: mergedVisualFindings,
+            extractedLabValues: mergedLabValues,
+            medicineReactionAlert,
+          }
+        );
       }
 
       const finalResult: ClinicalTriageResponsePayload = {
         ...deterministicResult,
+        isComplete: finalIsComplete,
+        redFlagShortCircuit: isEmergencyRedFlag,
         chiefComplaints: mergedChiefComplaints,
+        nextQuestions: finalIsComplete
+          ? []
+          : parsed.nextQuestions && parsed.nextQuestions.length > 0
+            ? parsed.nextQuestions.slice(0, 3)
+            : deterministicResult.nextQuestions,
+        profileAutoUpdates: mergedProfileUpdates,
         caseSheet: mergedCaseSheet,
+        visualFindings:
+          mergedVisualFindings.length > 0 ? mergedVisualFindings : undefined,
+        extractedLabValues:
+          mergedLabValues.length > 0 ? mergedLabValues : undefined,
+        medicineReactionAlert: medicineReactionAlert || null,
         modelUsed,
       };
 

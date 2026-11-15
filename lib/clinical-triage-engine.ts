@@ -7,16 +7,20 @@ import type {
   DifferentialDiagnosisItem,
   DoctorBangladeshCitySlug,
   ExtractedEntityBadge,
+  ExtractedLabReportValue,
   HPIStructured,
   MaritalStatusOption,
+  MedicineReactionAlert,
   MemberBackgroundVault,
   MemberProfile,
   ProfileAutoUpdatePayload,
+  SilentVideoCheckType,
   SpecialistDoctorItem,
   SpecialtyKey,
   TapChipQuestion,
   TriageAnswerSubmission,
   TriageOutputStructured,
+  VisualClinicalFinding,
 } from '@/types/clinical-case-sheet';
 import type {
   ClinicalAuditResponse,
@@ -1041,6 +1045,211 @@ export function extractSilentEntitiesRound0(
   };
 }
 
+export interface SilentVideoCheckTriggerResult {
+  shouldShow: boolean;
+  checkType: SilentVideoCheckType;
+  fps: 1 | 3;
+  promptTitleEn: string;
+  promptTitleBn: string;
+  instructionEn: string;
+  instructionBn: string;
+}
+
+/**
+ * Determines whether the optional 8-second silent camera check card should be shown.
+ * Hidden by default (`shouldShow: false`). Shown ONLY if symptoms mention:
+ * 1) Facial drooping / weakness (`FACE_STROKE`, fps: 1)
+ * 2) Hand shaking / tremor (`HAND_TREMOR`, fps: 3)
+ * 3) Breathing difficulty (`BREATHING`, fps: 1)
+ */
+export function detectSilentVideoCheckTrigger(
+  symptomsText: string,
+  selectedSymptoms: string[] = []
+): SilentVideoCheckTriggerResult {
+  const combined = [symptomsText, ...selectedSymptoms]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  const promptTitleEn =
+    'Want to record an 8-second silent check for the doctor?';
+  const promptTitleBn =
+    'ডাক্তারের জন্য কি ৮ সেকেন্ডের একটি নীরব ভিডিও পরীক্ষা রেকর্ড করতে চান?';
+
+  if (
+    /face droop|facial droop|facial weakness|one side weak|mouth crooked|smile uneven|arm weak|slurred speech|মুখ বেঁকে|এক পাশ অবশ|মুখের এক পাশ|হাত অবশ|কথা জড়িয়ে/i.test(
+      combined
+    )
+  ) {
+    return {
+      shouldShow: true,
+      checkType: 'FACE_STROKE',
+      fps: 1,
+      promptTitleEn,
+      promptTitleBn,
+      instructionEn:
+        'Smile wide, raise both eyebrows, and hold both arms out for 8 seconds',
+      instructionBn:
+        'চওড়া হাসি দিন, দুই ভ্রু উপরে তুলুন এবং দুই হাত সামনে সোজা করে ৮ সেকেন্ড ধরে রাখুন',
+    };
+  }
+
+  if (
+    /hand shak|tremor|shaking hand|hands shaking|finger shak|হাত কাঁপা|হাত কাঁপছে|হাতের কাঁপুনি/i.test(
+      combined
+    )
+  ) {
+    return {
+      shouldShow: true,
+      checkType: 'HAND_TREMOR',
+      fps: 3,
+      promptTitleEn,
+      promptTitleBn,
+      instructionEn:
+        'Hold both hands straight out in front of you with fingers spread for 8 seconds',
+      instructionBn:
+        'আঙুলগুলো ফাঁকা করে দুই হাত সামনে সোজা রেখে ৮ সেকেন্ড ধরে রাখুন',
+    };
+  }
+
+  if (
+    /breathing difficulty|shortness of breath|hard to breathe|difficulty breathing|breathless|wheezing|gasping|শ্বাসকষ্ট|শ্বাস নিতে কষ্ট|দম নিতে কষ্ট|হাঁপানি/i.test(
+      combined
+    )
+  ) {
+    return {
+      shouldShow: true,
+      checkType: 'BREATHING',
+      fps: 1,
+      promptTitleEn,
+      promptTitleBn,
+      instructionEn:
+        'Sit upright facing the camera and breathe normally for 8 seconds',
+      instructionBn:
+        'ক্যামেরার দিকে মুখ করে সোজা হয়ে বসুন এবং ৮ সেকেন্ড স্বাভাবিক শ্বাস নিন',
+    };
+  }
+
+  return {
+    shouldShow: false,
+    checkType: 'FACE_STROKE',
+    fps: 1,
+    promptTitleEn,
+    promptTitleBn,
+    instructionEn:
+      'Smile wide, raise both eyebrows, and hold both arms out for 8 seconds',
+    instructionBn:
+      'চওড়া হাসি দিন, দুই ভ্রু উপরে তুলুন এবং দুই হাত সামনে সোজা করে ৮ সেকেন্ড ধরে রাখুন',
+  };
+}
+
+/**
+ * Formats extracted test report values into a compact note string to append to `MemberProfile.baselineLabNotes`.
+ */
+export function formatLabValuesForProfileNote(
+  labValues: ExtractedLabReportValue[] = []
+): string {
+  if (!Array.isArray(labValues) || labValues.length === 0) return '';
+  return labValues
+    .map((item) => {
+      const name = (item.testName || '').trim();
+      const val = (item.value || '').trim();
+      const unit = (item.unit || '').trim();
+      if (!name || !val) return '';
+      const flagSuffix =
+        item.flag && item.flag !== 'NORMAL' ? ` (${item.flag})` : '';
+      return `${name}: ${val}${unit ? ` ${unit}` : ''}${flagSuffix}`;
+    })
+    .filter(Boolean)
+    .join(', ');
+}
+
+/**
+ * Checks if photos or symptoms show a skin rash, hives, or lip/eyelid swelling,
+ * and cross-checks against the member's saved daily medicines, episode self-medications,
+ * and recently verified prescriptions to flag a possible medicine reaction.
+ */
+export function evaluateMedicineReactionRisk(params: {
+  statement: string;
+  visualFindings?: VisualClinicalFinding[];
+  memberProfile: MemberProfile;
+  episodeMedications?: string[];
+  recentlyVerifiedMedicines?: string[];
+}): MedicineReactionAlert | null {
+  const visualText = (params.visualFindings || [])
+    .map(
+      (v) =>
+        `${v.findingEn || ''} ${v.findingBn || ''} ${v.clinicalObservationEn || ''}`
+    )
+    .join(' ');
+  const combined = `${params.statement || ''} ${visualText}`.toLowerCase();
+
+  const hasAngioedemaOrAirwaySwelling =
+    /lip swell|swollen lip|eyelid swell|swollen eyelid|eye swell|tongue swell|face swell|throat swell|angioedema|anaphylaxis|ঠোঁট ফুলে|চোখের পাতা ফুলে|চোখ ফুলে|মুখ ফুলে|জিহ্বা ফুলে|গলা ফুলে/i.test(
+      combined
+    );
+
+  const hasRashOrHives =
+    /rash|hives|urticaria|red spots|itchy red|blister|skin reaction|drug eruption|erythema|wheal|র‍্যাশ|চাকা চাকা|লাল দানা|চুলকানি ও লাল|ফোসকা|এলার্জি/i.test(
+      combined
+    );
+
+  if (!hasAngioedemaOrAirwaySwelling && !hasRashOrHives) {
+    return null;
+  }
+
+  const candidateMeds = Array.from(
+    new Set(
+      [
+        ...(params.memberProfile.regularMedications || []),
+        ...(params.episodeMedications || []).filter(
+          (m) => !/none/i.test(m)
+        ),
+        ...(params.recentlyVerifiedMedicines || []),
+      ]
+        .map((m) => m.trim())
+        .filter(Boolean)
+    )
+  );
+
+  const explicitDrugTriggerInText =
+    /after taking|after medicine|antibiotic|painkiller|ঔষধ খাওয়ার পর|ওষুধ খাওয়ার পর/i.test(
+      combined
+    );
+
+  if (candidateMeds.length === 0 && !explicitDrugTriggerInText) {
+    return null;
+  }
+
+  const culpritList =
+    candidateMeds.length > 0
+      ? candidateMeds.slice(0, 4)
+      : ['Recently taken medicine'];
+  const medsJoined = culpritList.join(', ');
+
+  if (hasAngioedemaOrAirwaySwelling) {
+    return {
+      triggered: true,
+      severity: 'RED',
+      culpritMedicines: culpritList,
+      headlineEn: 'Urgent: Possible Severe Medicine Reaction',
+      headlineBn: 'জরুরি সতর্কতা: ঔষধের তীব্র পার্শ্বপ্রতিক্রিয়ার ঝুঁকি',
+      detailEn: `Lip, eyelid, or facial swelling alongside your medicines (${medsJoined}) can be a serious allergic reaction. Pause any newly started medicine and visit an emergency room immediately.`,
+      detailBn: `আপনার গ্রহণকৃত ঔষধের (${medsJoined}) সাথে ঠোঁট, চোখের পাতা বা মুখ ফুলে যাওয়া তীব্র এলার্জিজনিত প্রতিক্রিয়ার লক্ষণ হতে পারে। নতুন শুরু করা ঔষধ আপাতত বন্ধ রাখুন এবং দ্রুত নিকটস্থ হাসপাতালের জরুরি বিভাগে যান।`,
+    };
+  }
+
+  return {
+    triggered: true,
+    severity: 'AMBER',
+    culpritMedicines: culpritList,
+    headlineEn: 'Possible Medicine Reaction Detected',
+    headlineBn: 'ঔষধের সম্ভাব্য পার্শ্বপ্রতিক্রিয়া বা এলার্জি চিহ্নিত',
+    detailEn: `Skin rash or hives may be linked to your current or recent medicines (${medsJoined}). Show these medicines to your doctor before taking the next dose.`,
+    detailBn: `ত্বকের র‍্যাশ বা চাকা চাকা ভাব আপনার বর্তমান বা সাম্প্রতিক ঔষধের (${medsJoined}) কারণে হতে পারে। পরবর্তী ডোজ নেওয়ার আগে অবশ্যই ডাক্তারকে এই ঔষধগুলো দেখান।`,
+  };
+}
+
 /**
  * Checks whether the clinical presentation is an immediate life-threatening emergency
  * requiring Round 0 Short-Circuit (`isComplete = true`, `urgency = 'RED'`).
@@ -1048,9 +1257,21 @@ export function extractSilentEntitiesRound0(
 export function detectRedFlagShortCircuit(
   statement: string,
   hpi: HPIStructured,
-  profile: MemberProfile
+  profile: MemberProfile,
+  visualFindings: VisualClinicalFinding[] = [],
+  medicineReactionAlert?: MedicineReactionAlert | null
 ): boolean {
-  const s = (statement || '').toLowerCase();
+  const visualText = visualFindings
+    .map(
+      (v) =>
+        `${v.findingEn || ''} ${v.findingBn || ''} ${v.clinicalObservationEn || ''}`
+    )
+    .join(' ');
+  const s = `${statement || ''} ${visualText}`.toLowerCase();
+
+  if (medicineReactionAlert?.triggered && medicineReactionAlert.severity === 'RED') {
+    return true;
+  }
 
   // 1. Central crushing chest pain / radiation to jaw or left arm / sweating
   if (
@@ -1062,18 +1283,18 @@ export function detectRedFlagShortCircuit(
     return true;
   }
 
-  // 2. Acute severe shortness of breath / cyanosis / inability to speak
+  // 2. Acute severe shortness of breath / cyanosis / inability to speak / lip or airway swelling
   if (
-    /severe shortness of breath|cannot breathe|gasping|লিপ নীল|প্রচন্ড শ্বাসকষ্ট|দম বন্ধ/i.test(
+    /severe shortness of breath|cannot breathe|gasping|lip swell|swollen lip|tongue swell|throat swell|anaphylaxis|angioedema|লিপ নীল|প্রচন্ড শ্বাসকষ্ট|দম বন্ধ|ঠোঁট ফুলে|জিহ্বা ফুলে|গলা ফুলে/i.test(
       s
     )
   ) {
     return true;
   }
 
-  // 3. Stroke / Sudden hemiparesis / slurred speech / facial droop
+  // 3. Stroke / Sudden hemiparesis / slurred speech / facial droop + arm weakness
   if (
-    /slurred speech|hemiparesis|one side weak|paralysis|কথা জড়িয়ে|এক পাশ অবশ|মুখ বেঁকে/i.test(
+    /slurred speech|hemiparesis|one side weak|paralysis|facial droop|face droop|arm drift|কথা জড়িয়ে|এক পাশ অবশ|মুখ বেঁকে/i.test(
       s
     )
   ) {
@@ -2143,6 +2364,13 @@ export function buildClinicalAssumptionsList(
   return assumptions;
 }
 
+export interface CaseSheetMultimodalExtras {
+  uploadedPhotoThumbnails?: string[];
+  visualFindings?: VisualClinicalFinding[];
+  extractedLabValues?: ExtractedLabReportValue[];
+  medicineReactionAlert?: MedicineReactionAlert | null;
+}
+
 /**
  * Generates Output A (Triage Urgency, Differentials, Safety Notes, Filtered Workup, Specialty Key)
  * and Output B (`ClinicalCaseSheet`).
@@ -2153,8 +2381,21 @@ export function generateTriageAndCaseSheet(
   chiefComplaints: ChiefComplaintEntry[],
   hpi: HPIStructured,
   forceRedFlag = false,
-  answeredFields: string[] = []
+  answeredFields: string[] = [],
+  extras?: CaseSheetMultimodalExtras
 ): ClinicalCaseSheet {
+  const visualFindings = extras?.visualFindings || [];
+  const extractedLabValues = extras?.extractedLabValues || [];
+  const medicineReactionAlert =
+    extras?.medicineReactionAlert !== undefined
+      ? extras.medicineReactionAlert
+      : evaluateMedicineReactionRisk({
+          statement,
+          visualFindings,
+          memberProfile: profile,
+          episodeMedications: hpi.episodeSelfMedication,
+        });
+
   const lower = [
     statement,
     hpi.painAnalysis?.site,
@@ -2163,13 +2404,24 @@ export function generateTriageAndCaseSheet(
     hpi.vomiting.contentAndColor,
     hpi.visceralHabits.bowelHabit,
     hpi.visceralHabits.bladderHabit,
+    ...visualFindings.map(
+      (v) => `${v.findingEn} ${v.clinicalObservationEn}`
+    ),
+    ...extractedLabValues.map((l) => `${l.testName} ${l.summaryEn}`),
   ]
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
 
   const isRed =
-    forceRedFlag || detectRedFlagShortCircuit(statement, hpi, profile);
+    forceRedFlag ||
+    detectRedFlagShortCircuit(
+      statement,
+      hpi,
+      profile,
+      visualFindings,
+      medicineReactionAlert
+    );
 
   const isBiliaryOrGallbladder =
     /right hypochondrium|upper right|ডান|bilious|সবুজ|gallbladder|fatty/i.test(
@@ -2178,6 +2430,14 @@ export function generateTriageAndCaseSheet(
   const isChestCardiac = /chest|বুক|left arm|jaw|angina|coronary/i.test(lower);
   const isUrinaryOrRenal =
     /dysuria|burning micturition|প্রস্রাবে জ্বালাপোড়া|loin|flank/i.test(lower);
+  const isSkinOrDermatology =
+    /rash|hives|urticaria|eczema|fungal|tinea|wound|swelling|erythema|blister|র‍্যাশ|চুলকানি|ফোসকা/i.test(
+      lower
+    );
+  const isNeurological =
+    /facial droop|face droop|tremor|hand shak|slurred speech|hemiparesis|মুখ বেঁকে|হাত কাঁপা|এক পাশ অবশ/i.test(
+      lower
+    );
   const isGyne =
     profile.sex === 'Female' &&
     (/lower abdomen|pelvic|তলপেট|menstrual|missed|bleeding|মাসিক/i.test(
@@ -2240,6 +2500,49 @@ export function generateTriageAndCaseSheet(
       'CBC & Random Blood Sugar (RBS)',
       'Serum Electrolytes & Creatinine',
     ];
+  } else if (isNeurological) {
+    urgency = isRed ? 'RED' : 'AMBER';
+    urgencyHeadlineEn = isRed
+      ? 'Immediate Emergency Hospital Visit (Neurological Warning)'
+      : 'Consult Neuromedicine Specialist Soon';
+    urgencyHeadlineBn = isRed
+      ? 'দ্রুত হাসপাতালের জরুরি বিভাগে যান (স্নায়বিক ঝুঁকির লক্ষণ)'
+      : 'দ্রুত নিউরোমেডিসিন বিশেষজ্ঞের পরামর্শ নিন';
+    recommendedSpecialtyKey = 'NEUROMEDICINE';
+    recommendedSpecialtyTitleEn = 'Neuromedicine Specialist';
+    recommendedSpecialtyTitleBn = 'নিউরোমেডিসিন ও স্নায়ুরোগ বিশেষজ্ঞ';
+    differentials = [
+      {
+        conditionNameEn: isRed
+          ? 'Acute Cerebrovascular Event (Stroke / TIA) or Facial Nerve Palsy'
+          : 'Essential / Postural Tremor or Peripheral Neuropathy',
+        conditionNameBn: isRed
+          ? 'স্ট্রোক / মস্তিষ্কে রক্তক্ষরণ বা ফেসিয়াল নার্ভ পালসি'
+          : 'হাতের কাঁপুনি (Tremor) বা স্নায়বিক দুর্বলতা',
+        likelihood: 'High',
+        explanationEn: isRed
+          ? 'Sudden facial weakness, uneven smile, or arm weakness requires urgent brain imaging and neurological assessment.'
+          : 'Rhythmic hand shaking or neurological signs should be evaluated alongside thyroid and metabolic tests.',
+        explanationBn: isRed
+          ? 'হঠাৎ মুখ বেঁকে যাওয়া বা হাতের দুর্বলতা দেখা দিলে দ্রুত মস্তিষ্কের স্ক্যান ও বিশেষজ্ঞ পরীক্ষা প্রয়োজন।'
+          : 'হাত কাঁপা বা স্নায়বিক লক্ষণের জন্য থাইরয়েড ও স্নায়ুর পরীক্ষা করা প্রয়োজন।',
+        matchingFeatures:
+          visualFindings.length > 0
+            ? visualFindings.map((v) => v.findingEn)
+            : chiefComplaints.map((c) => c.symptom),
+      },
+    ];
+    candidateWorkup = isRed
+      ? [
+          'Non-Contrast CT Scan of Brain (Stat)',
+          'Random Blood Sugar (RBS) & 12-Lead ECG',
+          'Serum Electrolytes & Lipid Profile',
+        ]
+      : [
+          'Serum TSH & Free T4',
+          'Random Blood Sugar (RBS) & Serum Electrolytes',
+          'CBC & Vitamin B12 Level',
+        ];
   } else if (isBiliaryOrGallbladder) {
     urgency =
       hpi.fever.present && hpi.fever.chillsOrRigors ? 'RED' : 'AMBER';
@@ -2378,6 +2681,36 @@ export function generateTriageAndCaseSheet(
       'Serum Creatinine',
       'USG of KUB Region',
     ];
+  } else if (isSkinOrDermatology) {
+    recommendedSpecialtyKey = 'DERMATOLOGY';
+    recommendedSpecialtyTitleEn = 'Dermatologist (Skin & Allergy Specialist)';
+    recommendedSpecialtyTitleBn = 'চর্ম ও এলার্জি রোগ বিশেষজ্ঞ';
+    differentials = [
+      {
+        conditionNameEn: medicineReactionAlert?.triggered
+          ? 'Suspected Drug-Induced Skin Reaction / Urticaria'
+          : 'Acute Allergic Contact Dermatitis / Urticaria or Skin Infection',
+        conditionNameBn: medicineReactionAlert?.triggered
+          ? 'ঔষধজনিত ত্বকের এলার্জি বা র‍্যাশ (Drug Reaction)'
+          : 'ত্বকের অ্যাকিউট এলার্জি বা সংক্রমণ',
+        likelihood: 'High',
+        explanationEn: medicineReactionAlert?.triggered
+          ? `Skin rash or swelling noticed alongside ${medicineReactionAlert.culpritMedicines.join(', ')} should be reviewed promptly to rule out a drug reaction.`
+          : 'Visible skin changes or rash require direct dermatological examination before applying steroid creams.',
+        explanationBn: medicineReactionAlert?.triggered
+          ? `${medicineReactionAlert.culpritMedicines.join(', ')} গ্রহণের সাথে ত্বকের র‍্যাশ বা ফোলা ভাব দেখা দেওয়ায় এটি ঔষধের প্রতিক্রিয়া কি না তা দ্রুত যাচাই করা প্রয়োজন।`
+          : 'ত্বকের র‍্যাশ বা পরিবর্তনের ক্ষেত্রে স্টেরয়েড মলম ব্যবহারের পূর্বে চর্মরোগ বিশেষজ্ঞের পরামর্শ নেওয়া উচিত।',
+        matchingFeatures:
+          visualFindings.length > 0
+            ? visualFindings.map((v) => v.findingEn)
+            : chiefComplaints.map((c) => c.symptom),
+      },
+    ];
+    candidateWorkup = [
+      'CBC with Differential (Eosinophil Count) & ESR',
+      'Serum IgE Level (if recurrent allergy)',
+      'Liver & Renal Function Tests (ALT, Serum Creatinine)',
+    ];
   } else {
     recommendedSpecialtyKey = 'INTERNAL_MEDICINE';
     recommendedSpecialtyTitleEn = 'Internal Medicine Specialist';
@@ -2416,12 +2749,17 @@ export function generateTriageAndCaseSheet(
     ];
   }
 
-  // Filter out tests already recorded in baselineLabNotes
-  const labNotesLower = (profile.baselineLabNotes || '').toLowerCase();
+  // Filter out tests already recorded in baselineLabNotes or newly uploaded lab values
+  const newlyExtractedTestNames = extractedLabValues
+    .map((l) => l.testName.toLowerCase())
+    .join(' ');
+  const labNotesLower =
+    `${profile.baselineLabNotes || ''} ${newlyExtractedTestNames}`.toLowerCase();
   const filteredWorkup = candidateWorkup.filter((test) => {
     if (
       /creatinine/i.test(test) &&
-      /creatinine\s*\d/i.test(labNotesLower)
+      (/creatinine\s*\d/i.test(labNotesLower) ||
+        extractedLabValues.some((l) => /creatinine/i.test(l.testName)))
     ) {
       return false;
     }
@@ -2431,6 +2769,11 @@ export function generateTriageAndCaseSheet(
   // Build Personalized Pre-Consultation Safety Warnings
   const safetyEn: string[] = [];
   const safetyBn: string[] = [];
+
+  if (medicineReactionAlert?.triggered) {
+    safetyEn.push(medicineReactionAlert.detailEn);
+    safetyBn.push(medicineReactionAlert.detailBn);
+  }
 
   const hasNsaidRisk =
     profile.conditions.some((c) =>
@@ -2476,12 +2819,38 @@ export function generateTriageAndCaseSheet(
     );
   }
 
-  const hpiProse = generateClinicalProseHPI(
+  const baseHpiProse = generateClinicalProseHPI(
     profile,
     chiefComplaints,
     hpi,
     answeredFields
   );
+  const visualAndLabSentences: string[] = [];
+  if (visualFindings.length > 0) {
+    visualAndLabSentences.push(
+      `Visual inspection findings: ${visualFindings
+        .map((v) => v.clinicalObservationEn || v.findingEn)
+        .join('; ')}.`
+    );
+  }
+  if (extractedLabValues.length > 0) {
+    visualAndLabSentences.push(
+      `Uploaded test report values: ${formatLabValuesForProfileNote(
+        extractedLabValues
+      )}.`
+    );
+  }
+  if (medicineReactionAlert?.triggered) {
+    visualAndLabSentences.push(
+      `Suspected adverse drug reaction evaluated against: ${medicineReactionAlert.culpritMedicines.join(
+        ', '
+      )}.`
+    );
+  }
+  const hpiProse = [baseHpiProse, ...visualAndLabSentences]
+    .filter(Boolean)
+    .join(' ');
+
   const clinicalAssumptions = buildClinicalAssumptionsList(
     profile,
     chiefComplaints,
@@ -2518,6 +2887,11 @@ export function generateTriageAndCaseSheet(
     answeredFields,
     clinicalAssumptions,
     triageOutput,
+    uploadedPhotoThumbnails: extras?.uploadedPhotoThumbnails,
+    visualFindings: visualFindings.length > 0 ? visualFindings : undefined,
+    extractedLabValues:
+      extractedLabValues.length > 0 ? extractedLabValues : undefined,
+    medicineReactionAlert: medicineReactionAlert || null,
   };
 }
 
@@ -2531,22 +2905,38 @@ export function runDeterministicAdaptiveTriageStep(
   const memberProfile = normalizeToMemberProfile(req.memberProfile);
   const currentRound =
     typeof req.currentRound === 'number' ? req.currentRound : 0;
+  const statementText = (
+    req.symptomsText ??
+    req.initialStatement ??
+    ''
+  ).trim();
+  const hasPhotos = Array.isArray(req.photos) && req.photos.length > 0;
 
   // Start from either Round 0 extraction or accumulated state
-  const round0 = extractSilentEntitiesRound0(
-    req.initialStatement,
-    memberProfile
-  );
+  const round0 = extractSilentEntitiesRound0(statementText, memberProfile);
+
+  const fallbackPhotoComplaint: ChiefComplaintEntry[] =
+    round0.chiefComplaints.length === 0 && hasPhotos
+      ? [
+          {
+            symptom: 'Uploaded photo & test report review',
+            duration: 'Recent',
+            durationAssumed: true,
+          },
+        ]
+      : round0.chiefComplaints;
 
   const baseChiefComplaints =
     req.accumulatedState?.chiefComplaints &&
     req.accumulatedState.chiefComplaints.length > 0
       ? req.accumulatedState.chiefComplaints
-      : round0.chiefComplaints;
+      : fallbackPhotoComplaint;
 
   const baseHpi = req.accumulatedState?.hpiStructured || round0.hpiStructured;
   const baseAnswered =
     req.accumulatedState?.answeredFields || round0.answeredFields;
+  const baseVisualFindings = req.accumulatedState?.visualFindings || [];
+  const baseExtractedLabValues = req.accumulatedState?.extractedLabValues || [];
 
   // Apply any answers submitted from the latest round
   const applied = applyRoundAnswersToState(
@@ -2556,6 +2946,13 @@ export function runDeterministicAdaptiveTriageStep(
     baseChiefComplaints
   );
 
+  const formattedLabNotes = formatLabValuesForProfileNote(
+    baseExtractedLabValues
+  );
+  if (formattedLabNotes) {
+    applied.profileAutoUpdates.baselineLabNotesToAppend = formattedLabNotes;
+  }
+
   // Merge profile auto-updates into a working copy of memberProfile
   const mergedProfileResult = mergeProfileAutoUpdates(
     memberProfile,
@@ -2563,11 +2960,23 @@ export function runDeterministicAdaptiveTriageStep(
   );
   const workingProfile = mergedProfileResult.updatedProfile;
 
+  const medicineReactionAlert =
+    req.accumulatedState?.medicineReactionAlert ||
+    evaluateMedicineReactionRisk({
+      statement: statementText,
+      visualFindings: baseVisualFindings,
+      memberProfile: workingProfile,
+      episodeMedications: applied.updatedHpi.episodeSelfMedication,
+      recentlyVerifiedMedicines: req.recentlyVerifiedMedicines,
+    });
+
   // Check Red-Flag Short-Circuit on Round 0 or later
   const isRedFlag = detectRedFlagShortCircuit(
-    req.initialStatement,
+    statementText,
     applied.updatedHpi,
-    workingProfile
+    workingProfile,
+    baseVisualFindings,
+    medicineReactionAlert
   );
 
   const nextRoundNumber = currentRound + 1;
@@ -2576,7 +2985,7 @@ export function runDeterministicAdaptiveTriageStep(
       ? []
       : buildNextMicroRoundQuestions(
           nextRoundNumber,
-          req.initialStatement,
+          statementText,
           applied.updatedHpi,
           workingProfile,
           applied.updatedAnsweredFields
@@ -2588,14 +2997,29 @@ export function runDeterministicAdaptiveTriageStep(
     currentRound >= 3 ||
     candidateQuestions.length === 0;
 
+  const photoThumbnails = (req.photos || [])
+    .slice(0, 5)
+    .map(
+      (p) =>
+        p.previewDataUrl ||
+        `data:${p.mimeType || 'image/webp'};base64,${p.base64Data}`
+    );
+
   const caseSheet = isComplete
     ? generateTriageAndCaseSheet(
         workingProfile,
-        req.initialStatement,
+        statementText,
         applied.updatedChiefComplaints,
         applied.updatedHpi,
         isRedFlag,
-        applied.updatedAnsweredFields
+        applied.updatedAnsweredFields,
+        {
+          uploadedPhotoThumbnails:
+            photoThumbnails.length > 0 ? photoThumbnails : undefined,
+          visualFindings: baseVisualFindings,
+          extractedLabValues: baseExtractedLabValues,
+          medicineReactionAlert,
+        }
       )
     : null;
 
@@ -2610,6 +3034,11 @@ export function runDeterministicAdaptiveTriageStep(
     nextQuestions: isComplete ? [] : candidateQuestions,
     profileAutoUpdates: applied.profileAutoUpdates,
     caseSheet,
+    visualFindings:
+      baseVisualFindings.length > 0 ? baseVisualFindings : undefined,
+    extractedLabValues:
+      baseExtractedLabValues.length > 0 ? baseExtractedLabValues : undefined,
+    medicineReactionAlert: medicineReactionAlert || null,
     modelUsed: 'nirnoydx-clinical-matrix-v2',
   };
 }

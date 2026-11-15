@@ -209,6 +209,53 @@ export interface TriageOutputStructured {
   suggestedPreliminaryWorkup: string[];
 }
 
+export interface TriagePhotoAttachment {
+  id: string;
+  base64Data: string;
+  mimeType: string;
+  previewDataUrl?: string;
+  label?: string;
+}
+
+export type SilentVideoCheckType =
+  | 'FACE_STROKE'
+  | 'HAND_TREMOR'
+  | 'BREATHING';
+
+export interface SilentVideoAttachment {
+  base64Data: string;
+  mimeType: string;
+  durationSeconds?: number;
+  checkType: SilentVideoCheckType;
+  fps: 1 | 3;
+}
+
+export interface ExtractedLabReportValue {
+  testName: string;
+  value: string;
+  unit: string;
+  flag: 'NORMAL' | 'HIGH' | 'LOW' | 'CRITICAL';
+  summaryEn: string;
+  summaryBn: string;
+}
+
+export interface VisualClinicalFinding {
+  source: 'PHOTO' | 'SILENT_VIDEO';
+  findingEn: string;
+  findingBn: string;
+  clinicalObservationEn: string;
+}
+
+export interface MedicineReactionAlert {
+  triggered: boolean;
+  severity: 'RED' | 'AMBER';
+  culpritMedicines: string[];
+  headlineEn: string;
+  headlineBn: string;
+  detailEn: string;
+  detailBn: string;
+}
+
 /**
  * Episode-Specific Case Sheet (Created Per Check-Up Visit)
  */
@@ -225,6 +272,10 @@ export interface ClinicalCaseSheet {
   answeredFields?: string[];
   clinicalAssumptions?: string[];
   triageOutput: TriageOutputStructured;
+  uploadedPhotoThumbnails?: string[];
+  visualFindings?: VisualClinicalFinding[];
+  extractedLabValues?: ExtractedLabReportValue[];
+  medicineReactionAlert?: MedicineReactionAlert | null;
 }
 
 /**
@@ -295,18 +346,25 @@ export interface TriageAnswerSubmission {
 export interface ClinicalTriageRequestPayload {
   memberProfile: MemberProfile;
   initialStatement: string;
+  symptomsText?: string;
   currentRound: number;
   forceComplete?: boolean;
   accumulatedState?: {
     chiefComplaints: ChiefComplaintEntry[];
     hpiStructured: HPIStructured;
     answeredFields: string[];
+    visualFindings?: VisualClinicalFinding[];
+    extractedLabValues?: ExtractedLabReportValue[];
+    medicineReactionAlert?: MedicineReactionAlert | null;
   };
   roundAnswers?: TriageAnswerSubmission[];
   voiceAudio?: {
     base64Data: string;
     mimeType: string;
   };
+  photos?: TriagePhotoAttachment[];
+  silentVideo?: SilentVideoAttachment;
+  recentlyVerifiedMedicines?: string[];
   language: 'bn' | 'en';
 }
 
@@ -321,6 +379,9 @@ export interface ClinicalTriageResponsePayload {
   nextQuestions: TapChipQuestion[];
   profileAutoUpdates: ProfileAutoUpdatePayload;
   caseSheet: ClinicalCaseSheet | null;
+  visualFindings?: VisualClinicalFinding[];
+  extractedLabValues?: ExtractedLabReportValue[];
+  medicineReactionAlert?: MedicineReactionAlert | null;
   modelUsed: string;
 }
 
