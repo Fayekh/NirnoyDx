@@ -261,3 +261,26 @@ test('resolveLocationCoordinatesAndDistance matches OSM Overpass nodes and calcu
   assert.ok(typeof matched.distanceMeters === 'number');
   assert.ok(matched.distanceMeters! < 200);
 });
+
+test('buildDoctorBangladeshFallbackUrls cascades from requested specialty+city to parent specialty+city and specialty+dhaka', async () => {
+  const {
+    buildDoctorBangladeshFallbackUrls,
+    getParentSpecialtyFallbackKey,
+  } = await import('./doctor-bangladesh-engine.ts');
+
+  assert.equal(getParentSpecialtyFallbackKey('NEPHROLOGY'), 'INTERNAL_MEDICINE');
+  assert.equal(getParentSpecialtyFallbackKey('UROLOGY'), 'GENERAL_SURGERY');
+
+  const urls = buildDoctorBangladeshFallbackUrls('NEPHROLOGY', 'natore');
+  assert.equal(urls.parentSpecialtyKey, 'INTERNAL_MEDICINE');
+  assert.ok(
+    urls.parentCityUrls.includes(
+      'https://www.doctorbangladesh.com/medicine-specialist-natore/'
+    )
+  );
+  assert.equal(
+    urls.dhakaSpecialtyUrl,
+    'https://www.doctorbangladesh.com/nephrologist-dhaka/'
+  );
+});
+

@@ -8,10 +8,12 @@ import type {
 } from '@/types/clinical-case-sheet';
 import {
   SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG,
+  buildDoctorBangladeshFallbackUrls,
   buildDoctorBangladeshHospitalsUrls,
   buildDoctorBangladeshSpecialtyUrls,
   buildOverpassAmenityQuery,
   getCityHubMetadata,
+  getParentSpecialtyFallbackKey,
   normalizeDoctorBangladeshCitySlug,
   normalizeSpecialtyKey,
   parseDoctorBangladeshHospitalsListHtml,
@@ -548,6 +550,7 @@ export async function GET(req: NextRequest) {
   const refLng = patientLng ?? cityMeta.centerLng;
 
   // Step 1: Check Supabase Cache (`public.specialist_directory`)
+  let cachedFallbackRows: Record<string, any>[] = [];
   if (supabase && !forceRefresh) {
     try {
       const { data: cachedRows, error } = await supabase
@@ -569,6 +572,8 @@ export async function GET(req: NextRequest) {
           rows = divRows;
         }
       }
+
+      cachedFallbackRows = rows;
 
       if (rows.length >= 4) {
         const mapped = rows.map((r: Record<string, any>) =>
@@ -610,6 +615,81 @@ export async function GET(req: NextRequest) {
   let parsedDoctors = listingHtml
     ? parseDoctorBangladeshListingHtml(listingHtml, citySlug, specialtyKey, 10)
     : [];
+
+  // Step 2B: Multi-Step Fallback for Missing Specialty/City Pages (404 or zero doctors in smaller districts)
+  // Automatically fall back to parent specialty (`medicine-specialist-{citySlug}` or `general-surgeon-{citySlug}`)
+  // plus the requested specialty in `dhaka` (`{specialtySlug}-dhaka`).
+  if (parsedDoctors.length === 0) {
+    const parentSpecialtyKey = getParentSpecialtyFallbackKey(specialtyKey);
+    const fallbackChain = buildDoctorBangladeshFallbackUrls(
+      specialtyKey,
+      citySlug
+    );
+
+    const [parentHtmlResults, dhakaHtml] = await Promise.all([
+      Promise.all(
+        fallbackChain.parentCityUrls.map((u) => fetchHtmlWithTimeout(u, 6500))
+      ),
+      citySlug !== 'dhaka'
+        ? fetchHtmlWithTimeout(fallbackChain.dhakaSpecialtyUrl, 6500)
+        : Promise.resolve(null),
+    ]);
+
+    const parentHtml = parentHtmlResults.find(
+      (h) => h && h.includes('class="doctor"')
+    );
+    const parentCityDoctors = parentHtml
+      ? parseDoctorBangladeshListingHtml(
+          parentHtml,
+          citySlug,
+          parentSpecialtyKey,
+          6
+        )
+      : [];
+
+    const dhakaSpecialtyDoctors =
+      dhakaHtml && dhakaHtml.includes('class="doctor"')
+        ? parseDoctorBangladeshListingHtml(
+            dhakaHtml,
+            'dhaka',
+            specialtyKey,
+            6
+          )
+        : [];
+
+    const mergedFallbackDoctors: SpecialistDoctorItem[] = [];
+    const seenDocNames = new Set<string>();
+    for (const d of [...parentCityDoctors, ...dhakaSpecialtyDoctors]) {
+      const key = (d.doctor_name || d.nameEn).toLowerCase();
+      if (!seenDocNames.has(key)) {
+        seenDocNames.add(key);
+        mergedFallbackDoctors.push(d);
+      }
+    }
+
+    if (mergedFallbackDoctors.length > 0) {
+      parsedDoctors = mergedFallbackDoctors.slice(0, 10);
+      resolvedListingUrl =
+        parentCityDoctors.length > 0
+          ? fallbackChain.parentCityUrls[0]
+          : fallbackChain.dhakaSpecialtyUrl;
+    } else if (cachedFallbackRows.length > 0) {
+      // Fall back to any cached Supabase records if the external site is slow or unreachable
+      const mappedCached = cachedFallbackRows.map((r: Record<string, any>) =>
+        mapCachedDoctorRow(r, citySlug, specialtyKey, [], refLat, refLng)
+      );
+      return NextResponse.json({
+        doctors: mappedCached,
+        specialists: mappedCached,
+        citySlug,
+        cityLabelEn: cityMeta.labelEn,
+        division: cityMeta.division,
+        specialtyKey,
+        modelUsed: getModelRotationQueue()[0],
+        source: 'supabase_cache_fallback',
+      });
+    }
+  }
 
   // Step 3: Parallel Deep-Fetch of Top 6 Doctor Profile Pages for Exact Chamber & Serial Numbers
   if (parsedDoctors.length > 0) {

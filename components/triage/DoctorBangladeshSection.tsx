@@ -103,9 +103,22 @@ export function DoctorBangladeshSection({
           activeCitySlug,
           false
         );
-        setPatientCoords({ lat: res.coords.lat, lng: res.coords.lng });
+        if (
+          Number.isFinite(res.coords?.lat) &&
+          Number.isFinite(res.coords?.lng)
+        ) {
+          setPatientCoords({ lat: res.coords.lat, lng: res.coords.lng });
+        } else {
+          setPatientCoords({
+            lat: activeCityMeta.centerLat,
+            lng: activeCityMeta.centerLng,
+          });
+        }
         setDetectedAreaLabel(
-          language === 'bn' ? res.areaLabelBn : res.areaLabelEn
+          (language === 'bn' ? res.areaLabelBn : res.areaLabelEn) ||
+            (language === 'bn'
+              ? activeCityMeta.labelBn
+              : activeCityMeta.labelEn)
         );
         setLocationSource(res.source === 'fallback' ? 'default' : res.source);
         if (updateCitySlug && res.cityMeta.slug !== activeCitySlug) {
@@ -116,6 +129,10 @@ export function DoctorBangladeshSection({
           lat: activeCityMeta.centerLat,
           lng: activeCityMeta.centerLng,
         });
+        setDetectedAreaLabel(
+          language === 'bn' ? activeCityMeta.labelBn : activeCityMeta.labelEn
+        );
+        setLocationSource('default');
       } finally {
         setIsLocatingGps(false);
       }
@@ -574,7 +591,8 @@ export function DoctorBangladeshSection({
                         </div>
 
                         {viewMode === 'nearby_doctors' &&
-                          typeof doc.distance_meters === 'number' && (
+                          typeof doc.distance_meters === 'number' &&
+                          Number.isFinite(doc.distance_meters) && (
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#157F4B] tabular-nums">
                               <MapPin className="w-3 h-3" />
                               <span>
@@ -598,8 +616,8 @@ export function DoctorBangladeshSection({
                             <span>{primaryChamber.chamberName}</span>
                           </div>
                           {viewMode === 'nearby_doctors' &&
-                            typeof primaryChamber.distanceMeters ===
-                              'number' && (
+                            typeof primaryChamber.distanceMeters === 'number' &&
+                            Number.isFinite(primaryChamber.distanceMeters) && (
                               <span className="text-[11px] font-semibold text-[#53645C] tabular-nums">
                                 {formatDistanceLabel(
                                   primaryChamber.distanceMeters,
@@ -761,15 +779,16 @@ export function DoctorBangladeshSection({
                         <h3 className="text-[15px] font-bold text-[#111815] leading-snug">
                           {clinic.name}
                         </h3>
-                        {typeof clinic.distance_meters === 'number' && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#DFF5E8] text-[#157F4B] text-[11px] font-bold shrink-0 tabular-nums">
-                            {formatDistanceLabel(
-                              clinic.distance_meters,
-                              language
-                            )}{' '}
-                            {language === 'bn' ? 'দূরে' : 'away'}
-                          </span>
-                        )}
+                        {typeof clinic.distance_meters === 'number' &&
+                          Number.isFinite(clinic.distance_meters) && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#DFF5E8] text-[#157F4B] text-[11px] font-bold shrink-0 tabular-nums">
+                              {formatDistanceLabel(
+                                clinic.distance_meters,
+                                language
+                              )}{' '}
+                              {language === 'bn' ? 'দূরে' : 'away'}
+                            </span>
+                          )}
                       </div>
 
                       <p className="text-[12px] text-[#53645C] flex items-start gap-1.5">
@@ -841,15 +860,16 @@ export function DoctorBangladeshSection({
                       <span className="px-2.5 py-0.5 rounded-full bg-[#133829] text-white text-[10px] font-bold uppercase tracking-wider">
                         {selectedClinic.city_label_en || activeCityMeta.labelEn}
                       </span>
-                      {typeof selectedClinic.distance_meters === 'number' && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#DFF5E8] text-[#157F4B] text-[11px] font-bold tabular-nums">
-                          {formatDistanceLabel(
-                            selectedClinic.distance_meters,
-                            language
-                          )}{' '}
-                          {language === 'bn' ? 'দূরে' : 'away'}
-                        </span>
-                      )}
+                      {typeof selectedClinic.distance_meters === 'number' &&
+                        Number.isFinite(selectedClinic.distance_meters) && (
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#DFF5E8] text-[#157F4B] text-[11px] font-bold tabular-nums">
+                            {formatDistanceLabel(
+                              selectedClinic.distance_meters,
+                              language
+                            )}{' '}
+                            {language === 'bn' ? 'দূরে' : 'away'}
+                          </span>
+                        )}
                     </div>
                     <h3 className="text-[17px] sm:text-[20px] font-bold text-[#111815] break-words">
                       {selectedClinic.name}

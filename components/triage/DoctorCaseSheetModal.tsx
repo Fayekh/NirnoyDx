@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   FileText,
+  Printer,
   Share2,
   Trash2,
   X,
@@ -82,7 +83,16 @@ function resolveHonestCaseSheetFields(
   memberProfile: MemberProfile
 ) {
   const vault = memberProfile.backgroundVault;
+  const hpi = caseSheet.hpiStructured;
   const answered = new Set(caseSheet.answeredFields || []);
+
+  const informantText =
+    hpi.informant && hpi.informant.trim()
+      ? hpi.informant.trim()
+      : 'Self (Patient)';
+
+  const homeSupportText =
+    hpi.homeSupportNote?.trim() || vault.homeSupportAndStairs?.trim() || '';
 
   const chronicConditionsText =
     memberProfile.conditions.length > 0
@@ -100,16 +110,39 @@ function resolveHonestCaseSheetFields(
         ? 'No past surgery'
         : 'Not mentioned';
 
-  const regularMedsText =
+  const regularTabletsText =
     memberProfile.regularMedications.length > 0
       ? memberProfile.regularMedications.join(', ')
-      : memberProfile.regularMedsConfirmedNone
-        ? 'No regular medicines'
+      : memberProfile.regularMedsConfirmedNone ||
+          answered.has('profile.completeMedicines')
+        ? 'No regular tablets'
         : 'Not mentioned';
 
+  const topicalInhalerDropsList = vault.topicalInhalerDropsMeds || [];
+  const topicalInhalerDropsText =
+    topicalInhalerDropsList.length > 0
+      ? topicalInhalerDropsList.join(', ')
+      : memberProfile.regularMedsConfirmedNone ||
+          answered.has('profile.completeMedicines')
+        ? 'None used'
+        : 'Not mentioned';
+
+  const medicationAdherenceText =
+    hpi.medicationAdherenceNote?.trim() ||
+    vault.medicationAdherence?.trim() ||
+    (memberProfile.regularMedsConfirmedNone
+      ? 'Not applicable (no regular medicines)'
+      : 'Not mentioned');
+
+  const nonPrescribedList = Array.from(
+    new Set([
+      ...(hpi.episodeSelfMedication || []),
+      ...(hpi.otcHerbalHomeopathicRemedies || []),
+    ])
+  );
   const episodeMedsText =
-    caseSheet.hpiStructured.episodeSelfMedication.length > 0
-      ? caseSheet.hpiStructured.episodeSelfMedication.join(', ')
+    nonPrescribedList.length > 0
+      ? nonPrescribedList.join(', ')
       : answered.has('episodeSelfMedication')
         ? 'None taken'
         : 'Not mentioned';
@@ -122,37 +155,73 @@ function resolveHonestCaseSheetFields(
         ? 'CONFIRMED_NKDA'
         : 'UNVERIFIED';
 
+  const allergyReactionDetail =
+    hpi.allergyReactionClarification?.trim() ||
+    vault.allergyReactionDetails?.trim() ||
+    '';
+
   const allergyText =
     allergyStatus === 'HAS_ALLERGY'
-      ? memberProfile.allergies.join(', ')
+      ? allergyReactionDetail &&
+        !memberProfile.allergies.join(', ').includes(allergyReactionDetail)
+        ? `${memberProfile.allergies.join(', ')} (${allergyReactionDetail})`
+        : memberProfile.allergies.join(', ')
       : allergyStatus === 'CONFIRMED_NKDA'
-        ? 'No drug allergies'
+        ? 'No known drug allergies (NKDA)'
         : 'Not mentioned';
 
-  const habitsAndFamilyList = [
-    ...(vault.personalHabits || []),
-    ...(vault.familyHistory || []).map((f) => `Family history: ${f}`),
-  ];
-  const habitsAndFamilyText =
-    habitsAndFamilyList.length > 0
-      ? habitsAndFamilyList.join(', ')
-      : answered.has('profile.personalHabits')
-        ? 'None'
-        : 'Not mentioned';
+  // Personal, Work & Family History (only populated sections)
+  const populatedPersonalWorkFamily: Array<{ label: string; value: string }> =
+    [];
+
+  if (vault.personalHabits && vault.personalHabits.length > 0) {
+    populatedPersonalWorkFamily.push({
+      label: 'Tobacco & alcohol habits',
+      value: vault.personalHabits.join(', '),
+    });
+  }
+  const workExp = hpi.workExposureNote?.trim() || vault.workExposure?.trim();
+  if (workExp) {
+    populatedPersonalWorkFamily.push({
+      label: 'Work & dust/chemical exposure',
+      value: workExp,
+    });
+  }
+  if (homeSupportText) {
+    populatedPersonalWorkFamily.push({
+      label: 'Home support & stairs',
+      value: homeSupportText,
+    });
+  }
+  const famList = vault.familyHistory || [];
+  const householdNote = hpi.householdIllnessNote?.trim();
+  if (famList.length > 0 || householdNote) {
+    const combinedFam = Array.from(
+      new Set([...famList, ...(householdNote ? [householdNote] : [])])
+    ).join(', ');
+    populatedPersonalWorkFamily.push({
+      label: 'Family & household illness',
+      value: combinedFam,
+    });
+  }
 
   return {
+    informantText,
+    homeSupportText,
     chronicConditionsText,
     pastSurgeryText,
-    regularMedsText,
+    regularTabletsText,
+    topicalInhalerDropsText,
+    medicationAdherenceText,
     episodeMedsText,
     allergyStatus,
     allergyText,
-    habitsAndFamilyText,
+    populatedPersonalWorkFamily,
   };
 }
 
 /**
- * Generates a true A4 (1240 x 1754 px, 210:297 aspect ratio) high-resolution PNG Blob
+ * Generates a true A4 (1240 x 2140 px) high-resolution PNG Blob
  * of the Clinical Case Sheet formatted as a clean, box-free clinical sheet without all-caps.
  */
 async function generateA4CaseSheetBlob(
@@ -162,7 +231,7 @@ async function generateA4CaseSheetBlob(
 ): Promise<Blob | null> {
   const canvas = document.createElement('canvas');
   const W = 1240;
-  const H = 1980;
+  const H = 2180;
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
@@ -171,13 +240,14 @@ async function generateA4CaseSheetBlob(
   const padX = 64;
   const contentW = W - padX * 2;
   const vault = memberProfile.backgroundVault;
+  const hpi = caseSheet.hpiStructured;
   const honest = resolveHonestCaseSheetFields(caseSheet, memberProfile);
 
   // Clean White A4 Sheet
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
 
-  let y = 64;
+  let y = 60;
 
   // Top Header Line
   ctx.fillStyle = '#133829';
@@ -187,14 +257,18 @@ async function generateA4CaseSheetBlob(
   ctx.textAlign = 'right';
   ctx.fillStyle = '#53645C';
   ctx.font = '600 18px Poppins, sans-serif';
-  ctx.fillText(`Ref: ${caseSheet.shareCode}   ·   ${formattedExamDate}`, W - padX, y);
+  ctx.fillText(
+    `Ref: ${caseSheet.shareCode}   ·   ${formattedExamDate}`,
+    W - padX,
+    y
+  );
   ctx.textAlign = 'left';
 
-  y += 44;
+  y += 42;
 
-  // Patient Name & Vitals
+  // Patient Particulars
   ctx.fillStyle = '#111815';
-  ctx.font = 'bold 34px Poppins, sans-serif';
+  ctx.font = 'bold 32px Poppins, sans-serif';
   const vitalsParts = [
     `${memberProfile.age} yrs`,
     memberProfile.sex,
@@ -207,20 +281,23 @@ async function generateA4CaseSheetBlob(
     y
   );
 
-  y += 34;
+  y += 32;
 
   const addrText = vault.address
     ? `${vault.address}, ${vault.city || 'Rajshahi'}`
     : vault.city || 'Rajshahi';
   ctx.fillStyle = '#33423B';
-  ctx.font = '600 18px Poppins, sans-serif';
-  ctx.fillText(
-    `Marital status: ${vault.maritalStatus || 'Not mentioned'}   ·   Occupation: ${vault.occupation || 'Not mentioned'}   ·   Address: ${addrText}`,
+  ctx.font = '600 17px Poppins, sans-serif';
+  y = drawWrappedText(
+    ctx,
+    `History given by: ${honest.informantText}   ·   Marital status: ${vault.maritalStatus || 'Not mentioned'}   ·   Occupation: ${vault.occupation || 'Not mentioned'}   ·   Address: ${addrText}${honest.homeSupportText ? `   ·   Home support: ${honest.homeSupportText}` : ''}`,
     padX,
-    y
+    y,
+    contentW,
+    26
   );
 
-  y += 22;
+  y += 10;
   ctx.strokeStyle = '#133829';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
@@ -228,12 +305,12 @@ async function generateA4CaseSheetBlob(
   ctx.lineTo(W - padX, y);
   ctx.stroke();
 
-  y += 40;
+  y += 36;
 
   // Helper to draw a simple underlined section heading (no box, no all-caps)
   const drawSectionHeading = (title: string) => {
     ctx.fillStyle = '#133829';
-    ctx.font = 'bold 21px Poppins, sans-serif';
+    ctx.font = 'bold 20px Poppins, sans-serif';
     ctx.fillText(title, padX, y);
     y += 10;
     ctx.strokeStyle = '#C8D6CE';
@@ -242,11 +319,11 @@ async function generateA4CaseSheetBlob(
     ctx.moveTo(padX, y);
     ctx.lineTo(W - padX, y);
     ctx.stroke();
-    y += 28;
+    y += 26;
   };
 
-  // Section 1: Presenting Complaints
-  drawSectionHeading('Presenting Complaints');
+  // Section 1: Presenting Complaints / Chief Complaints (C/C)
+  drawSectionHeading('Presenting Complaints · Chief Complaints (C/C)');
 
   const presentingComplaints = rephraseAndEnsureChiefComplaints({
     statement: caseSheet.patientStatement,
@@ -257,7 +334,7 @@ async function generateA4CaseSheetBlob(
   });
 
   ctx.fillStyle = '#111815';
-  ctx.font = 'bold 20px Poppins, sans-serif';
+  ctx.font = 'bold 19px Poppins, sans-serif';
   presentingComplaints.forEach((cc, idx) => {
     const formattedSymptom = cc.symptom
       ? cc.symptom.charAt(0).toUpperCase() + cc.symptom.slice(1)
@@ -266,34 +343,73 @@ async function generateA4CaseSheetBlob(
       !cc.durationAssumed && cc.duration
         ? `${idx + 1}. ${formattedSymptom} (${cc.duration})`
         : `${idx + 1}. ${formattedSymptom}`;
-    y = drawWrappedText(ctx, lineText, padX, y, contentW, 29);
+    y = drawWrappedText(ctx, lineText, padX, y, contentW, 28);
   });
 
-  y += 16;
+  y += 14;
 
-  // Section 2: History of Present Illness
-  drawSectionHeading('History of Present Illness');
+  // Section 2: History of Presenting Illness (HPI)
+  drawSectionHeading('History of Presenting Illness (HPI)');
 
   ctx.fillStyle = '#111815';
-  ctx.font = '500 19px Poppins, sans-serif';
-  y = drawWrappedText(ctx, caseSheet.hpiClinicalProse, padX, y, contentW, 29);
+  ctx.font = '500 18px Poppins, sans-serif';
+  y = drawWrappedText(ctx, caseSheet.hpiClinicalProse, padX, y, contentW, 28);
 
-  const socrates = caseSheet.hpiStructured.painAnalysis;
+  const socrates = hpi.painAnalysis;
   if (socrates?.present) {
-    y += 6;
+    y += 4;
     ctx.fillStyle = '#133829';
-    ctx.font = '600 18px Poppins, sans-serif';
+    ctx.font = '600 17px Poppins, sans-serif';
     y = drawWrappedText(
       ctx,
-      `Pain details:  Site: ${socrates.site || 'Not mentioned'}  ·  Onset: ${socrates.onset || 'Not mentioned'}  ·  Character: ${socrates.character || 'Not mentioned'}  ·  Radiation: ${socrates.radiation || 'Not mentioned'}`,
+      `Pain details:  Site: ${socrates.site || 'Not mentioned'}  ·  Onset: ${socrates.onset || 'Not mentioned'}  ·  Character: ${socrates.character || 'Not mentioned'}  ·  Radiation: ${socrates.radiation || 'Not mentioned'}${socrates.aggravatingFactors ? `  ·  Triggers/Relief: ${socrates.aggravatingFactors}` : ''}${socrates.severity ? `  ·  Severity: ${socrates.severity}` : ''}`,
       padX,
       y,
       contentW,
-      27
+      26
     );
   }
 
-  y += 18;
+  if (hpi.clarifiedSymptoms && hpi.clarifiedSymptoms.length > 0) {
+    ctx.fillStyle = '#111815';
+    ctx.font = '600 17px Poppins, sans-serif';
+    y = drawWrappedText(
+      ctx,
+      `Clarified symptom meaning: ${hpi.clarifiedSymptoms.join('; ')}`,
+      padX,
+      y + 2,
+      contentW,
+      26
+    );
+  }
+
+  if (hpi.dailyActivityImpact) {
+    ctx.fillStyle = '#111815';
+    ctx.font = '600 17px Poppins, sans-serif';
+    y = drawWrappedText(
+      ctx,
+      `Daily activity impact: ${hpi.dailyActivityImpact}`,
+      padX,
+      y + 2,
+      contentW,
+      26
+    );
+  }
+
+  if (hpi.patientMainConcern) {
+    ctx.fillStyle = '#133829';
+    ctx.font = 'bold 17px Poppins, sans-serif';
+    y = drawWrappedText(
+      ctx,
+      `Patient's main concern: "${hpi.patientMainConcern}"`,
+      padX,
+      y + 2,
+      contentW,
+      26
+    );
+  }
+
+  y += 14;
 
   // Optional Section: Visual & Report Findings
   const hasVisualOrReportFindings =
@@ -310,8 +426,8 @@ async function generateA4CaseSheetBlob(
       caseSheet.uploadedPhotoThumbnails &&
       caseSheet.uploadedPhotoThumbnails.length > 0
     ) {
-      const thumbSize = 96;
-      const thumbGap = 16;
+      const thumbSize = 88;
+      const thumbGap = 14;
       let thumbX = padX;
       for (const src of caseSheet.uploadedPhotoThumbnails.slice(0, 5)) {
         try {
@@ -323,10 +439,10 @@ async function generateA4CaseSheetBlob(
             el.src = src;
           });
           if (img) {
-            ctx.drawImage(img, thumbX, y - 10, thumbSize, thumbSize);
+            ctx.drawImage(img, thumbX, y - 8, thumbSize, thumbSize);
             ctx.strokeStyle = '#C8D6CE';
             ctx.lineWidth = 1.5;
-            ctx.strokeRect(thumbX, y - 10, thumbSize, thumbSize);
+            ctx.strokeRect(thumbX, y - 8, thumbSize, thumbSize);
             thumbX += thumbSize + thumbGap;
           }
         } catch {
@@ -334,13 +450,13 @@ async function generateA4CaseSheetBlob(
         }
       }
       if (thumbX > padX) {
-        y += thumbSize + 14;
+        y += thumbSize + 12;
       }
     }
 
     if (caseSheet.visualFindings && caseSheet.visualFindings.length > 0) {
       ctx.fillStyle = '#111815';
-      ctx.font = '600 18px Poppins, sans-serif';
+      ctx.font = '600 17px Poppins, sans-serif';
       for (const vf of caseSheet.visualFindings) {
         const obs = vf.clinicalObservationEn || vf.findingEn;
         y = drawWrappedText(
@@ -349,7 +465,7 @@ async function generateA4CaseSheetBlob(
           padX,
           y,
           contentW,
-          27
+          26
         );
       }
     }
@@ -359,7 +475,7 @@ async function generateA4CaseSheetBlob(
       caseSheet.extractedLabValues.length > 0
     ) {
       ctx.fillStyle = '#111815';
-      ctx.font = '600 18px Poppins, sans-serif';
+      ctx.font = '600 17px Poppins, sans-serif';
       const labSummaryLine = caseSheet.extractedLabValues
         .map(
           (l) =>
@@ -372,72 +488,47 @@ async function generateA4CaseSheetBlob(
         padX,
         y,
         contentW,
-        27
+        26
       );
     }
 
     if (caseSheet.medicineReactionAlert?.triggered) {
       ctx.fillStyle = '#B91C1C';
-      ctx.font = 'bold 18px Poppins, sans-serif';
+      ctx.font = 'bold 17px Poppins, sans-serif';
       y = drawWrappedText(
         ctx,
         `• Medicine reaction check: ${caseSheet.medicineReactionAlert.headlineEn} (${caseSheet.medicineReactionAlert.culpritMedicines.join(', ')})`,
         padX,
         y,
         contentW,
-        27
+        26
       );
     }
 
-    y += 14;
+    y += 12;
   }
 
-  // Section 3: Medical, Surgical & Drug History (Stacked One After Another)
-  drawSectionHeading('Medical, Surgical & Drug History');
+  // Section 3: Past Illnesses & Surgeries (Stacked One After Another)
+  drawSectionHeading('Past Illnesses & Surgeries');
 
   ctx.fillStyle = '#111815';
-  ctx.font = '600 18px Poppins, sans-serif';
+  ctx.font = '600 17px Poppins, sans-serif';
   y = drawWrappedText(
     ctx,
     `Chronic conditions: ${honest.chronicConditionsText}`,
     padX,
     y,
     contentW,
-    28
+    26
   );
   y = drawWrappedText(
     ctx,
-    `Past surgery: ${honest.pastSurgeryText}`,
+    `Past surgeries: ${honest.pastSurgeryText}`,
     padX,
     y,
     contentW,
-    28
+    26
   );
-  y = drawWrappedText(
-    ctx,
-    `Regular medicines: ${honest.regularMedsText}`,
-    padX,
-    y,
-    contentW,
-    28
-  );
-  y = drawWrappedText(
-    ctx,
-    `Taken for this problem: ${honest.episodeMedsText}`,
-    padX,
-    y,
-    contentW,
-    28
-  );
-  y = drawWrappedText(
-    ctx,
-    `Personal habits & family history: ${honest.habitsAndFamilyText}`,
-    padX,
-    y,
-    contentW,
-    28
-  );
-
   if (memberProfile.baselineLabNotes) {
     y = drawWrappedText(
       ctx,
@@ -445,9 +536,49 @@ async function generateA4CaseSheetBlob(
       padX,
       y,
       contentW,
-      28
+      26
     );
   }
+
+  y += 12;
+
+  // Section 4: Medicines & Allergies (Stacked One After Another)
+  drawSectionHeading('Medicines & Allergies');
+
+  ctx.fillStyle = '#111815';
+  ctx.font = '600 17px Poppins, sans-serif';
+  y = drawWrappedText(
+    ctx,
+    `Regular tablets: ${honest.regularTabletsText}`,
+    padX,
+    y,
+    contentW,
+    26
+  );
+  y = drawWrappedText(
+    ctx,
+    `Inhalers, drops & skin creams: ${honest.topicalInhalerDropsText}`,
+    padX,
+    y,
+    contentW,
+    26
+  );
+  y = drawWrappedText(
+    ctx,
+    `Non-prescribed / OTC / herbal / homeopathic remedies taken: ${honest.episodeMedsText}`,
+    padX,
+    y,
+    contentW,
+    26
+  );
+  y = drawWrappedText(
+    ctx,
+    `Medicine adherence: ${honest.medicationAdherenceText}`,
+    padX,
+    y,
+    contentW,
+    26
+  );
 
   ctx.fillStyle =
     honest.allergyStatus === 'HAS_ALLERGY'
@@ -455,30 +586,48 @@ async function generateA4CaseSheetBlob(
       : honest.allergyStatus === 'CONFIRMED_NKDA'
         ? '#133829'
         : '#8A4D0B';
-  ctx.font = 'bold 19px Poppins, sans-serif';
+  ctx.font = 'bold 18px Poppins, sans-serif';
   y = drawWrappedText(
     ctx,
-    `Drug allergies: ${honest.allergyText}`,
+    `Allergies & intolerances: ${honest.allergyText}`,
     padX,
     y + 2,
     contentW,
-    29
+    27
   );
 
-  y += 16;
+  y += 12;
 
-  // Section 4: History of Menstruation & Obstetric History (Stacked One After Another)
+  // Section 5: Personal, Work & Family History (Only Populated Sections)
+  if (honest.populatedPersonalWorkFamily.length > 0) {
+    drawSectionHeading('Personal, Work & Family History');
+    ctx.fillStyle = '#111815';
+    ctx.font = '600 17px Poppins, sans-serif';
+    for (const row of honest.populatedPersonalWorkFamily) {
+      y = drawWrappedText(
+        ctx,
+        `${row.label}: ${row.value}`,
+        padX,
+        y,
+        contentW,
+        26
+      );
+    }
+    y += 12;
+  }
+
+  // Section 6: History of Menstruation & Obstetric History (Stacked One After Another)
   if (memberProfile.sex === 'Female') {
     drawSectionHeading('History of Menstruation & Obstetric History');
     ctx.fillStyle = '#111815';
-    ctx.font = '600 18px Poppins, sans-serif';
+    ctx.font = '600 17px Poppins, sans-serif';
     y = drawWrappedText(
       ctx,
       `Menstrual cycle: ${vault.femaleHistory?.cycleRegularity || 'Not mentioned'}`,
       padX,
       y,
       contentW,
-      28
+      26
     );
     y = drawWrappedText(
       ctx,
@@ -486,7 +635,7 @@ async function generateA4CaseSheetBlob(
       padX,
       y,
       contentW,
-      28
+      26
     );
     y = drawWrappedText(
       ctx,
@@ -494,7 +643,7 @@ async function generateA4CaseSheetBlob(
       padX,
       y,
       contentW,
-      28
+      26
     );
     y = drawWrappedText(
       ctx,
@@ -502,79 +651,59 @@ async function generateA4CaseSheetBlob(
       padX,
       y,
       contentW,
-      28
+      26
     );
-    if (vault.femaleHistory?.ageOfMenarche) {
-      y = drawWrappedText(
-        ctx,
-        `Age at first period (Menarche): ${vault.femaleHistory.ageOfMenarche}`,
-        padX,
-        y,
-        contentW,
-        28
-      );
-    }
-    if (vault.femaleHistory?.ageOfLastChild) {
-      y = drawWrappedText(
-        ctx,
-        `Age of last child: ${vault.femaleHistory.ageOfLastChild}`,
-        padX,
-        y,
-        contentW,
-        28
-      );
-    }
-    y += 16;
+    y += 12;
   }
 
-  // Section 5: On Examination (For Doctor)
+  // Section 7: On Examination (For Doctor)
   drawSectionHeading('On Examination (For Doctor)');
 
   ctx.fillStyle = '#111815';
-  ctx.font = '600 19px monospace';
+  ctx.font = '600 18px monospace';
   ctx.fillText(
     'BP: ______/______ mmHg     Pulse: ______ /min     Temp: ______ °F     SpO2: ______ %',
     padX,
-    y + 6
+    y + 4
   );
-  y += 38;
+  y += 34;
   ctx.fillText(
     'Anemia / Jaundice / Edema: ______________________     Heart / Lungs / Abdomen: ______________________',
     padX,
-    y + 6
+    y + 4
   );
-  y += 42;
+  y += 38;
 
-  // Section 6: Clinical Impression & Suggested Tests
+  // Section 8: Clinical Impression & Suggested Tests
   drawSectionHeading('Clinical Impression & Suggested Tests');
 
   ctx.fillStyle = '#111815';
-  ctx.font = 'bold 18px Poppins, sans-serif';
+  ctx.font = 'bold 17px Poppins, sans-serif';
   y = drawWrappedText(
     ctx,
     `Recommended specialist: ${caseSheet.triageOutput.recommendedSpecialtyTitleEn}`,
     padX,
     y,
     contentW,
-    27
+    26
   );
 
-  ctx.font = '600 18px Poppins, sans-serif';
+  ctx.font = '600 17px Poppins, sans-serif';
   const diffs = caseSheet.triageOutput.differentialDiagnoses
     .map((d) => `${d.conditionNameEn} (${d.likelihood})`)
     .join('   ·   ');
-  y = drawWrappedText(ctx, `Possible causes: ${diffs}`, padX, y + 2, contentW, 27);
+  y = drawWrappedText(ctx, `Possible causes: ${diffs}`, padX, y + 2, contentW, 26);
 
   const workup =
     caseSheet.triageOutput.suggestedPreliminaryWorkup.join('   ·   ');
-  y = drawWrappedText(ctx, `Suggested tests: ${workup}`, padX, y + 2, contentW, 27);
+  y = drawWrappedText(ctx, `Suggested tests: ${workup}`, padX, y + 2, contentW, 26);
 
   // Footer
   ctx.strokeStyle = '#D5DFDA';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(padX, H - 56);
-  ctx.lineTo(W - padX, H - 56);
+  ctx.moveTo(padX, H - 52);
+  ctx.lineTo(W - padX, H - 52);
   ctx.stroke();
 
   ctx.fillStyle = '#53645C';
@@ -582,7 +711,7 @@ async function generateA4CaseSheetBlob(
   ctx.fillText(
     `NirnoyDx Medical Case Sheet  ·  Reference: ${caseSheet.shareCode}`,
     padX,
-    H - 30
+    H - 26
   );
 
   return new Promise((resolve) => {
@@ -741,9 +870,11 @@ export function DoctorCaseSheetModal({
         .join(', ');
       const shareSummaryText = [
         `NirnoyDx Medical Case Sheet (${caseSheet.shareCode})`,
-        `Patient: ${memberProfile.name || 'General Patient'} (${memberProfile.age}y / ${memberProfile.sex})`,
-        `Presenting Complaints: ${complaintsText}`,
-        `History of Present Illness: ${caseSheet.hpiClinicalProse}`,
+        `Patient: ${memberProfile.name || 'General Patient'} (${memberProfile.age}y / ${memberProfile.sex}) · History given by: ${honest.informantText}`,
+        `Presenting Complaints · Chief Complaints (C/C): ${complaintsText}`,
+        `History of Presenting Illness (HPI): ${caseSheet.hpiClinicalProse}`,
+        `Past Illnesses & Surgeries: ${honest.chronicConditionsText} · Surgery: ${honest.pastSurgeryText}`,
+        `Medicines & Allergies: Tablets: ${honest.regularTabletsText} · Inhalers/Drops/Creams: ${honest.topicalInhalerDropsText} · Taken for this illness: ${honest.episodeMedsText} · Allergies: ${honest.allergyText}`,
         `Recommended Specialist: ${caseSheet.triageOutput.recommendedSpecialtyTitleEn}`,
         `Suggested Tests: ${caseSheet.triageOutput.suggestedPreliminaryWorkup.join(', ')}`,
       ].join('\n');
@@ -837,22 +968,19 @@ export function DoctorCaseSheetModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => void handleShareCaseSheet()}
-              disabled={isSharing}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-white border border-[#D5DFDA] hover:bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold transition-colors cursor-pointer"
+              onClick={() => {
+                if (typeof window !== 'undefined' && typeof window.print === 'function') {
+                  window.print();
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-white border border-[#D5DFDA] hover:bg-[#EAF0EC] text-[#133829] text-[11px] sm:text-[12px] font-semibold transition-colors cursor-pointer"
             >
-              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <Printer className="w-3.5 h-3.5 shrink-0" />
               <span>
-                {isSharing
-                  ? language === 'bn'
-                    ? 'শেয়ার...'
-                    : 'Sharing...'
-                  : language === 'bn'
-                    ? 'শেয়ার'
-                    : 'Share'}
+                {language === 'bn' ? 'প্রিন্ট / PDF' : 'Print / Save PDF'}
               </span>
             </button>
 
@@ -860,17 +988,56 @@ export function DoctorCaseSheetModal({
               type="button"
               onClick={() => void handleDownloadCaseSheet()}
               disabled={isDownloading}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-[#133829] hover:bg-[#0e2a1f] text-white text-[12px] font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#133829] hover:bg-[#0e2a1f] text-white text-[11px] sm:text-[12px] font-semibold transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {isDownloading
                   ? language === 'bn'
-                    ? 'ডাউনলোড...'
-                    : 'Downloading...'
+                    ? 'সংরক্ষণ হচ্ছে...'
+                    : 'Saving...'
                   : language === 'bn'
-                    ? 'ডাউনলোড'
-                    : 'Download'}
+                    ? 'ছবি হিসেবে সংরক্ষণ (PNG)'
+                    : 'Save as Image (PNG)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyShareCode}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-white border border-[#D5DFDA] hover:bg-[#EAF0EC] text-[#133829] text-[11px] sm:text-[12px] font-semibold transition-colors cursor-pointer tabular-nums"
+            >
+              {copiedCode ? (
+                <Check className="w-3.5 h-3.5 text-[#157F4B] shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {copiedCode
+                  ? language === 'bn'
+                    ? 'কপি হয়েছে'
+                    : 'Copied'
+                  : language === 'bn'
+                    ? 'শেয়ার কোড কপি'
+                    : 'Copy Share Code'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleShareCaseSheet()}
+              disabled={isSharing}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-white border border-[#D5DFDA] hover:bg-[#EAF0EC] text-[#133829] text-[11px] sm:text-[12px] font-semibold transition-colors cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">
+                {isSharing
+                  ? language === 'bn'
+                    ? 'শেয়ার...'
+                    : 'Sharing...'
+                  : language === 'bn'
+                    ? 'শেয়ার'
+                    : 'Share'}
               </span>
             </button>
 
@@ -887,7 +1054,7 @@ export function DoctorCaseSheetModal({
                     : 'Delete case sheet'
                 }
                 aria-label="Delete case sheet"
-                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-[#FDE2E2] hover:bg-[#f9caca] text-[#C53030] text-[12px] font-semibold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-[#FDE2E2] hover:bg-[#f9caca] text-[#C53030] text-[11px] sm:text-[12px] font-semibold transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">
@@ -1087,11 +1254,11 @@ export function DoctorCaseSheetModal({
             id="printable-clinical-case-sheet"
             className="w-full p-5 sm:p-8 pb-12 space-y-6 text-[#111815] bg-white print:min-h-[297mm] print:w-full print:max-w-none print:overflow-visible print:p-0 print:m-0"
           >
-            {/* Document Header */}
+            {/* Document Header & Patient Particulars */}
             <div className="border-b-2 border-[#133829] pb-4 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] sm:text-[13px] text-[#53645C]">
                 <span className="font-semibold text-[#133829]">
-                  NirnoyDx · Medical Case Sheet
+                  NirnoyDx · Medical Case Sheet · Patient Particulars
                 </span>
                 <span className="tabular-nums">
                   Ref: <strong className="text-[#111815]">{caseSheet.shareCode}</strong> · {formattedExamDate}
@@ -1120,6 +1287,10 @@ export function DoctorCaseSheetModal({
 
               <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-[13px] sm:text-[14px] text-[#33423B] pt-0.5">
                 <span>
+                  <strong className="text-[#111815]">History given by:</strong>{' '}
+                  {honest.informantText}
+                </span>
+                <span>
                   <strong className="text-[#111815]">Marital status:</strong>{' '}
                   {vault.maritalStatus || 'Not mentioned'}
                 </span>
@@ -1133,15 +1304,21 @@ export function DoctorCaseSheetModal({
                     ? `${vault.address}, ${vault.city || 'Rajshahi'}`
                     : vault.city || 'Rajshahi'}
                 </span>
+                {honest.homeSupportText && (
+                  <span>
+                    <strong className="text-[#111815]">Home support & stairs:</strong>{' '}
+                    {honest.homeSupportText}
+                  </span>
+                )}
               </div>
             </div>
 
-            {/* Section 1: Presenting Complaints */}
+            {/* Section 1: Presenting Complaints · Chief Complaints (C/C) */}
             <section className="space-y-2">
               <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
                 {language === 'bn'
-                  ? 'সমস্যা ও লক্ষণ (Presenting Complaints)'
-                  : 'Presenting Complaints'}
+                  ? 'সমস্যা ও লক্ষণ (Presenting Complaints · Chief Complaints)'
+                  : 'Presenting Complaints · Chief Complaints (C/C)'}
               </h3>
 
               {(() => {
@@ -1189,22 +1366,48 @@ export function DoctorCaseSheetModal({
               })()}
             </section>
 
-            {/* Section 2: History of Present Illness */}
+            {/* Section 2: History of Presenting Illness (HPI) */}
             <section className="space-y-2.5">
               <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
                 {language === 'bn'
-                  ? 'বর্তমান অসুস্থতার বিবরণ (History of Present Illness)'
-                  : 'History of Present Illness'}
+                  ? 'বর্তমান অসুস্থতার বিবরণ (History of Presenting Illness)'
+                  : 'History of Presenting Illness (HPI)'}
               </h3>
 
               <p className="text-[14px] sm:text-[15px] text-[#111815] leading-relaxed break-words">
                 {caseSheet.hpiClinicalProse}
               </p>
 
-              {(socrates?.present ||
+              {((caseSheet.hpiStructured.clarifiedSymptoms?.length ?? 0) > 0 ||
+                caseSheet.hpiStructured.dailyActivityImpact ||
+                caseSheet.hpiStructured.patientMainConcern ||
+                socrates?.present ||
                 fever?.present !== null ||
                 vomiting?.present !== null) && (
                 <div className="pt-1 space-y-1.5 text-[13px] sm:text-[14px] text-[#111815] border-t border-[#E4EAE6]">
+                  {caseSheet.hpiStructured.clarifiedSymptoms &&
+                    caseSheet.hpiStructured.clarifiedSymptoms.length > 0 && (
+                      <p className="leading-snug">
+                        <strong className="text-[#133829]">
+                          Clarified symptom meanings:{' '}
+                        </strong>
+                        <strong>
+                          {caseSheet.hpiStructured.clarifiedSymptoms.join(' · ')}
+                        </strong>
+                      </p>
+                    )}
+
+                  {caseSheet.hpiStructured.dailyActivityImpact && (
+                    <p className="leading-snug">
+                      <strong className="text-[#133829]">
+                        Daily activity impact:{' '}
+                      </strong>
+                      <strong>
+                        {caseSheet.hpiStructured.dailyActivityImpact}
+                      </strong>
+                    </p>
+                  )}
+
                   {socrates?.present && (
                     <p className="leading-snug">
                       <strong className="text-[#133829]">Pain details: </strong>
@@ -1214,6 +1417,9 @@ export function DoctorCaseSheetModal({
                       <strong>{socrates.character || 'Not mentioned'}</strong> ·{' '}
                       Radiation:{' '}
                       <strong>{socrates.radiation || 'Not mentioned'}</strong>
+                      {socrates.severity
+                        ? ` · Severity: ${socrates.severity}`
+                        : ''}
                     </p>
                   )}
 
@@ -1245,6 +1451,17 @@ export function DoctorCaseSheetModal({
                           </strong>
                         </span>
                       )}
+                    </p>
+                  )}
+
+                  {caseSheet.hpiStructured.patientMainConcern && (
+                    <p className="leading-snug">
+                      <strong className="text-[#133829]">
+                        Patient&apos;s main concern / note for doctor:{' '}
+                      </strong>
+                      <strong>
+                        {caseSheet.hpiStructured.patientMainConcern}
+                      </strong>
                     </p>
                   )}
                 </div>
@@ -1361,12 +1578,12 @@ export function DoctorCaseSheetModal({
               </section>
             )}
 
-            {/* Section 3: Medical, Surgical & Drug History (One After Another, Not Side by Side) */}
+            {/* Section 3: Past Illnesses & Surgeries (One After Another, Not Side by Side) */}
             <section className="space-y-2">
               <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
                 {language === 'bn'
-                  ? 'পূর্ববর্তী রোগ, অপারেশন ও ঔষধের ইতিহাস'
-                  : 'Medical, Surgical & Drug History'}
+                  ? 'পূর্ববর্তী রোগ ও অপারেশন (Past Illnesses & Surgeries)'
+                  : 'Past Illnesses & Surgeries'}
               </h3>
 
               <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
@@ -1402,25 +1619,63 @@ export function DoctorCaseSheetModal({
                   </span>
                 </div>
 
+                {memberProfile.baselineLabNotes && (
+                  <div className="py-2 space-y-0.5">
+                    <span className="font-semibold text-[#53645C] block">
+                      Recent test reports
+                    </span>
+                    <span className="font-bold text-[#111815] block break-words">
+                      {memberProfile.baselineLabNotes}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Section 4: Medicines & Allergies (Separating tablets, inhalers/creams, non-prescribed remedies, adherence, and true allergy vs. intolerance) */}
+            <section className="space-y-2">
+              <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
+                {language === 'bn'
+                  ? 'ঔষধ ও অ্যালার্জির বিবরণ (Medicines & Allergies)'
+                  : 'Medicines & Allergies'}
+              </h3>
+
+              <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
                 <div className="py-2 space-y-0.5">
                   <span className="font-semibold text-[#53645C] block">
-                    Regular medicines
+                    Regular tablets / oral medicines
                   </span>
                   <span
                     className={cn(
                       'font-bold block break-words',
-                      honest.regularMedsText.includes('Not mentioned')
+                      honest.regularTabletsText.includes('Not mentioned')
                         ? 'text-[#8A4D0B]'
                         : 'text-[#111815]'
                     )}
                   >
-                    {honest.regularMedsText}
+                    {honest.regularTabletsText}
                   </span>
                 </div>
 
                 <div className="py-2 space-y-0.5">
                   <span className="font-semibold text-[#53645C] block">
-                    Taken for this problem
+                    Inhalers, drops & skin creams
+                  </span>
+                  <span
+                    className={cn(
+                      'font-bold block break-words',
+                      honest.topicalInhalerDropsText.includes('None')
+                        ? 'text-[#53645C]'
+                        : 'text-[#111815]'
+                    )}
+                  >
+                    {honest.topicalInhalerDropsText}
+                  </span>
+                </div>
+
+                <div className="py-2 space-y-0.5">
+                  <span className="font-semibold text-[#53645C] block">
+                    Over-the-counter, herbal, homeopathic or vitamin remedies (this illness)
                   </span>
                   <span
                     className={cn(
@@ -1434,9 +1689,20 @@ export function DoctorCaseSheetModal({
                   </span>
                 </div>
 
+                {honest.medicationAdherenceText && (
+                  <div className="py-2 space-y-0.5">
+                    <span className="font-semibold text-[#53645C] block">
+                      Dose adherence
+                    </span>
+                    <span className="font-bold text-[#111815] block break-words">
+                      {honest.medicationAdherenceText}
+                    </span>
+                  </div>
+                )}
+
                 <div className="py-2 space-y-0.5">
                   <span className="font-semibold text-[#53645C] block">
-                    Drug allergies
+                    Drug allergies & reaction type
                   </span>
                   <span
                     className={cn(
@@ -1451,37 +1717,34 @@ export function DoctorCaseSheetModal({
                     {honest.allergyText}
                   </span>
                 </div>
-
-                {memberProfile.baselineLabNotes && (
-                  <div className="py-2 space-y-0.5">
-                    <span className="font-semibold text-[#53645C] block">
-                      Recent test reports
-                    </span>
-                    <span className="font-bold text-[#111815] block break-words">
-                      {memberProfile.baselineLabNotes}
-                    </span>
-                  </div>
-                )}
-
-                <div className="py-2 space-y-0.5">
-                  <span className="font-semibold text-[#53645C] block">
-                    Personal habits & family history
-                  </span>
-                  <span
-                    className={cn(
-                      'font-bold block break-words',
-                      honest.habitsAndFamilyText.includes('Not mentioned')
-                        ? 'text-[#8A4D0B]'
-                        : 'text-[#111815]'
-                    )}
-                  >
-                    {honest.habitsAndFamilyText}
-                  </span>
-                </div>
               </div>
             </section>
 
-            {/* Section 4: History of Menstruation & Obstetric History (Female Only, One After Another) */}
+            {/* Section 5: Personal, Work & Family History (Only Populated Sections) */}
+            {honest.populatedPersonalWorkFamily.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">
+                  {language === 'bn'
+                    ? 'ব্যক্তিগত, কর্মক্ষেত্র ও পারিবারিক ইতিহাস (Personal, Work & Family History)'
+                    : 'Personal, Work & Family History'}
+                </h3>
+
+                <div className="divide-y divide-[#E4EAE6] text-[13px] sm:text-[14px]">
+                  {honest.populatedPersonalWorkFamily.map((item, idx) => (
+                    <div key={idx} className="py-2 space-y-0.5">
+                      <span className="font-semibold text-[#53645C] block">
+                        {item.label}
+                      </span>
+                      <span className="font-bold text-[#111815] block break-words">
+                        {item.value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Section 6: History of Menstruation & Obstetric History (Female Only, One After Another) */}
             {memberProfile.sex === 'Female' && (
               <section className="space-y-2">
                 <h3 className="text-[15px] sm:text-[16px] font-bold text-[#133829] border-b border-[#133829]/30 pb-1">

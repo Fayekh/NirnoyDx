@@ -33,6 +33,9 @@ import { usePatientStore } from '@/hooks/use-patient-store';
 import {
   compressMedicalImageFile,
   compressMedicalImages,
+  detectSupportedVideoMimeType,
+  validateCombinedPayloadSize,
+  validateUploadFileCandidate,
 } from '@/lib/media-preprocessor';
 import {
   sanitizeClinicalText,
@@ -159,6 +162,12 @@ export default function TriagePage() {
 
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
   const [symptomsText, setSymptomsText] = useState('');
+  const [informantChoice, setInformantChoice] =
+    useState<string>('Self (Patient)');
+  const [patientMainConcern, setPatientMainConcern] = useState<string>('');
+  const [grantedPermissionQuestions, setGrantedPermissionQuestions] = useState<
+    Record<string, boolean>
+  >({});
   const [audioBase64, setAudioBase64] = useState<string | undefined>(undefined);
   const [audioMimeType, setAudioMimeType] = useState<string | undefined>(
     undefined
@@ -173,6 +182,17 @@ export default function TriagePage() {
   const [isRecordingSilentVideo, setIsRecordingSilentVideo] = useState(false);
   const [silentVideoCountdown, setSilentVideoCountdown] = useState<number>(8);
   const [silentVideoError, setSilentVideoError] = useState<string | null>(null);
+  const [cameraUnsupportedOrDenied, setCameraUnsupportedOrDenied] =
+    useState<boolean>(false);
+  const [uploadSizeError, setUploadSizeError] = useState<string | null>(null);
+  const [irrelevantPhotoNotice, setIrrelevantPhotoNotice] = useState<
+    string | null
+  >(null);
+  const [roundNetworkError, setRoundNetworkError] = useState<{
+    targetRound: number;
+    roundAnswers: TriageAnswerSubmission[];
+    forceComplete: boolean;
+  } | null>(null);
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -205,6 +225,10 @@ export default function TriagePage() {
   >([]);
   const [accumulatedMedicineReaction, setAccumulatedMedicineReaction] =
     useState<MedicineReactionAlert | null>(null);
+  const [accumulatedPrescriptionMeds, setAccumulatedPrescriptionMeds] =
+    useState<string[]>([]);
+  const [accumulatedPadDiagnosis, setAccumulatedPadDiagnosis] =
+    useState<string>('');
   const [currentQuestions, setCurrentQuestions] = useState<TapChipQuestion[]>(
     []
   );
@@ -227,6 +251,7 @@ export default function TriagePage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replaceFileInputRef = useRef<HTMLInputElement>(null);
+  const sessionRestoredRef = useRef<boolean>(false);
 
   const activeCitySlug = normalizeDoctorBangladeshCitySlug(
     activeMemberProfile.preferredCitySlug ||
@@ -257,6 +282,122 @@ export default function TriagePage() {
     };
   }, []);
 
+  // Restore in-progress Check-Up session from sessionStorage if interrupted
+  useEffect(() => {
+    if (sessionRestoredRef.current || typeof window === 'undefined') return;
+    sessionRestoredRef.current = true;
+    const timer = window.setTimeout(() => {
+      try {
+        const savedRaw = window.sessionStorage.getItem('nirnoydx_triage_session_v1');
+        if (!savedRaw) return;
+        const saved = JSON.parse(savedRaw);
+        if (saved && saved.interviewStep === 'INTERVIEW' && saved.currentRound >= 1) {
+          setInterviewStep('INTERVIEW');
+          setCurrentRound(saved.currentRound);
+          setSymptomsText(saved.symptomsText || '');
+          setSelectedSymptoms(Array.isArray(saved.selectedSymptoms) ? saved.selectedSymptoms : []);
+          setInformantChoice(saved.informantChoice || 'Self (Patient)');
+          setPatientMainConcern(saved.patientMainConcern || '');
+          setExtractedBadges(Array.isArray(saved.extractedBadges) ? saved.extractedBadges : []);
+          setAccumulatedChiefComplaints(
+            Array.isArray(saved.accumulatedChiefComplaints)
+              ? saved.accumulatedChiefComplaints
+              : []
+          );
+          setAccumulatedStatement(saved.accumulatedStatement || '');
+          if (saved.accumulatedHPI) setAccumulatedHPI(saved.accumulatedHPI);
+          setAccumulatedAnsweredFields(
+            Array.isArray(saved.accumulatedAnsweredFields)
+              ? saved.accumulatedAnsweredFields
+              : []
+          );
+          setAccumulatedVisualFindings(
+            Array.isArray(saved.accumulatedVisualFindings)
+              ? saved.accumulatedVisualFindings
+              : []
+          );
+          setAccumulatedLabValues(
+            Array.isArray(saved.accumulatedLabValues) ? saved.accumulatedLabValues : []
+          );
+          if (saved.accumulatedMedicineReaction) {
+            setAccumulatedMedicineReaction(saved.accumulatedMedicineReaction);
+          }
+          if (Array.isArray(saved.accumulatedPrescriptionMeds)) {
+            setAccumulatedPrescriptionMeds(saved.accumulatedPrescriptionMeds);
+          }
+          if (saved.accumulatedPadDiagnosis) {
+            setAccumulatedPadDiagnosis(saved.accumulatedPadDiagnosis);
+          }
+          setCurrentQuestions(
+            Array.isArray(saved.currentQuestions) ? saved.currentQuestions : []
+          );
+          setSelectedAnswersForRound(saved.selectedAnswersForRound || {});
+          setCustomTextForQuestion(saved.customTextForQuestion || {});
+        }
+      } catch {
+        // Ignore corrupt sessionStorage state
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Persist in-progress Check-Up interview answers in sessionStorage
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (interviewStep === 'INTERVIEW') {
+        window.sessionStorage.setItem(
+          'nirnoydx_triage_session_v1',
+          JSON.stringify({
+            interviewStep,
+            currentRound,
+            symptomsText,
+            selectedSymptoms,
+            informantChoice,
+            patientMainConcern,
+            extractedBadges,
+            accumulatedChiefComplaints,
+            accumulatedStatement,
+            accumulatedHPI,
+            accumulatedAnsweredFields,
+            accumulatedVisualFindings,
+            accumulatedLabValues,
+            accumulatedMedicineReaction,
+            accumulatedPrescriptionMeds,
+            accumulatedPadDiagnosis,
+            currentQuestions,
+            selectedAnswersForRound,
+            customTextForQuestion,
+          })
+        );
+      } else {
+        window.sessionStorage.removeItem('nirnoydx_triage_session_v1');
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    interviewStep,
+    currentRound,
+    symptomsText,
+    selectedSymptoms,
+    informantChoice,
+    patientMainConcern,
+    extractedBadges,
+    accumulatedChiefComplaints,
+    accumulatedStatement,
+    accumulatedHPI,
+    accumulatedAnsweredFields,
+    accumulatedVisualFindings,
+    accumulatedLabValues,
+    accumulatedMedicineReaction,
+    accumulatedPrescriptionMeds,
+    accumulatedPadDiagnosis,
+    currentQuestions,
+    selectedAnswersForRound,
+    customTextForQuestion,
+  ]);
+
   const selectedSymptomPhrases = selectedSymptoms
     .map((id) => SYMPTOM_CHIPS.find((c) => c.id === id))
     .filter((c): c is SymptomChip => Boolean(c))
@@ -281,26 +422,62 @@ export default function TriagePage() {
     }
   };
 
-  // Multi-Photo Upload (Up to 5 Photos per Check-Up) with browser quality pre-check
+  // Multi-Photo Upload (Up to 5 Photos per Check-Up) with browser quality & 3.2MB payload pre-check
   const handleLabFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    setUploadSizeError(null);
+    setIrrelevantPhotoNotice(null);
     const remainingSlots = Math.max(0, 5 - labImages.length);
     if (remainingSlots === 0) return;
-    const compressed = await compressMedicalImages(
-      Array.from(files).slice(0, remainingSlots),
-      remainingSlots
+    const candidates = Array.from(files).slice(0, remainingSlots);
+    for (const file of candidates) {
+      const check = validateUploadFileCandidate(file, language);
+      if (!check.valid) {
+        setUploadSizeError(check.errorMessage || null);
+        return;
+      }
+    }
+    const compressed = await compressMedicalImages(candidates, remainingSlots);
+    const nextList = [...labImages, ...compressed].slice(0, 5);
+    const payloadCheck = validateCombinedPayloadSize(
+      nextList,
+      silentVideo?.base64Data,
+      language
     );
-    setLabImages((prev) => [...prev, ...compressed].slice(0, 5));
+    if (!payloadCheck.valid) {
+      setUploadSizeError(payloadCheck.errorMessage || null);
+      return;
+    }
+    setLabImages(nextList);
   };
 
   const handleReplaceSinglePhoto = async (files: FileList | null) => {
     if (!files || files.length === 0 || !replacingPhotoId) return;
+    setUploadSizeError(null);
+    setIrrelevantPhotoNotice(null);
+    const candidate = files[0];
+    const check = validateUploadFileCandidate(candidate, language);
+    if (!check.valid) {
+      setReplacingPhotoId(null);
+      setUploadSizeError(check.errorMessage || null);
+      return;
+    }
     const targetId = replacingPhotoId;
     setReplacingPhotoId(null);
-    const replacement = await compressMedicalImageFile(files[0]);
-    setLabImages((prev) =>
-      prev.map((item) => (item.id === targetId ? replacement : item))
+    const replacement = await compressMedicalImageFile(candidate);
+    const nextList = labImages.map((item) =>
+      item.id === targetId ? replacement : item
     );
+    const payloadCheck = validateCombinedPayloadSize(
+      nextList,
+      silentVideo?.base64Data,
+      language
+    );
+    if (!payloadCheck.valid) {
+      setUploadSizeError(payloadCheck.errorMessage || null);
+      return;
+    }
+    setLabImages(nextList);
   };
 
   const stopSilentVideoStream = () => {
@@ -317,24 +494,23 @@ export default function TriagePage() {
 
   const startSilentVideoRecording = async () => {
     setSilentVideoError(null);
+    setUploadSizeError(null);
+    const supportedMime = detectSupportedVideoMimeType();
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia
+      !navigator.mediaDevices.getUserMedia ||
+      !supportedMime
     ) {
-      setSilentVideoError(
-        language === 'bn'
-          ? 'আপনার ব্রাউজারে ক্যামেরা সুবিধা পাওয়া যায়নি।'
-          : 'Camera access is not available on this device.'
-      );
+      setCameraUnsupportedOrDenied(true);
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: 640, max: 640 },
+          height: { ideal: 480, max: 480 },
           facingMode: 'user',
         },
         audio: false,
@@ -351,14 +527,17 @@ export default function TriagePage() {
         }
       }, 60);
 
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
-        ? 'video/webm;codecs=vp8'
-        : 'video/webm';
       const recorder = new MediaRecorder(stream, {
-        mimeType,
-        videoBitsPerSecond: 450000,
+        mimeType: supportedMime,
+        videoBitsPerSecond: 250000,
       });
       mediaRecorderRef.current = recorder;
+
+      const normalizedMime: 'video/webm' | 'video/mp4' = supportedMime.includes(
+        'mp4'
+      )
+        ? 'video/mp4'
+        : 'video/webm';
 
       const chunks: BlobPart[] = [];
       recorder.ondataavailable = (ev) => {
@@ -368,7 +547,7 @@ export default function TriagePage() {
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: 'video/webm' });
+        const blob = new Blob(chunks, { type: normalizedMime });
         const reader = new FileReader();
         reader.onloadend = () => {
           const dataUrl = typeof reader.result === 'string' ? reader.result : '';
@@ -376,9 +555,18 @@ export default function TriagePage() {
             ? dataUrl.split(',')[1]
             : '';
           if (base64Data) {
+            const payloadCheck = validateCombinedPayloadSize(
+              labImages,
+              base64Data,
+              language
+            );
+            if (!payloadCheck.valid) {
+              setUploadSizeError(payloadCheck.errorMessage || null);
+              return;
+            }
             setSilentVideo({
               base64Data,
-              mimeType: 'video/webm',
+              mimeType: normalizedMime,
               durationSeconds: 8,
               checkType: silentVideoTrigger.checkType,
               fps: silentVideoTrigger.fps,
@@ -403,17 +591,14 @@ export default function TriagePage() {
       }, 1000);
     } catch {
       stopSilentVideoStream();
-      setSilentVideoError(
-        language === 'bn'
-          ? 'ক্যামেরা চালু করা যায়নি। অনুমতি দিয়ে আবার চেষ্টা করুন।'
-          : 'Could not start camera. Please allow camera permission and try again.'
-      );
+      setCameraUnsupportedOrDenied(true);
     }
   };
 
+  // Input Validation: Require either 3+ characters of symptom text, a selected symptom chip, voice audio, or at least 1 valid photo
   const canStartInterview =
     selectedSymptoms.length > 0 ||
-    symptomsText.trim().length > 0 ||
+    symptomsText.trim().length >= 3 ||
     Boolean(audioBase64) ||
     labImages.length > 0;
 
@@ -477,6 +662,36 @@ export default function TriagePage() {
       setAccumulatedMedicineReaction(payload.medicineReactionAlert);
     }
 
+    if (payload.isIrrelevantPhoto) {
+      setIrrelevantPhotoNotice(
+        language === 'bn'
+          ? payload.irrelevantPhotoWarningBn ||
+              'এই ছবিতে কোনো ঔষধ, রিপোর্ট বা শারীরিক লক্ষণ পাওয়া যায়নি। অনুগ্রহ করে আপনার প্রেসক্রিপশন, ঔষধের পাতা বা আক্রান্ত স্থানের পরিষ্কার ছবি আপলোড করুন।'
+          : payload.irrelevantPhotoWarningEn ||
+              "We couldn't find any medicine, report, or symptom in this photo. Please upload a clear photo of your prescription, medicine strip, or affected area."
+      );
+      if (!statement.trim() && !audioBase64) {
+        return;
+      }
+    } else {
+      setIrrelevantPhotoNotice(null);
+    }
+
+    const resolvedPrescriptionMeds =
+      payload.extractedPrescriptionMedicines &&
+      payload.extractedPrescriptionMedicines.length > 0
+        ? payload.extractedPrescriptionMedicines
+        : accumulatedPrescriptionMeds;
+    const resolvedPadDiagnosis =
+      payload.doctorDiagnosisOnPad || accumulatedPadDiagnosis;
+
+    if (resolvedPrescriptionMeds.length > 0) {
+      setAccumulatedPrescriptionMeds(resolvedPrescriptionMeds);
+    }
+    if (resolvedPadDiagnosis) {
+      setAccumulatedPadDiagnosis(resolvedPadDiagnosis);
+    }
+
     // Step 5: Auto-save discovered permanent profile facts (including newly read test report values)
     if (payload.profileAutoUpdates) {
       const addedFields = autoEnrichProfile(
@@ -523,6 +738,11 @@ export default function TriagePage() {
             extractedLabValues: resolvedLabValues,
             medicineReactionAlert:
               payload.medicineReactionAlert ?? accumulatedMedicineReaction,
+            extractedPrescriptionMedicines:
+              resolvedPrescriptionMeds.length > 0
+                ? resolvedPrescriptionMeds
+                : undefined,
+            doctorDiagnosisOnPad: resolvedPadDiagnosis || undefined,
           }
         );
 
@@ -566,6 +786,13 @@ export default function TriagePage() {
           baseSheet.medicineReactionAlert ??
           payload.medicineReactionAlert ??
           accumulatedMedicineReaction,
+        extractedPrescriptionMedicines:
+          baseSheet.extractedPrescriptionMedicines ||
+          (resolvedPrescriptionMeds.length > 0
+            ? resolvedPrescriptionMeds
+            : undefined),
+        doctorDiagnosisOnPad:
+          baseSheet.doctorDiagnosisOnPad || resolvedPadDiagnosis || undefined,
         patientStatement:
           statement.trim() ||
           baseSheet.patientStatement ||
@@ -626,6 +853,19 @@ export default function TriagePage() {
     forceComplete: boolean,
     overrideProfile?: typeof activeMemberProfile
   ) => {
+    setUploadSizeError(null);
+    setRoundNetworkError(null);
+
+    const payloadCheck = validateCombinedPayloadSize(
+      labImages,
+      silentVideo?.base64Data,
+      language
+    );
+    if (!payloadCheck.valid) {
+      setUploadSizeError(payloadCheck.errorMessage || null);
+      return;
+    }
+
     setIsProcessing(true);
     const statement = buildCombinedInitialStatement();
     const effectiveMemberProfile = overrideProfile || activeMemberProfile;
@@ -648,6 +888,8 @@ export default function TriagePage() {
       memberProfile: effectiveMemberProfile,
       initialStatement: statement,
       symptomsText: statement,
+      informant: informantChoice,
+      patientMainConcern: patientMainConcern.trim() || undefined,
       currentRound: targetRound,
       forceComplete,
       accumulatedState:
@@ -659,6 +901,8 @@ export default function TriagePage() {
               visualFindings: accumulatedVisualFindings,
               extractedLabValues: accumulatedLabValues,
               medicineReactionAlert: accumulatedMedicineReaction,
+              extractedPrescriptionMedicines: accumulatedPrescriptionMeds,
+              doctorDiagnosisOnPad: accumulatedPadDiagnosis || undefined,
             }
           : undefined,
       roundAnswers,
@@ -684,7 +928,7 @@ export default function TriagePage() {
         Boolean(audioBase64) ||
         photoAttachments.length > 0 ||
         Boolean(silentVideo);
-      const timeoutMs = hasMedia ? 14000 : forceComplete ? 2000 : 4500;
+      const timeoutMs = hasMedia ? 14000 : forceComplete ? 2500 : 5000;
       const timerId = window.setTimeout(() => controller.abort(), timeoutMs);
 
       const res = await fetch('/api/clinical-triage', {
@@ -695,6 +939,19 @@ export default function TriagePage() {
       });
       window.clearTimeout(timerId);
 
+      if (res.status === 413) {
+        const errData = await res.json().catch(() => ({}));
+        setUploadSizeError(
+          language === 'bn'
+            ? errData.errorBn ||
+                'ফাইলের আকার অনেক বড়। অনুগ্রহ করে সর্বোচ্চ ১২টি ছবি বা ৮ সেকেন্ডের ছোট ভিডিও আপলোড করুন।'
+            : errData.errorEn ||
+                'File is too large. Please upload up to 12 photos or a short 8-second clip.'
+        );
+        setIsProcessing(false);
+        return;
+      }
+
       if (res.ok) {
         const data = (await res.json()) as ClinicalTriageResponsePayload;
         processTriageApiResult(data, statement, forceComplete);
@@ -702,12 +959,30 @@ export default function TriagePage() {
         return;
       }
     } catch {
-      // Offline / network / timeout fallback
+      // Network drop on Round 1–3: allow mid-interview Retry without losing answers or photos
+      if (targetRound >= 1 && !forceComplete) {
+        setRoundNetworkError({
+          targetRound,
+          roundAnswers,
+          forceComplete,
+        });
+        setIsProcessing(false);
+        return;
+      }
     }
 
     const fallback = runDeterministicAdaptiveTriageStep(requestBody);
     processTriageApiResult(fallback, statement, forceComplete);
     setIsProcessing(false);
+  };
+
+  const handleRetryFailedRound = async () => {
+    if (!roundNetworkError || isProcessing) return;
+    await executeClinicalTriageRound(
+      roundNetworkError.targetRound,
+      roundNetworkError.roundAnswers,
+      roundNetworkError.forceComplete
+    );
   };
 
   const handleStartAdaptiveCheckup = async () => {
@@ -782,9 +1057,23 @@ export default function TriagePage() {
     setAccumulatedVisualFindings([]);
     setAccumulatedLabValues([]);
     setAccumulatedMedicineReaction(null);
+    setAccumulatedPrescriptionMeds([]);
+    setAccumulatedPadDiagnosis('');
     setSelectedAnswersForRound({});
     setCustomTextForQuestion({});
+    setPatientMainConcern('');
+    setGrantedPermissionQuestions({});
     setProfileSavedToast(null);
+    setIrrelevantPhotoNotice(null);
+    setUploadSizeError(null);
+    setRoundNetworkError(null);
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem('nirnoydx_triage_session_v1');
+      } catch {
+        // Ignore
+      }
+    }
   };
 
   const handleUpdateParticularsFromModal = (patch: {
@@ -1232,6 +1521,65 @@ export default function TriagePage() {
                   </div>
                 )}
 
+                {/* Prescription Uploaded Inside Check-Up: Summary & Quick Medicine Verification Button */}
+                {((completedCaseSheet.extractedPrescriptionMedicines &&
+                  completedCaseSheet.extractedPrescriptionMedicines.length >
+                    0) ||
+                  completedCaseSheet.doctorDiagnosisOnPad) && (
+                  <div className="bg-white rounded-3xl p-5 border border-[#133829]/25 space-y-3">
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#133829]">
+                        {language === 'bn'
+                          ? 'প্রেসক্রিপশন থেকে পাওয়া তথ্য'
+                          : 'Read from Uploaded Prescription'}
+                      </p>
+                      {completedCaseSheet.doctorDiagnosisOnPad && (
+                        <p className="text-[13px] font-semibold text-[#111815]">
+                          {language === 'bn' ? 'রোগ নির্ণয়: ' : 'Diagnosis: '}
+                          {completedCaseSheet.doctorDiagnosisOnPad}
+                        </p>
+                      )}
+                    </div>
+
+                    {completedCaseSheet.extractedPrescriptionMedicines &&
+                      completedCaseSheet.extractedPrescriptionMedicines.length >
+                        0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {completedCaseSheet.extractedPrescriptionMedicines.map(
+                            (med, idx) => (
+                              <span
+                                key={idx}
+                                className="px-2.5 py-1 rounded-xl bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold border border-[#133829]/15"
+                              >
+                                {med}
+                              </span>
+                            )
+                          )}
+                        </div>
+                      )}
+
+                    {completedCaseSheet.extractedPrescriptionMedicines &&
+                      completedCaseSheet.extractedPrescriptionMedicines.length >
+                        0 && (
+                        <a
+                          href={`/?medicines=${encodeURIComponent(
+                            completedCaseSheet.extractedPrescriptionMedicines.join(
+                              ','
+                            )
+                          )}`}
+                          className="w-full py-2.5 px-4 rounded-2xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                        >
+                          <span>
+                            {language === 'bn'
+                              ? 'এই ঔষধগুলো যাচাই করুন'
+                              : 'Verify These Medicines'}
+                          </span>
+                          <ArrowRight className="w-4 h-4" />
+                        </a>
+                      )}
+                  </div>
+                )}
+
                 {completedCaseSheet.clinicalAssumptions &&
                   completedCaseSheet.clinicalAssumptions.length > 0 && (
                     <div className="bg-[#FBF0D1]/75 rounded-3xl p-5 border border-[#B46914]/30 space-y-2.5">
@@ -1453,11 +1801,47 @@ export default function TriagePage() {
                   className="px-3.5 py-1.5 rounded-full bg-white border border-[#133829] text-[#133829] hover:bg-[#EAF0EC] text-[12px] font-semibold transition-colors cursor-pointer"
                 >
                   {language === 'bn'
-                    ? 'ফলাফল দেখুন →'
-                    : 'Skip to results →'}
+                    ? 'স্কিপ করে এখনই ফলাফল দেখুন →'
+                    : 'Skip & View Result Now →'}
                 </button>
               </div>
             </div>
+
+            {roundNetworkError && (
+              <div className="rounded-2xl bg-[#FBF0D1] border border-[#B46914]/40 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-[#5C3406] text-[13px] font-medium">
+                  <AlertTriangle className="w-4 h-4 text-[#B46914] shrink-0" />
+                  <span>
+                    {language === 'bn'
+                      ? 'ইন্টারনেট সংযোগ বিঘ্নিত হয়েছে। আপনার উত্তর ও ছবি সংরক্ষিত আছে।'
+                      : 'Connection interrupted. Your uploaded photos and answers are saved.'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleRetryFailedRound()}
+                    disabled={isProcessing}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#133829] text-white text-[12px] font-semibold hover:bg-[#0e2a1f] cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      {language === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSkipAndGenerateNow}
+                    disabled={isProcessing}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-[#B46914]/40 text-[#5C3406] text-[12px] font-semibold cursor-pointer"
+                  >
+                    {language === 'bn'
+                      ? 'এখনই ফলাফল দেখুন'
+                      : 'Skip & View Result Now'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E4EAE6] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -1499,6 +1883,75 @@ export default function TriagePage() {
             <div className="space-y-4">
               {currentQuestions.map((q, qIdx) => {
                 const pickedValues = selectedAnswersForRound[q.id] || [];
+                const needsPermission =
+                  Boolean(q.requiresPermissionFirst) &&
+                  !grantedPermissionQuestions[q.id];
+
+                if (needsPermission) {
+                  const isSkipped = pickedValues.includes('Skipped by patient');
+                  return (
+                    <div
+                      key={q.id}
+                      className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E4EAE6] shadow-2xs space-y-3.5"
+                    >
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#53645C]">
+                          {language === 'bn'
+                            ? `প্রশ্ন ${qIdx + 1}`
+                            : `Question ${qIdx + 1}`}
+                        </p>
+                        <h2 className="text-[16px] sm:text-[17px] font-bold text-[#111815] leading-snug">
+                          {language === 'bn'
+                            ? q.permissionPromptBn ||
+                              'আপনার লক্ষণগুলোর কারণে কয়েকটি ব্যক্তিগত প্রশ্ন করা প্রয়োজন—তা কি ঠিক আছে?'
+                            : q.permissionPromptEn ||
+                              'Because of your symptoms, I need to ask a few personal questions—is that okay?'}
+                        </h2>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGrantedPermissionQuestions((prev) => ({
+                              ...prev,
+                              [q.id]: true,
+                            }))
+                          }
+                          className="px-4 py-2.5 rounded-2xl bg-[#133829] text-white text-[13px] font-semibold hover:bg-[#0e2a1f] transition-colors cursor-pointer"
+                        >
+                          {language === 'bn'
+                            ? 'হ্যাঁ, প্রশ্ন করুন'
+                            : 'Yes, that is okay'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedAnswersForRound((prev) => ({
+                              ...prev,
+                              [q.id]: ['Skipped by patient'],
+                            }))
+                          }
+                          className={cn(
+                            'px-4 py-2.5 rounded-2xl text-[13px] font-semibold border transition-colors cursor-pointer',
+                            isSkipped
+                              ? 'bg-[#EAF0EC] text-[#133829] border-[#133829]'
+                              : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6] hover:text-[#111815]'
+                          )}
+                        >
+                          {language === 'bn'
+                            ? isSkipped
+                              ? 'এড়িয়ে যাওয়া হয়েছে (Skipped)'
+                              : 'এড়িয়ে যান (Skip)'
+                            : isSkipped
+                              ? 'Skipped'
+                              : 'Skip'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={q.id}
@@ -1557,6 +2010,26 @@ export default function TriagePage() {
                   </div>
                 );
               })}
+
+              {/* Final Open Check (Optional prompt before generating report) */}
+              <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E4EAE6] shadow-2xs space-y-2.5">
+                <label className="block text-[14px] font-bold text-[#111815]">
+                  {language === 'bn'
+                    ? 'ডাক্তারকে জানানোর মতো আর কোনো বিষয় বা প্রধান কোনো দুশ্চিন্তা আছে কি? (ঐচ্ছিক)'
+                    : 'Anything else you want the doctor to know, or any main worry?'}
+                </label>
+                <input
+                  type="text"
+                  value={patientMainConcern}
+                  onChange={(e) => setPatientMainConcern(e.target.value)}
+                  placeholder={
+                    language === 'bn'
+                      ? 'এখানে সংক্ষেপে লিখতে পারেন (ঐচ্ছিক)...'
+                      : 'Optional note or main worry for your doctor...'
+                  }
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815] focus:outline-none focus:border-[#133829]"
+                />
+              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
@@ -1567,8 +2040,8 @@ export default function TriagePage() {
                 className="py-3.5 px-5 rounded-2xl bg-white border border-[#E4EAE6] text-[#133829] font-semibold text-[14px] hover:bg-[#EAF0EC] transition-colors cursor-pointer"
               >
                 {language === 'bn'
-                  ? 'এখনই ফলাফল দেখুন'
-                  : 'View results now'}
+                  ? 'স্কিপ করে এখনই ফলাফল দেখুন'
+                  : 'Skip & View Result Now'}
               </button>
 
               <button
@@ -1789,6 +2262,56 @@ export default function TriagePage() {
             </div>
 
             <div className="md:col-span-6 space-y-4 bg-white p-4 sm:p-6 rounded-3xl border border-[#E4EAE6] shadow-2xs">
+              {/* Who is answering selector */}
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                  {language === 'bn'
+                    ? 'এই চেকআপটি কার জন্য?'
+                    : 'Who is this check-up for?'}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    {
+                      value: 'Self (Patient)',
+                      labelEn: 'Myself',
+                      labelBn: 'নিজের জন্য',
+                    },
+                    {
+                      value: 'Parent / Carer (for child)',
+                      labelEn: 'Child',
+                      labelBn: 'সন্তান / শিশু',
+                    },
+                    {
+                      value: 'Family member / Carer (for elderly parent)',
+                      labelEn: 'Elderly Parent',
+                      labelBn: 'বয়স্ক বাবা / মা',
+                    },
+                    {
+                      value: 'Family member / Carer',
+                      labelEn: 'Family Member',
+                      labelBn: 'পরিবারের সদস্য',
+                    },
+                  ].map((item) => {
+                    const isSelected = informantChoice === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => setInformantChoice(item.value)}
+                        className={cn(
+                          'px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer',
+                          isSelected
+                            ? 'bg-[#133829] text-white border-[#133829]'
+                            : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6] hover:text-[#111815]'
+                        )}
+                      >
+                        {language === 'bn' ? item.labelBn : item.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="space-y-2">
                 <label className="block text-[12px] font-semibold uppercase tracking-wider text-[#64706A]">
                   {language === 'bn'
@@ -1814,8 +2337,8 @@ export default function TriagePage() {
                 />
               </div>
 
-              {/* Conditional 8-Second Silent Camera Check (Hidden by Default) */}
-              {silentVideoTrigger.shouldShow && (
+              {/* Conditional 8-Second Silent Camera Check (Hidden by Default, and hidden smoothly if camera is denied/unsupported) */}
+              {silentVideoTrigger.shouldShow && !cameraUnsupportedOrDenied && (
                 <div className="rounded-2xl bg-[#EAF0EC] border border-[#133829]/20 p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-1">
@@ -2034,6 +2557,20 @@ export default function TriagePage() {
                   </div>
                 )}
               </div>
+
+              {uploadSizeError && (
+                <div className="rounded-2xl bg-[#FDE2E2] border border-[#C53030]/35 px-4 py-3 flex items-start gap-2.5 text-[13px] font-medium text-[#7F1D1D]">
+                  <AlertTriangle className="w-4 h-4 text-[#C53030] shrink-0 mt-0.5" />
+                  <span>{uploadSizeError}</span>
+                </div>
+              )}
+
+              {irrelevantPhotoNotice && (
+                <div className="rounded-2xl bg-[#FBF0D1] border border-[#B46914]/40 px-4 py-3 flex items-start gap-2.5 text-[13px] font-medium text-[#5C3406]">
+                  <AlertTriangle className="w-4 h-4 text-[#B46914] shrink-0 mt-0.5" />
+                  <span>{irrelevantPhotoNotice}</span>
+                </div>
+              )}
 
               <div className="pt-1">
                 <button

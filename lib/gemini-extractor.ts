@@ -10,6 +10,8 @@ import {
   getModelRotationQueue,
   isSupportedModernGeminiModel,
   mapAdaptiveThinkingLevel,
+  safeParseGeminiJson,
+  stripMarkdownJsonFences,
   type AdaptiveThinkingLevel,
   type GenerateWithFallbackOptions,
   type GenerateWithFallbackResult,
@@ -250,6 +252,11 @@ const EXTRACTION_RESPONSE_SCHEMA: Schema = {
             description:
               'Honest OCR handwriting legibility score from 0.0 to 1.0. Use < 0.80 if handwriting is ambiguous.',
           },
+          isCutOrUnclear: {
+            type: Type.BOOLEAN,
+            description:
+              'Set to true if the medicine name or milligram strength on the prescription is half-cut, smudged, or illegible.',
+          },
         },
         required: ['brandNameRaw', 'visualConfidence'],
       },
@@ -285,11 +292,21 @@ const EXTRACTION_RESPONSE_SCHEMA: Schema = {
           },
           visualConfidence: {
             type: Type.NUMBER,
-            description: 'Visual clarity confidence from 0.0 to 1.0.',
+            description: 'Visual clarity confidence from 0.0 to 1.0. Use < 0.80 if half-cut or blurry.',
+          },
+          isCutOrUnclear: {
+            type: Type.BOOLEAN,
+            description:
+              'Set to true if the foil strip is cut in half, missing its brand or strength text, or obscured by glare.',
           },
         },
         required: ['brandNameOnStrip', 'visualConfidence'],
       },
+    },
+    isIrrelevantPhoto: {
+      type: Type.BOOLEAN,
+      description:
+        'Set to true ONLY if the user uploaded image(s) and none of the images show a prescription, medicine strip/bottle, medical test report, or physical symptom (e.g. selfie, scenery, food, blank page, random object).',
     },
     labBiomarkers: {
       type: Type.ARRAY,
@@ -1076,8 +1093,9 @@ EXECUTION CHECKLIST:
 2. Apply the Bangladeshi DGDA Brand Lexicon (Napa, Napa Extend 665, Ace XR, Sergel, Maxpro, Seclo, Pantonix, Finix, Monas, M-Kast, Fexo, Alatrol, Tofen, Zimax, Azithrocin, Azin, Cef-3, Kilbac, Torad, Rolac, Tori, Napro-A Plus, Bizoran, Camlosart, Bislol, Amaryl, Secrin, Comet, Tryptin, Fluga, Motigut, Omidon, Coralcal-D, Neuro-B) and NEVER guess Western brands.
 3. Enforce LASA disambiguation for Seclo 20 vs Secrin 2, Monas 10 vs Motigut 10, and Torad 10 vs Tryptin 10.
 4. Normalize Bangla numerals (১+০+১ -> 1+0+1) and clinical shorthands (OD, BD, TDS, HS, a/c, p/c, খাবার আগে/পরে, চলবে).
-5. For physical foil strips, extract both brandNameOnStrip and genericNamePrintedOnStrip + strengthOnStrip.
-6. Populate triage whenever symptoms or lab biomarkers are present.`;
+5. For physical foil strips, extract both brandNameOnStrip and genericNamePrintedOnStrip + strengthOnStrip. Never guess half-cut brand names or blurry handwriting—set isCutOrUnclear: true and visualConfidence < 0.78 on any unclear item while still extracting all readable medicines.
+6. Verify whether the uploaded image(s) actually show a prescription, medicine strip, medical report, or physical symptom. If the image is unrelated (e.g., selfie, scenery, blank page), set isIrrelevantPhoto: true and leave prescribedDrugs/dispensedStrips empty.
+7. Populate triage whenever symptoms or lab biomarkers are present.`;
 
   parts.push({ text: promptText });
 
@@ -1094,15 +1112,28 @@ EXECUTION CHECKLIST:
       },
     });
 
-    const parsed = JSON.parse(rawText.trim());
+    const parsed = safeParseGeminiJson<Record<string, any>>(rawText, {});
     let prescribedDrugs: ExtractedPrescriptionDrug[] = Array.isArray(
       parsed.prescribedDrugs
     )
-      ? parsed.prescribedDrugs.map(normalizeExtractedDrugFields)
+      ? parsed.prescribedDrugs.map((d: ExtractedPrescriptionDrug) => ({
+          ...normalizeExtractedDrugFields(d),
+          isCutOrUnclear: Boolean(d.isCutOrUnclear || d.visualConfidence < 0.82),
+        }))
       : [];
     const dispensedStrips = Array.isArray(parsed.dispensedStrips)
-      ? parsed.dispensedStrips
+      ? parsed.dispensedStrips.map((s: any) => ({
+          ...s,
+          isCutOrUnclear: Boolean(s.isCutOrUnclear || s.visualConfidence < 0.82),
+        }))
       : [];
+
+    const isIrrelevantPhoto = Boolean(
+      parsed.isIrrelevantPhoto &&
+        prescribedDrugs.length === 0 &&
+        dispensedStrips.length === 0 &&
+        (!Array.isArray(parsed.labBiomarkers) || parsed.labBiomarkers.length === 0)
+    );
 
     // If Gemini didn't extract prescribedDrugs from text when user explicitly typed medicine names, merge them
     if (
@@ -1134,6 +1165,7 @@ EXECUTION CHECKLIST:
           parsed.structuredSymptoms?.doctorDiagnosisOnPad || undefined,
       },
       triage: parsed.triage || undefined,
+      isIrrelevantPhoto,
       modelUsed,
       imagesAnalyzed: (payload.images || []).length,
     };

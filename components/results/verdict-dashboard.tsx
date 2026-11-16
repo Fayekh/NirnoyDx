@@ -635,14 +635,22 @@ export function VerdictDashboard({
               </div>
               <div className="space-y-1.5">
                 <h3 className="text-[17px] font-bold text-[#111815]">
-                  {language === 'bn'
-                    ? 'পরিষ্কার ছবি তোলার নির্দেশনা'
-                    : 'Tips for a clear verification'}
+                  {result.isIrrelevantPhoto
+                    ? language === 'bn'
+                      ? 'কোনো ঔষধ, রিপোর্ট বা লক্ষণ পাওয়া যায়নি'
+                      : 'No medicine, report, or symptom found'
+                    : language === 'bn'
+                      ? 'পরিষ্কার ছবি তোলার নির্দেশনা'
+                      : 'Tips for a clear verification'}
                 </h3>
                 <p className="text-[13px] text-[#5C6862] leading-relaxed">
-                  {language === 'bn'
-                    ? 'প্রেসক্রিপশনের Rx অংশ বা ঔষধের পাতার পেছনের লেখা পর্যাপ্ত আলোতে ফোকাস করে ছবি তুলুন, অথবা ঔষধের ব্র্যান্ড নাম সরাসরি লিখে যাচাই করুন।'
-                    : 'Capture the Rx section of the prescription or the printed back of the medicine strip in good lighting, or type the brand name directly.'}
+                  {result.isIrrelevantPhoto
+                    ? language === 'bn'
+                      ? 'আমরা এই ছবিতে কোনো ঔষধ, টেস্ট রিপোর্ট বা শারীরিক লক্ষণ খুঁজে পাইনি। অনুগ্রহ করে আপনার প্রেসক্রিপশন, ঔষধের পাতা বা আক্রান্ত স্থানের স্পষ্ট ছবি আপলোড করুন।'
+                      : "We couldn't find any medicine, report, or symptom in this photo. Please upload a clear photo of your prescription, medicine strip, or affected area."
+                    : language === 'bn'
+                      ? 'প্রেসক্রিপশনের Rx অংশ বা ঔষধের পাতার পেছনের লেখা পর্যাপ্ত আলোতে ফোকাস করে ছবি তুলুন, অথবা ঔষধের ব্র্যান্ড নাম সরাসরি লিখে যাচাই করুন।'
+                      : 'Capture the Rx section of the prescription or the printed back of the medicine strip in good lighting, or type the brand name directly.'}
                 </p>
               </div>
               <button
@@ -678,12 +686,17 @@ function AuditedMedicineCard({
   language: 'bn' | 'en';
   onCheckNearbyStock: (med: RadarTargetMedicine) => void;
 }) {
+  const isNeedsConfirmation =
+    Boolean(item.needsConfirmation) ||
+    item.status === 'UNCLEAR_NEED_CONFIRMATION' ||
+    item.verdict === 'NEEDS_CONFIRMATION';
   const isDanger =
     item.verdict === 'WRONG_GENERIC_DANGER' ||
     item.verdict === 'PATIENT_CONTRAINDICATION' ||
     item.status === 'WRONG_GENERIC' ||
     item.status === 'PATIENT_CONTRAINDICATION';
   const isWarn =
+    isNeedsConfirmation ||
     item.verdict === 'STRENGTH_MISMATCH' ||
     item.verdict === 'UNVERIFIED_STRIP' ||
     item.status === 'DOSAGE_MISMATCH' ||
@@ -693,21 +706,25 @@ function AuditedMedicineCard({
     item.verdict === 'SAFE_GENERIC_EQUIVALENT' ||
     item.status === 'SAFE_BRAND_SWAP';
 
-  const badgeLabel = isDanger
+  const badgeLabel = isNeedsConfirmation
     ? language === 'bn'
-      ? 'ভুল ঔষধ'
-      : 'Mismatch'
-    : isWarn
+      ? 'নিশ্চিতকরণ প্রয়োজন'
+      : 'Needs Confirmation'
+    : isDanger
       ? language === 'bn'
-        ? 'ডোজ ভিন্ন'
-        : 'Dose check'
-      : isBrandSwap
+        ? 'ভুল ঔষধ'
+        : 'Mismatch'
+      : isWarn
         ? language === 'bn'
-          ? 'একই জেনেরিক'
-          : 'Same generic'
-        : language === 'bn'
-          ? 'সঠিক'
-          : 'Matches';
+          ? 'ডোজ ভিন্ন'
+          : 'Dose check'
+        : isBrandSwap
+          ? language === 'bn'
+            ? 'একই জেনেরিক'
+            : 'Same generic'
+          : language === 'bn'
+            ? 'সঠিক'
+            : 'Matches';
 
   const rxTitle = sanitizeClinicalText(
     [item.prescribed?.brandName, item.prescribed?.strength]

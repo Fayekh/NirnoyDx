@@ -22,6 +22,11 @@ import { usePatientStore } from '@/hooks/use-patient-store';
 import { saveOfflineVerdict } from '@/lib/offline-cache';
 import { translateClinicalTag } from '@/lib/medex-normalizer';
 import {
+  validateCombinedPayloadSize,
+  FILE_TOO_LARGE_MESSAGE_EN,
+  FILE_TOO_LARGE_MESSAGE_BN,
+} from '@/lib/media-preprocessor';
+import {
   CompressedMedicalImage,
   ClinicalAuditResponse,
   PatientProfile,
@@ -55,6 +60,20 @@ export default function VerifyMedicinePage() {
   const [pendingVerifyAfterProfile, setPendingVerifyAfterProfile] =
     useState(false);
 
+  // Support pre-filling medicines from Check-Up (?medicines=...)
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const medsParam = sp.get('medicines');
+    if (medsParam && medsParam.trim()) {
+      const cleanMeds = medsParam.trim();
+      const timer = window.setTimeout(() => {
+        setSymptomsText(cleanMeds);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, []);
+
   const flaggedImage = images.find(
     (img) => img.qualityCheck && img.qualityCheck.status !== 'GOOD'
   );
@@ -79,6 +98,27 @@ export default function VerifyMedicinePage() {
 
   const executeVerification = async (overrideProfile?: PatientProfile) => {
     if (!canVerify || isVerifying) return;
+
+    const payloadSizeCheck = validateCombinedPayloadSize({
+      photos: images.map((img) => ({
+        base64Data:
+          img.base64Data ||
+          (img.base64DataUrl?.includes(',')
+            ? img.base64DataUrl.split(',')[1]
+            : img.base64DataUrl) ||
+          '',
+        compressedSizeBytes: img.compressedSizeBytes,
+      })),
+      voiceAudio: audioBase64 ? { base64Data: audioBase64 } : undefined,
+    });
+    if (!payloadSizeCheck.valid) {
+      setVerifyError(
+        language === 'bn'
+          ? payloadSizeCheck.errorBn || FILE_TOO_LARGE_MESSAGE_BN
+          : payloadSizeCheck.errorEn || FILE_TOO_LARGE_MESSAGE_EN
+      );
+      return;
+    }
 
     const effectiveProfile =
       overrideProfile || (hasConfiguredProfile ? activeProfile : undefined);

@@ -92,6 +92,11 @@ export interface MemberBackgroundVault {
   socioeconomicWater: SocioeconomicWaterContext;
   immunizationNotes: string;
   femaleHistory: FemaleMenstrualObstetricHistory;
+  topicalInhalerDropsMeds?: string[];
+  medicationAdherence?: string;
+  allergyReactionDetails?: string;
+  workExposure?: string;
+  homeSupportAndStairs?: string;
 }
 
 export type BloodGroupOption =
@@ -149,6 +154,7 @@ export interface PainAnalysisStructured {
   onset?: string;
   character?: string;
   radiation?: string;
+  timingPattern?: string;
   aggravatingFactors?: string;
   relievingFactors?: string;
   severity?: string;
@@ -169,6 +175,7 @@ export interface VomitingStructured {
 export interface ConstitutionalRedFlagsStructured {
   weightLoss?: boolean | null;
   anorexia?: boolean | null;
+  fatigueDetails?: string;
 }
 
 export interface VisceralHabitsStructured {
@@ -183,8 +190,21 @@ export interface HPIStructured {
   constitutionalRedFlags: ConstitutionalRedFlagsStructured;
   visceralHabits: VisceralHabitsStructured;
   episodeSelfMedication: string[];
+  otcHerbalHomeopathicRemedies?: string[];
   pertinentPositives: string[];
   pertinentNegatives: string[];
+  informant?: string;
+  clarifiedSymptoms?: string[];
+  dailyActivityImpact?: string;
+  patientMainConcern?: string;
+  targetedSystemChecks?: Record<string, string>;
+  recentTravel?: string;
+  workExposureNote?: string;
+  homeSupportNote?: string;
+  householdIllnessNote?: string;
+  personalIntimateNote?: string;
+  medicationAdherenceNote?: string;
+  allergyReactionClarification?: string;
 }
 
 export interface DifferentialDiagnosisItem {
@@ -276,6 +296,8 @@ export interface ClinicalCaseSheet {
   visualFindings?: VisualClinicalFinding[];
   extractedLabValues?: ExtractedLabReportValue[];
   medicineReactionAlert?: MedicineReactionAlert | null;
+  extractedPrescriptionMedicines?: string[];
+  doctorDiagnosisOnPad?: string;
 }
 
 /**
@@ -296,6 +318,9 @@ export interface TapChipQuestion {
   multiSelect?: boolean;
   options: TapChipOption[];
   allowCustomText: boolean;
+  requiresPermissionFirst?: boolean;
+  permissionPromptEn?: string;
+  permissionPromptBn?: string;
 }
 
 export interface ExtractedEntityBadge {
@@ -313,8 +338,11 @@ export interface ProfileAutoUpdatePayload {
   conditionsConfirmedNone?: boolean;
   allergiesToAdd?: string[];
   allergiesConfirmedNone?: boolean;
+  allergyReactionDetails?: string;
   regularMedicationsToAdd?: string[];
   regularMedsConfirmedNone?: boolean;
+  topicalInhalerDropsMedsToAdd?: string[];
+  medicationAdherence?: string;
   surgeriesConfirmedNone?: boolean;
   baselineLabNotesToAppend?: string;
   isPregnantOrBreastfeeding?: boolean;
@@ -333,6 +361,8 @@ export interface ProfileAutoUpdatePayload {
   cycleRegularity?: string;
   flowDurationDays?: string;
   ageOfLastChild?: string;
+  workExposure?: string;
+  homeSupportAndStairs?: string;
 }
 
 export interface TriageAnswerSubmission {
@@ -347,6 +377,8 @@ export interface ClinicalTriageRequestPayload {
   memberProfile: MemberProfile;
   initialStatement: string;
   symptomsText?: string;
+  informant?: string;
+  patientMainConcern?: string;
   currentRound: number;
   forceComplete?: boolean;
   accumulatedState?: {
@@ -356,6 +388,8 @@ export interface ClinicalTriageRequestPayload {
     visualFindings?: VisualClinicalFinding[];
     extractedLabValues?: ExtractedLabReportValue[];
     medicineReactionAlert?: MedicineReactionAlert | null;
+    extractedPrescriptionMedicines?: string[];
+    doctorDiagnosisOnPad?: string;
   };
   roundAnswers?: TriageAnswerSubmission[];
   voiceAudio?: {
@@ -382,6 +416,11 @@ export interface ClinicalTriageResponsePayload {
   visualFindings?: VisualClinicalFinding[];
   extractedLabValues?: ExtractedLabReportValue[];
   medicineReactionAlert?: MedicineReactionAlert | null;
+  extractedPrescriptionMedicines?: string[];
+  doctorDiagnosisOnPad?: string;
+  isIrrelevantPhoto?: boolean;
+  irrelevantPhotoWarningEn?: string;
+  irrelevantPhotoWarningBn?: string;
   modelUsed: string;
 }
 

@@ -170,6 +170,33 @@ describe('Pharmacy Radar Engine — Haversine, Security, Anti-Spam TTL & Fallbac
     );
     assert.equal(farRes.outsideRadiusFallback, true);
     assert.equal(farRes.pharmacies.length, 2);
+
+    // Auto-expanding 1km -> 3km when pharmacy is ~2.2km away
+    const mediumDistPharmacies: PublicPharmacy[] = [
+      {
+        id: 'p-3km',
+        partner_code: 'NDX-3001',
+        name: '3km Pharmacy',
+        owner_name: null,
+        phone: '+8801711003001',
+        address: 'Laxmipur',
+        lat: 24.382,
+        lng: 88.6241,
+        is_claimed: true,
+        is_open: true,
+      },
+    ];
+    const autoExpanded = filterNearbyPharmaciesWithFallback(
+      mediumDistPharmacies,
+      24.3636,
+      88.6241,
+      1
+    );
+    assert.equal(autoExpanded.outsideRadiusFallback, false);
+    assert.equal(autoExpanded.autoExpandedRadius, true);
+    assert.equal(autoExpanded.effectiveRadiusKm, 3);
+    assert.equal(formatDistanceLabel(Number.NaN, 'en'), '');
   });
 });
+
 

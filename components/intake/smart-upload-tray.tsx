@@ -15,6 +15,10 @@ import {
 import {
   compressMedicalImageFile,
   formatBytes,
+  validateUploadFileCandidate,
+  validateCombinedPayloadSize,
+  FILE_TOO_LARGE_MESSAGE_EN,
+  FILE_TOO_LARGE_MESSAGE_BN,
 } from '@/lib/media-preprocessor';
 import { cn } from '@/lib/utils';
 import type { CompressedImageItem, UploadSlotType } from '@/types/medical';
@@ -69,30 +73,71 @@ export function SmartUploadTray({
     const fileArray = Array.from(files);
     if (fileArray.length === 0) return;
 
+    if (images.length + fileArray.length > maxImages) {
+      setStatusNote(
+        language === 'bn'
+          ? FILE_TOO_LARGE_MESSAGE_BN
+          : FILE_TOO_LARGE_MESSAGE_EN
+      );
+    }
+
     const remainingSlots = maxImages - images.length;
     if (remainingSlots <= 0) {
       setStatusNote(
         language === 'bn'
-          ? `সর্বোচ্চ ${maxImages}টি ছবি যোগ করা যাবে।`
-          : `Maximum ${maxImages} photos allowed.`
+          ? FILE_TOO_LARGE_MESSAGE_BN
+          : FILE_TOO_LARGE_MESSAGE_EN
       );
       return;
     }
 
-    const toProcess = fileArray.slice(0, remainingSlots);
+    const validFiles: File[] = [];
+    for (const file of fileArray.slice(0, remainingSlots)) {
+      const check = validateUploadFileCandidate(file, 'image');
+      if (!check.valid) {
+        setStatusNote(
+          language === 'bn'
+            ? check.errorBn || FILE_TOO_LARGE_MESSAGE_BN
+            : check.errorEn || FILE_TOO_LARGE_MESSAGE_EN
+        );
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    if (validFiles.length === 0) return;
+
     setIsCompressing(true);
     setStatusNote(null);
 
     try {
       const processed: CompressedImageItem[] = [];
-      for (let i = 0; i < toProcess.length; i++) {
-        const file = toProcess[i];
+      for (let i = 0; i < validFiles.length; i++) {
+        const file = validFiles[i];
         const fallbackHint: UploadSlotType =
           images.length + i === 0 ? 'PRESCRIPTION' : 'MEDICINE_STRIP';
         const item = await compressMedicalImageFile(file, fallbackHint);
         processed.push(item);
       }
-      emitChange([...images, ...processed]);
+
+      const candidateImages = [...images, ...processed];
+      const payloadCheck = validateCombinedPayloadSize({
+        photos: candidateImages.map((img) => ({
+          base64Data: img.base64Data,
+          compressedSizeBytes: img.compressedSizeBytes,
+        })),
+      });
+
+      if (!payloadCheck.valid) {
+        setStatusNote(
+          language === 'bn'
+            ? payloadCheck.errorBn || FILE_TOO_LARGE_MESSAGE_BN
+            : payloadCheck.errorEn || FILE_TOO_LARGE_MESSAGE_EN
+        );
+        return;
+      }
+
+      emitChange(candidateImages);
     } catch {
       setStatusNote(
         language === 'bn'
@@ -111,6 +156,17 @@ export function SmartUploadTray({
     const file = files?.[0];
     if (!file || !replacingId) return;
 
+    const check = validateUploadFileCandidate(file, 'image');
+    if (!check.valid) {
+      setStatusNote(
+        language === 'bn'
+          ? check.errorBn || FILE_TOO_LARGE_MESSAGE_BN
+          : check.errorEn || FILE_TOO_LARGE_MESSAGE_EN
+      );
+      setReplacingId(null);
+      return;
+    }
+
     const targetItem = images.find((img) => img.id === replacingId);
     const fallbackSlot: UploadSlotType = targetItem?.slotType || 'PRESCRIPTION';
 
@@ -119,9 +175,24 @@ export function SmartUploadTray({
 
     try {
       const newItem = await compressMedicalImageFile(file, fallbackSlot);
-      emitChange(
-        images.map((img) => (img.id === replacingId ? newItem : img))
+      const nextImages = images.map((img) =>
+        img.id === replacingId ? newItem : img
       );
+      const payloadCheck = validateCombinedPayloadSize({
+        photos: nextImages.map((img) => ({
+          base64Data: img.base64Data,
+          compressedSizeBytes: img.compressedSizeBytes,
+        })),
+      });
+      if (!payloadCheck.valid) {
+        setStatusNote(
+          language === 'bn'
+            ? payloadCheck.errorBn || FILE_TOO_LARGE_MESSAGE_BN
+            : payloadCheck.errorEn || FILE_TOO_LARGE_MESSAGE_EN
+        );
+        return;
+      }
+      emitChange(nextImages);
     } catch {
       setStatusNote(
         language === 'bn'
@@ -141,8 +212,8 @@ export function SmartUploadTray({
     if (images.length >= maxImages) {
       setStatusNote(
         language === 'bn'
-          ? `সর্বোচ্চ ${maxImages}টি ছবি যোগ করা হয়েছে।`
-          : `Maximum ${maxImages} photos reached.`
+          ? FILE_TOO_LARGE_MESSAGE_BN
+          : FILE_TOO_LARGE_MESSAGE_EN
       );
       return;
     }

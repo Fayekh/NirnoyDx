@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { extractMultimodalMedicalData } from '@/lib/gemini-extractor';
 import { runDeterministicClinicalAudit } from '@/lib/clinical-audit-engine';
 import { sanitizeClinicalText } from '@/lib/medex-normalizer';
+import {
+  validateCombinedPayloadSize,
+  FILE_TOO_LARGE_MESSAGE_EN,
+} from '@/lib/media-preprocessor';
 import type { VerificationRequestPayload } from '@/types/kurenix';
 import type {
   ClinicalAuditResponse,
@@ -24,6 +28,8 @@ function mapAuditedStatus(status: string): VerificationStatus {
       return 'PATIENT_CONTRAINDICATION';
     case 'VERIFIED_SINGLE':
       return 'PRESCRIPTION_ONLY_VERIFIED';
+    case 'UNCLEAR_HANDWRITING':
+      return 'UNCLEAR_NEED_CONFIRMATION';
     default:
       return 'UNVERIFIED_DB_MISS';
   }
@@ -34,6 +40,12 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
+    if (Array.isArray(body.images) && body.images.length > 12) {
+      return NextResponse.json(
+        { error: FILE_TOO_LARGE_MESSAGE_EN },
+        { status: 413 }
+      );
+    }
     const rawImages = Array.isArray(body.images) ? body.images.slice(0, 12) : [];
     const voiceAudio =
       body.voiceAudio ||
@@ -44,6 +56,17 @@ export async function POST(req: NextRequest) {
           }
         : undefined);
     const symptomText = (body.symptomText || body.symptomsText || '').trim();
+
+    const sizeCheck = validateCombinedPayloadSize({
+      photos: rawImages,
+      voiceAudio,
+    });
+    if (!sizeCheck.valid) {
+      return NextResponse.json(
+        { error: sizeCheck.errorEn || FILE_TOO_LARGE_MESSAGE_EN },
+        { status: 413 }
+      );
+    }
 
     const profile = body?.profile ||
       body?.patientProfile || {
@@ -102,10 +125,12 @@ export async function POST(req: NextRequest) {
         const morningNum = Number.parseInt(item.schedule.morning, 10) || 0;
         const noonNum = Number.parseInt(item.schedule.noon, 10) || 0;
         const nightNum = Number.parseInt(item.schedule.night, 10) || 0;
+        const isNeedsConfirmation = item.status === 'UNCLEAR_HANDWRITING';
 
         return {
           id: item.id,
           status: mapAuditedStatus(item.status),
+          needsConfirmation: isNeedsConfirmation,
           verdictTitleBn: item.headlineBn,
           verdictTitleEn: item.headlineEn,
           explanationBn: item.explanationBn,
@@ -195,6 +220,7 @@ export async function POST(req: NextRequest) {
 
     const unifiedResponse: ClinicalAuditResponse = {
       ...auditResponse,
+      isIrrelevantPhoto: auditResponse.isIrrelevantPhoto,
       overallStatus:
         auditResponse.verdictLevel === 'SAFE_GREEN'
           ? 'ALL_SAFE'

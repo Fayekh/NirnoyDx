@@ -165,6 +165,11 @@ export function createDefaultBackgroundVault(
       ageOfMenarche: '',
       ageOfLastChild: '',
     },
+    topicalInhalerDropsMeds: [],
+    medicationAdherence: '',
+    allergyReactionDetails: '',
+    workExposure: '',
+    homeSupportAndStairs: '',
   };
 }
 
@@ -176,8 +181,11 @@ export function createEmptyHpiStructured(): HPIStructured {
     constitutionalRedFlags: { weightLoss: null, anorexia: null },
     visceralHabits: {},
     episodeSelfMedication: [],
+    otcHerbalHomeopathicRemedies: [],
     pertinentPositives: [],
     pertinentNegatives: [],
+    clarifiedSymptoms: [],
+    targetedSystemChecks: {},
   };
 }
 
@@ -323,6 +331,17 @@ export function normalizeToMemberProfile(
       ageOfMenarche: incomingVault?.femaleHistory?.ageOfMenarche || '',
       ageOfLastChild: incomingVault?.femaleHistory?.ageOfLastChild || '',
     },
+    topicalInhalerDropsMeds: Array.from(
+      new Set(
+        (incomingVault?.topicalInhalerDropsMeds || [])
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    ),
+    medicationAdherence: incomingVault?.medicationAdherence?.trim() || '',
+    allergyReactionDetails: incomingVault?.allergyReactionDetails?.trim() || '',
+    workExposure: incomingVault?.workExposure?.trim() || '',
+    homeSupportAndStairs: incomingVault?.homeSupportAndStairs?.trim() || '',
   };
 
   return {
@@ -481,7 +500,60 @@ export function mergeProfileAutoUpdates(
     pastSurgicalHistory: [...current.backgroundVault.pastSurgicalHistory],
     personalHabits: [...current.backgroundVault.personalHabits],
     familyHistory: [...current.backgroundVault.familyHistory],
+    topicalInhalerDropsMeds: [
+      ...(current.backgroundVault.topicalInhalerDropsMeds || []),
+    ],
   };
+
+  if (Array.isArray(updates.topicalInhalerDropsMedsToAdd)) {
+    for (const item of updates.topicalInhalerDropsMedsToAdd) {
+      if (!item || item === 'None') continue;
+      if (!nextVault.topicalInhalerDropsMeds?.includes(item.trim())) {
+        nextVault.topicalInhalerDropsMeds = [
+          ...(nextVault.topicalInhalerDropsMeds || []),
+          item.trim(),
+        ];
+        nextRegularMedsConfirmedNone = false;
+        labels.push(`Inhaler/Drops/Cream: ${item.trim()}`);
+      }
+    }
+  }
+
+  if (
+    updates.medicationAdherence &&
+    updates.medicationAdherence.trim() &&
+    updates.medicationAdherence.trim() !== nextVault.medicationAdherence
+  ) {
+    nextVault.medicationAdherence = updates.medicationAdherence.trim();
+    labels.push(`Adherence: ${nextVault.medicationAdherence}`);
+  }
+
+  if (
+    updates.allergyReactionDetails &&
+    updates.allergyReactionDetails.trim() &&
+    updates.allergyReactionDetails.trim() !== nextVault.allergyReactionDetails
+  ) {
+    nextVault.allergyReactionDetails = updates.allergyReactionDetails.trim();
+    labels.push(`Allergy Reaction: ${nextVault.allergyReactionDetails}`);
+  }
+
+  if (
+    updates.workExposure &&
+    updates.workExposure.trim() &&
+    updates.workExposure.trim() !== nextVault.workExposure
+  ) {
+    nextVault.workExposure = updates.workExposure.trim();
+    labels.push(`Work Exposure: ${nextVault.workExposure}`);
+  }
+
+  if (
+    updates.homeSupportAndStairs &&
+    updates.homeSupportAndStairs.trim() &&
+    updates.homeSupportAndStairs.trim() !== nextVault.homeSupportAndStairs
+  ) {
+    nextVault.homeSupportAndStairs = updates.homeSupportAndStairs.trim();
+    labels.push(`Home Support: ${nextVault.homeSupportAndStairs}`);
+  }
 
   if (
     updates.occupation &&
@@ -676,6 +748,37 @@ export function extractSilentEntitiesRound0(
   const badges: ExtractedEntityBadge[] = [];
   const answeredFields = new Set<string>();
   const profileUpdates: ProfileAutoUpdatePayload = {};
+
+  // 0. Informant detection from statement (if user explicitly states who the check-up is for)
+  if (
+    /\b(my mother|my father|my mom|my dad|elderly parent|আমার মা|আমার মায়ের|আমার বাবা|আমার বাবার|আম্মুর|আব্বুর)\b/i.test(
+      text
+    )
+  ) {
+    hpi.informant = 'Family member / Carer (for elderly parent)';
+    answeredFields.add('hpi.informant');
+  } else if (
+    /\b(my child|my son|my daughter|my baby|আমার বাচ্চা|আমার বাচ্চার|আমার ছেলে|আমার মেয়ে)\b/i.test(
+      text
+    )
+  ) {
+    hpi.informant = 'Parent / Carer (for child)';
+    answeredFields.add('hpi.informant');
+  } else if (
+    /\b(my wife|my husband|my brother|my sister|family member|আমার স্ত্রী|আমার স্বামী|আমার ভাই|আমার বোন)\b/i.test(
+      text
+    )
+  ) {
+    hpi.informant = 'Family member / Carer';
+    answeredFields.add('hpi.informant');
+  } else if (
+    /\b(i have|i am|i feel|my stomach|my chest|my head|আমার পেটে|আমার বুকে|আমার মাথা)\b/i.test(
+      text
+    )
+  ) {
+    hpi.informant = 'Self (Patient)';
+    answeredFields.add('hpi.informant');
+  }
 
   // 1. Duration extraction (Bangla, Banglish & English numbers + units)
   // Do NOT silently invent "1 day" if the patient did not mention a duration.
@@ -921,7 +1024,7 @@ export function extractSilentEntitiesRound0(
     });
   }
 
-  // 5. Self-medication extraction
+  // 5. Self-medication & OTC/Herbal/Homeopathic extraction
   const detectedSelfMeds: string[] = [];
   if (/napa|paracetamol|ace|নাপা|প্যারাসিটামল/i.test(text)) {
     detectedSelfMeds.push('Napa / Paracetamol 500mg');
@@ -935,6 +1038,11 @@ export function extractSilentEntitiesRound0(
   }
   if (/torad|rolac|ketorolac|nsaid|টোরাদ|রোলাক/i.test(text)) {
     detectedSelfMeds.push('Torad / Ketorolac 10mg');
+  }
+  if (/herbal|homeopath|vitamin|tulsi|আয়ুর্বেদিক|হোমিওপ্যাথি|তুলসী|ভিটামিন/i.test(text)) {
+    const remedyLabel = 'Herbal / Homeopathic / Vitamin remedy';
+    detectedSelfMeds.push(remedyLabel);
+    hpi.otcHerbalHomeopathicRemedies = [remedyLabel];
   }
   if (detectedSelfMeds.length > 0) {
     hpi.episodeSelfMedication = detectedSelfMeds;
@@ -1005,169 +1113,165 @@ export function extractSilentEntitiesRound0(
 
 /**
  * Cleans and rephrases a raw or cluttered patient symptom phrase into a clear,
- * patient-friendly clinical symptom item.
+ * patient-friendly clinical symptom item in the exact order mentioned.
  */
 export function rephraseClutteredSymptomText(rawText: string): string[] {
   const text = (rawText || '').trim();
   if (!text) return [];
 
-  const matched: string[] = [];
-  const addUnique = (label: string) => {
+  const matchedWithPos: Array<{ label: string; pos: number }> = [];
+  const addMatch = (label: string, regex: RegExp) => {
     const clean = label.trim();
-    if (
-      clean &&
-      !matched.some((m) => m.toLowerCase() === clean.toLowerCase())
-    ) {
-      matched.push(clean);
+    if (!clean) return;
+    if (matchedWithPos.some((m) => m.label.toLowerCase() === clean.toLowerCase())) {
+      return;
     }
+    const m = regex.exec(text);
+    const pos = m ? m.index : 9999;
+    matchedWithPos.push({ label: clean, pos });
   };
 
-  if (
-    /right upper|upper right|right hypochondrium|পেটের ডান দিকে|ডান পাশে উপরের পেটে|ডান পেটে/i.test(
-      text
-    )
-  ) {
-    addUnique(
+  const rhcRegex =
+    /right upper|upper right|right hypochondrium|পেটের ডান দিকে|ডান পাশে উপরের পেটে|ডান পেটে/i;
+  const epigastricRegex =
+    /epigastric|upper stomach|upper abdomen|stomach burn|burning.*stomach|heartburn|acidity|indigestion|গ্যাস্ট্রিক|পেট জ্বালাপোড়া|পেটের উপরিভাগে|বুক জ্বালাপোড়া|এসিডিটি|বদহজম|অম্বল/i;
+  const lowerAbdRegex = /lower abdomen|lower belly|pelvic|তলপেট|তলপেটে/i;
+  const abdPainRegex =
+    /stomach pain|abdominal pain|belly pain|stomach ache|pet betha|pete betha|পেট ব্যথা|পেটে ব্যথা|পেটে কামড়ানো/i;
+
+  if (rhcRegex.test(text)) {
+    addMatch(
       /severe|প্রচন্ড|প্রচণ্ড|তীব্র/i.test(text)
         ? 'Severe pain in right hypochondrium (upper right abdomen)'
-        : 'Pain in right hypochondrium (upper right abdomen)'
+        : 'Pain in right hypochondrium (upper right abdomen)',
+      rhcRegex
     );
-  } else if (
-    /epigastric|upper stomach|upper abdomen|stomach burn|burning.*stomach|heartburn|acidity|গ্যাস্ট্রিক|পেট জ্বালাপোড়া|পেটের উপরিভাগে|বুক জ্বালাপোড়া|এসিডিটি/i.test(
-      text
-    )
-  ) {
-    addUnique('Burning pain and gas in upper stomach');
-  } else if (/lower abdomen|lower belly|pelvic|তলপেট|তলপেটে/i.test(text)) {
-    addUnique(
+  } else if (epigastricRegex.test(text)) {
+    addMatch('Burning pain and gas in upper stomach', epigastricRegex);
+  } else if (lowerAbdRegex.test(text)) {
+    addMatch(
       /severe|প্রচন্ড|প্রচণ্ড|তীব্র/i.test(text)
         ? 'Severe pain in lower abdomen / suprapubic'
-        : 'Pain in lower abdomen / suprapubic'
+        : 'Pain in lower abdomen / suprapubic',
+      lowerAbdRegex
     );
-  } else if (
-    /stomach pain|abdominal pain|belly pain|stomach ache|pet betha|pete betha|পেট ব্যথা|পেটে ব্যথা|পেটে কামড়ানো/i.test(
-      text
-    )
-  ) {
-    addUnique('Abdominal pain and discomfort');
+  } else if (abdPainRegex.test(text)) {
+    addMatch('Abdominal pain and discomfort', abdPainRegex);
   }
 
-  if (
-    /chest pain|chest tight|tightness in chest|central chest|buk betha|buke betha|buke chap|বুকে ব্যথা|বুক চাপ|বুকের মাঝখানে চাপ/i.test(
-      text
-    )
-  ) {
-    addUnique('Central chest tightness and discomfort');
+  const chestRegex =
+    /chest pain|chest tight|tightness in chest|central chest|buk betha|buke betha|buke chap|বুকে ব্যথা|বুক চাপ|বুকের মাঝখানে চাপ/i;
+  if (chestRegex.test(text)) {
+    addMatch('Central chest tightness and discomfort', chestRegex);
   }
 
-  if (
-    /shortness of breath|breathing difficulty|hard to breathe|difficulty breathing|breathless|wheez|shashkoshto|শ্বাসকষ্ট|শ্বাস নিতে কষ্ট|দম নিতে কষ্ট|হাঁপানি/i.test(
-      text
-    )
-  ) {
-    addUnique('Shortness of breath / breathing difficulty');
+  const breathRegex =
+    /shortness of breath|breathing difficulty|hard to breathe|difficulty breathing|breathless|wheez|shashkoshto|শ্বাসকষ্ট|শ্বাস নিতে কষ্ট|দম নিতে কষ্ট|হাঁপানি/i;
+  if (breathRegex.test(text)) {
+    addMatch('Shortness of breath / breathing difficulty', breathRegex);
   }
 
-  if (
-    !/no vomit|বমি নেই|বমি হয়নি/i.test(text) &&
-    /vomit|vomited|vomiting|nausea|bomi|বমি/i.test(text)
-  ) {
+  const vomitRegex = /vomit|vomited|vomiting|nausea|bomi|বমি/i;
+  if (!/no vomit|বমি নেই|বমি হয়নি/i.test(text) && vomitRegex.test(text)) {
     if (/blood|coffee|রক্ত|কালচে/i.test(text)) {
-      addUnique('Vomiting (blood-stained / coffee-ground (hematemesis))');
+      addMatch('Vomiting (blood-stained / coffee-ground (hematemesis))', vomitRegex);
     } else if (/green|greenish|bilious|bile|সবুজ|পিত্ত/i.test(text)) {
-      addUnique('Vomiting (bilious / greenish-yellow fluid)');
+      addMatch('Vomiting (bilious / greenish-yellow fluid)', vomitRegex);
     } else {
-      addUnique('Nausea and vomiting');
+      addMatch('Nausea and vomiting', vomitRegex);
     }
   }
 
-  if (
-    !/no fever|afebrile|জ্বর নেই/i.test(text) &&
-    /fever|temperature|chills|rigor|jor|jwor|জ্বর|কাঁপুনি/i.test(text)
-  ) {
-    addUnique(
+  const feverRegex = /fever|temperature|chills|rigor|jor|jwor|জ্বর|কাঁপুনি/i;
+  if (!/no fever|afebrile|জ্বর নেই/i.test(text) && feverRegex.test(text)) {
+    addMatch(
       /chill|rigor|কাঁপুনি/i.test(text)
         ? 'High-grade fever with chills and rigors'
-        : 'Fever'
+        : 'Fever',
+      feverRegex
     );
   }
 
-  if (
-    /diarrhea|loose motion|watery stool|patla paykhana|পাতলা পায়খানা|ডায়রিয়া/i.test(
-      text
-    )
-  ) {
-    addUnique('Acute watery diarrhea');
-  } else if (/black stool|tarry stool|melena|কালো পায়খানা/i.test(text)) {
-    addUnique('Black tarry stool (Melena)');
-  } else if (/constipation|hard stool|kosha|কষা|কোষ্ঠকাঠিন্য/i.test(text)) {
-    addUnique('Constipation');
+  const diarrheaRegex =
+    /diarrhea|loose motion|watery stool|patla paykhana|পাতলা পায়খানা|ডায়রিয়া/i;
+  const melenaRegex = /black stool|tarry stool|melena|কালো পায়খানা/i;
+  const constipationRegex = /constipation|hard stool|kosha|কষা|কোষ্ঠকাঠিন্য/i;
+  if (diarrheaRegex.test(text)) {
+    addMatch('Acute watery diarrhea', diarrheaRegex);
+  } else if (melenaRegex.test(text)) {
+    addMatch('Black tarry stool (Melena)', melenaRegex);
+  } else if (constipationRegex.test(text)) {
+    addMatch('Constipation', constipationRegex);
   }
 
-  if (
-    /burning urination|dysuria|urine burn|প্রস্রাবে জ্বালাপোড়া/i.test(text)
-  ) {
-    addUnique('Burning micturition (Dysuria)');
+  const dysuriaRegex =
+    /burning urination|dysuria|urine burn|pain passing urine|প্রস্রাবে জ্বালাপোড়া/i;
+  if (dysuriaRegex.test(text)) {
+    addMatch('Burning micturition (Dysuria)', dysuriaRegex);
   }
 
-  if (/headache|head pain|migraine|matha betha|মাথাব্যথা|মাথা ব্যথা/i.test(text)) {
-    addUnique('Headache');
+  const headacheRegex =
+    /headache|head pain|migraine|matha betha|মাথাব্যথা|মাথা ব্যথা/i;
+  if (headacheRegex.test(text)) {
+    addMatch('Headache', headacheRegex);
   }
 
-  if (/dizz|vertigo|lightheaded|matha ghora|মাথা ঘোরা/i.test(text)) {
-    addUnique('Dizziness');
+  const dizzyRegex = /dizz|vertigo|lightheaded|matha ghora|মাথা ঘোরা|মাথা চক্কর/i;
+  if (dizzyRegex.test(text)) {
+    addMatch('Dizziness', dizzyRegex);
   }
 
-  if (
-    /cough|cold|runny nose|sore throat|kashi|shordi|gola betha|কাশি|সর্দি|গলা ব্যথা/i.test(
-      text
-    )
-  ) {
-    addUnique('Cough and cold');
+  const fitsRegex = /\bfits?\b|blackout|faint|seizure|খিঁচুনি|অজ্ঞান|চোখে অন্ধকার/i;
+  if (fitsRegex.test(text)) {
+    addMatch('Fits / blackout episode', fitsRegex);
   }
 
-  if (
-    /skin rash|rash|itch|hives|urticaria|red spots|blister|চুলকানি|র‍্যাশ|ফোসকা|চাকা চাকা|এলার্জি/i.test(
-      text
-    )
-  ) {
-    addUnique('Skin rash and itching');
+  const coughRegex =
+    /cough|cold|runny nose|sore throat|kashi|shordi|gola betha|কাশি|সর্দি|গলা ব্যথা/i;
+  if (coughRegex.test(text)) {
+    addMatch('Cough and cold', coughRegex);
   }
 
-  if (
-    /lip swell|swollen lip|eyelid swell|swollen eyelid|face swell|ঠোঁট ফুলে|চোখের পাতা ফুলে|চোখ ফুলে|মুখ ফুলে/i.test(
-      text
-    )
-  ) {
-    addUnique('Lip, eyelid, or facial swelling');
+  const rashRegex =
+    /skin rash|rash|itch|hives|urticaria|red spots|blister|allergy|allergic|চুলকানি|র‍্যাশ|ফোসকা|চাকা চাকা|এলার্জি|অ্যালার্জি/i;
+  if (rashRegex.test(text)) {
+    addMatch('Skin rash and itching', rashRegex);
   }
 
-  if (
-    /face droop|facial droop|facial weakness|one side weak|slurred speech|মুখ বেঁকে|এক পাশ অবশ|কথা জড়িয়ে/i.test(
-      text
-    )
-  ) {
-    addUnique('Sudden facial weakness or numbness');
+  const jointRegex =
+    /joint pain|knee pain|back pain|neck pain|joint swell|গিরা ব্যথা|কোমর ব্যথা|হাঁটু ব্যথা/i;
+  if (jointRegex.test(text)) {
+    addMatch('Joint or back pain', jointRegex);
   }
 
-  if (
-    /hand shak|tremor|shaking hand|হাত কাঁপা|হাত কাঁপছে|হাতের কাঁপুনি/i.test(
-      text
-    )
-  ) {
-    addUnique('Hand shaking (Tremor)');
+  const lipSwellRegex =
+    /lip swell|swollen lip|eyelid swell|swollen eyelid|face swell|ঠোঁট ফুলে|চোখের পাতা ফুলে|চোখ ফুলে|মুখ ফুলে/i;
+  if (lipSwellRegex.test(text)) {
+    addMatch('Lip, eyelid, or facial swelling', lipSwellRegex);
   }
 
-  if (
-    /weakness|feeling weak|fatigue|body ache|body pain|durbol|shorir betha|দুর্বলতা|শরীর ব্যথা|ক্লান্তি/i.test(
-      text
-    )
-  ) {
-    addUnique('General weakness and body ache');
+  const facialWeakRegex =
+    /face droop|facial droop|facial weakness|one side weak|slurred speech|মুখ বেঁকে|এক পাশ অবশ|কথা জড়িয়ে/i;
+  if (facialWeakRegex.test(text)) {
+    addMatch('Sudden facial weakness or numbness', facialWeakRegex);
   }
 
-  if (matched.length > 0) {
-    return matched;
+  const tremorRegex =
+    /hand shak|tremor|shaking hand|হাত কাঁপা|হাত কাঁপছে|হাতের কাঁপুনি/i;
+  if (tremorRegex.test(text)) {
+    addMatch('Hand shaking (Tremor)', tremorRegex);
+  }
+
+  const weakRegex =
+    /weakness|feeling weak|fatigue|body ache|body pain|durbol|shorir betha|দুর্বলতা|শরীর ব্যথা|ক্লান্তি/i;
+  if (weakRegex.test(text)) {
+    addMatch('General weakness and body ache', weakRegex);
+  }
+
+  if (matchedWithPos.length > 0) {
+    return matchedWithPos
+      .sort((a, b) => a.pos - b.pos)
+      .map((item) => item.label);
   }
 
   // Fallback for custom free-text complaints: strip conversational filler and capitalize cleanly
@@ -1188,20 +1292,26 @@ export function rephraseClutteredSymptomText(rawText: string): string[] {
     .filter((part) => part.length >= 2);
 
   const targetList = cleanedClauses.length > 0 ? cleanedClauses : [text];
-  for (const item of targetList.slice(0, 4)) {
+  const fallbackOut: string[] = [];
+  for (const item of targetList.slice(0, 3)) {
     const formatted =
       item.charAt(0).toUpperCase() +
       (item.length > 90 ? `${item.slice(1, 87)}...` : item.slice(1));
-    addUnique(formatted);
+    if (
+      formatted &&
+      !fallbackOut.some((f) => f.toLowerCase() === formatted.toLowerCase())
+    ) {
+      fallbackOut.push(formatted);
+    }
   }
 
-  return matched;
+  return fallbackOut;
 }
 
 /**
  * Ensures `chiefComplaints` is always populated with cleanly rephrased, structured
  * symptom items combining Round 0 statement, follow-up HPI answers, visual findings,
- * and test report findings so the "Problems / Symptoms" display is never empty.
+ * and test report findings, focused on the top 2–3 main issues in the order they started.
  */
 export function rephraseAndEnsureChiefComplaints(params: {
   statement?: string;
@@ -1279,82 +1389,44 @@ export function rephraseAndEnsureChiefComplaints(params: {
     });
   };
 
-  // 1. Add structured HPI symptoms first (includes follow-up round answers!)
   const hpi = params.hpi;
-  if (hpi?.painAnalysis?.present) {
+
+  // 1. If a specific pain site was confirmed in HPI, refine any generic abdominal/chest pain
+  if (hpi?.painAnalysis?.present && hpi.painAnalysis.site) {
     const site = hpi.painAnalysis.site;
     const sev = hpi.painAnalysis.severity?.toLowerCase().includes('severe')
       ? 'Severe '
       : '';
-    const charSuffix =
-      hpi.painAnalysis.character && !site?.includes(hpi.painAnalysis.character)
-        ? ` (${hpi.painAnalysis.character})`
-        : '';
-    if (site) {
-      addEntry(`${sev}pain in ${site.toLowerCase()}`);
-    } else if (hpi.painAnalysis.character) {
-      addEntry(`${sev}${hpi.painAnalysis.character}`);
-    } else {
-      addEntry(`Acute pain / discomfort${charSuffix}`);
-    }
+    addEntry(`${sev}pain in ${site.toLowerCase()}`);
   }
 
-  if (hpi?.vomiting?.present) {
-    addEntry(
-      hpi.vomiting.contentAndColor &&
-        !/none/i.test(hpi.vomiting.contentAndColor)
-        ? `Vomiting (${hpi.vomiting.contentAndColor.toLowerCase()})`
-        : 'Nausea and vomiting'
+  // 2. Add complaints from the user's statement in the exact order they were stated
+  if (params.statement && params.statement.trim()) {
+    const rephrasedFromStatement = rephraseClutteredSymptomText(
+      params.statement
     );
-  }
-
-  if (hpi?.fever?.present) {
-    if (hpi.fever.chillsOrRigors) {
-      addEntry('High-grade fever with chills and rigors');
-    } else if (
-      hpi.fever.tempDetails &&
-      !/^present$/i.test(hpi.fever.tempDetails)
-    ) {
-      addEntry(`Fever (${hpi.fever.tempDetails})`);
-    } else {
-      addEntry('Fever');
-    }
-  }
-
-  if (
-    hpi?.visceralHabits?.bowelHabit &&
-    !/^normal$/i.test(hpi.visceralHabits.bowelHabit)
-  ) {
-    addEntry(hpi.visceralHabits.bowelHabit);
-  }
-
-  if (
-    hpi?.visceralHabits?.bladderHabit &&
-    !/^normal$/i.test(hpi.visceralHabits.bladderHabit)
-  ) {
-    addEntry(hpi.visceralHabits.bladderHabit);
-  }
-
-  if (
-    hpi?.constitutionalRedFlags?.weightLoss ||
-    hpi?.constitutionalRedFlags?.anorexia
-  ) {
-    addEntry('Recent weight loss or reduced appetite');
-  }
-
-  if (Array.isArray(hpi?.pertinentPositives)) {
-    for (const pos of hpi.pertinentPositives) {
-      if (pos && !/^fever/i.test(pos)) {
-        addEntry(pos);
+    for (const rep of rephrasedFromStatement) {
+      if (
+        hpi?.painAnalysis?.site &&
+        /abdominal pain and discomfort/i.test(rep)
+      ) {
+        continue;
       }
+      addEntry(rep);
     }
   }
 
-  // 2. Add existing chiefComplaints (rephrasing if raw/cluttered)
+  // 3. Add existing chiefComplaints (rephrasing if raw/cluttered)
   for (const item of existingValid) {
     const rephrasedList = rephraseClutteredSymptomText(item.symptom);
     if (rephrasedList.length > 0) {
       for (const rep of rephrasedList) {
+        if (
+          hpi?.painAnalysis?.site &&
+          /abdominal pain and discomfort/i.test(rep)
+        ) {
+          continue;
+        }
         addEntry(rep, item.duration || resolvedDuration, item.durationAssumed);
       }
     } else {
@@ -1366,17 +1438,49 @@ export function rephraseAndEnsureChiefComplaints(params: {
     }
   }
 
-  // 3. Rephrase any remaining symptoms from `statement`
-  if (params.statement && params.statement.trim()) {
-    const rephrasedFromStatement = rephraseClutteredSymptomText(
-      params.statement
-    );
-    for (const rep of rephrasedFromStatement) {
-      addEntry(rep);
+  // 4. Add structured HPI symptoms if not already represented in result
+  if (hpi?.painAnalysis?.present && result.length === 0) {
+    const sev = hpi.painAnalysis.severity?.toLowerCase().includes('severe')
+      ? 'Severe '
+      : '';
+    if (hpi.painAnalysis.character) {
+      addEntry(`${sev}${hpi.painAnalysis.character}`);
+    } else {
+      addEntry('Acute pain / discomfort');
     }
   }
 
-  // 4. Include visual findings from uploaded photos / silent video if not already represented
+  if (hpi?.vomiting?.present) {
+    const vLabel =
+      hpi.vomiting.contentAndColor &&
+      !/none/i.test(hpi.vomiting.contentAndColor)
+        ? `Vomiting (${hpi.vomiting.contentAndColor.toLowerCase()})`
+        : 'Nausea and vomiting';
+    const existingVomitIdx = result.findIndex((r) =>
+      /vomit|nausea/i.test(r.symptom)
+    );
+    if (existingVomitIdx !== -1 && vLabel.includes('(')) {
+      result[existingVomitIdx].symptom = vLabel;
+    } else if (existingVomitIdx === -1) {
+      addEntry(vLabel);
+    }
+  }
+
+  if (hpi?.fever?.present) {
+    const fLabel = hpi.fever.chillsOrRigors
+      ? 'High-grade fever with chills and rigors'
+      : hpi.fever.tempDetails && !/^present$/i.test(hpi.fever.tempDetails)
+        ? `Fever (${hpi.fever.tempDetails})`
+        : 'Fever';
+    const existingFeverIdx = result.findIndex((r) => /fever/i.test(r.symptom));
+    if (existingFeverIdx !== -1 && fLabel !== 'Fever') {
+      result[existingFeverIdx].symptom = fLabel;
+    } else if (existingFeverIdx === -1) {
+      addEntry(fLabel);
+    }
+  }
+
+  // 5. Include visual findings from uploaded photos / silent video if not already represented
   if (Array.isArray(params.visualFindings) && params.visualFindings.length > 0) {
     for (const vf of params.visualFindings) {
       if (vf?.findingEn?.trim()) {
@@ -1385,7 +1489,7 @@ export function rephraseAndEnsureChiefComplaints(params: {
     }
   }
 
-  // 5. Include uploaded test report summary if no symptoms were stated
+  // 6. Include uploaded test report summary if no symptoms were stated
   if (
     result.length === 0 &&
     Array.isArray(params.extractedLabValues) &&
@@ -1403,7 +1507,7 @@ export function rephraseAndEnsureChiefComplaints(params: {
     );
   }
 
-  // 6. Guaranteed non-empty fallback
+  // 7. Guaranteed non-empty fallback
   if (result.length === 0) {
     if (params.hasVoiceAudio) {
       addEntry('Spoken symptom check-up');
@@ -1414,7 +1518,8 @@ export function rephraseAndEnsureChiefComplaints(params: {
     }
   }
 
-  return result;
+  // Focus on the top 2–3 main issues in the order they started
+  return result.slice(0, 3);
 }
 
 /**
@@ -1673,19 +1778,22 @@ export function detectRedFlagShortCircuit(
     return true;
   }
 
-  // 1. Central crushing chest pain / radiation to jaw or left arm / sweating
+  // 1. Severe or crushing chest pain / radiation to jaw or left arm / sweating
   if (
     (/chest|বুক/i.test(s) &&
-      /left arm|jaw|sweat|crushing|বাম হাত|চোয়াল|ঘাম|তীব্র চাপ/i.test(s)) ||
+      /severe|crushing|left arm|jaw|sweat|বাম হাত|চোয়াল|ঘাম|তীব্র|প্রচন্ড|প্রচণ্ড/i.test(
+        s
+      )) ||
     (hpi.painAnalysis?.site?.toLowerCase().includes('chest') &&
-      hpi.painAnalysis?.radiation?.toLowerCase().includes('left arm'))
+      (hpi.painAnalysis?.radiation?.toLowerCase().includes('left arm') ||
+        hpi.painAnalysis?.severity?.toLowerCase().includes('severe')))
   ) {
     return true;
   }
 
-  // 2. Acute severe shortness of breath / cyanosis / inability to speak / lip or airway swelling
+  // 2. Acute severe shortness of breath / severe breathing trouble / cyanosis / lip or airway swelling
   if (
-    /severe shortness of breath|cannot breathe|gasping|lip swell|swollen lip|tongue swell|throat swell|anaphylaxis|angioedema|লিপ নীল|প্রচন্ড শ্বাসকষ্ট|দম বন্ধ|ঠোঁট ফুলে|জিহ্বা ফুলে|গলা ফুলে/i.test(
+    /severe shortness of breath|severe breathing|cannot breathe|can't breathe|gasping|airway swell|lip swell|swollen lip|tongue swell|throat swell|anaphylaxis|angioedema|লিপ নীল|প্রচন্ড শ্বাসকষ্ট|প্রচণ্ড শ্বাসকষ্ট|তীব্র শ্বাসকষ্ট|দম বন্ধ|ঠোঁট ফুলে|জিহ্বা ফুলে|গলা ফুলে|শ্বাসনালী ফুলে/i.test(
       s
     )
   ) {
@@ -1694,7 +1802,7 @@ export function detectRedFlagShortCircuit(
 
   // 3. Stroke / Sudden hemiparesis / slurred speech / facial droop + arm weakness
   if (
-    /slurred speech|hemiparesis|one side weak|paralysis|facial droop|face droop|arm drift|কথা জড়িয়ে|এক পাশ অবশ|মুখ বেঁকে/i.test(
+    /stroke|slurred speech|hemiparesis|one side weak|paralysis|facial droop|face droop|facial weakness|arm drift|কথা জড়িয়ে|এক পাশ অবশ|মুখ বেঁকে|স্ট্রোক/i.test(
       s
     )
   ) {
@@ -1752,6 +1860,11 @@ export function applyRoundAnswersToState(
     constitutionalRedFlags: { ...currentHpi.constitutionalRedFlags },
     visceralHabits: { ...currentHpi.visceralHabits },
     episodeSelfMedication: [...currentHpi.episodeSelfMedication],
+    otcHerbalHomeopathicRemedies: [
+      ...(currentHpi.otcHerbalHomeopathicRemedies || []),
+    ],
+    clarifiedSymptoms: [...(currentHpi.clarifiedSymptoms || [])],
+    targetedSystemChecks: { ...(currentHpi.targetedSystemChecks || {}) },
     pertinentPositives: [...currentHpi.pertinentPositives],
     pertinentNegatives: [...currentHpi.pertinentNegatives],
   };
@@ -1761,6 +1874,8 @@ export function applyRoundAnswersToState(
   const profileUpdates: ProfileAutoUpdatePayload = {
     conditionsToAdd: [],
     allergiesToAdd: [],
+    regularMedicationsToAdd: [],
+    topicalInhalerDropsMedsToAdd: [],
     pastSurgicalHistoryToAdd: [],
     personalHabitsToAdd: [],
     familyHistoryToAdd: [],
@@ -1777,6 +1892,21 @@ export function applyRoundAnswersToState(
 
     if (ans.targetTier === 'HPI') {
       switch (ans.targetField) {
+        case 'hpi.informant':
+          hpi.informant = joined;
+          break;
+        case 'hpi.clarifyVague':
+          hpi.clarifiedSymptoms = Array.from(
+            new Set([...(hpi.clarifiedSymptoms || []), ...values])
+          );
+          hpi.pertinentPositives.push(`Clarified symptom: ${joined}`);
+          break;
+        case 'hpi.dailyActivityImpact':
+          hpi.dailyActivityImpact = joined;
+          break;
+        case 'hpi.mainWorry':
+          hpi.patientMainConcern = joined;
+          break;
         case 'symptom.duration':
           nextChiefComplaints = nextChiefComplaints.map((c) => ({
             ...c,
@@ -1788,18 +1918,36 @@ export function applyRoundAnswersToState(
           hpi.painAnalysis = hpi.painAnalysis || { present: true };
           hpi.painAnalysis.site = joined;
           break;
+        case 'pain.onsetAndTiming':
+          hpi.painAnalysis = hpi.painAnalysis || { present: true };
+          if (/sudden|gradual|হঠাৎ|ধীরে/i.test(joined)) {
+            hpi.painAnalysis.onset = joined;
+          }
+          if (/constant|intermittent|comes and goes|টানা|থেমে থেমে/i.test(joined)) {
+            hpi.painAnalysis.timingPattern = joined;
+          }
+          if (!hpi.painAnalysis.onset) {
+            hpi.painAnalysis.onset = joined;
+          }
+          break;
         case 'pain.characterAndRadiation':
           hpi.painAnalysis = hpi.painAnalysis || { present: true };
           hpi.painAnalysis.character = joined;
-          if (/back|shoulder|arm|jaw|groin/i.test(joined)) {
+          if (/back|shoulder|arm|jaw|groin|neck|leg/i.test(joined)) {
             hpi.painAnalysis.radiation = joined;
           } else if (/no radiation|ছড়ায় না|localized/i.test(joined)) {
             hpi.painAnalysis.radiation = 'No radiation';
+          }
+          if (/constant|intermittent|comes and goes|waves/i.test(joined)) {
+            hpi.painAnalysis.timingPattern = joined;
           }
           break;
         case 'pain.aggravating':
           hpi.painAnalysis = hpi.painAnalysis || { present: true };
           hpi.painAnalysis.aggravatingFactors = joined;
+          if (/relieved|better|eased|কমে/i.test(joined)) {
+            hpi.painAnalysis.relievingFactors = joined;
+          }
           break;
         case 'pain.severity':
           hpi.painAnalysis = hpi.painAnalysis || { present: true };
@@ -1837,13 +1985,18 @@ export function applyRoundAnswersToState(
           }
           break;
         case 'visceral.habits':
+        case 'system.stomachBowel':
           if (/normal|স্বাভাবিক/i.test(joined)) {
             hpi.visceralHabits = {
               bowelHabit: 'Normal',
-              bladderHabit: 'Normal',
+              bladderHabit: hpi.visceralHabits.bladderHabit || 'Normal',
             };
           } else {
-            if (/diarrhea|constipation|melena|stool|পায়খানা/i.test(joined)) {
+            if (
+              /diarrhea|constipation|melena|stool|blood|mucus|পায়খানা|রক্ত|আম/i.test(
+                joined
+              )
+            ) {
               hpi.visceralHabits.bowelHabit = joined;
             }
             if (/dysuria|urine|frequency|প্রস্রাব/i.test(joined)) {
@@ -1852,6 +2005,57 @@ export function applyRoundAnswersToState(
             if (!hpi.visceralHabits.bowelHabit) {
               hpi.visceralHabits.bowelHabit = joined;
             }
+          }
+          if (ans.targetField === 'system.stomachBowel') {
+            hpi.targetedSystemChecks = {
+              ...(hpi.targetedSystemChecks || {}),
+              'Stomach & Bowel': joined,
+            };
+          }
+          break;
+        case 'system.urinary':
+          hpi.visceralHabits.bladderHabit = joined;
+          hpi.targetedSystemChecks = {
+            ...(hpi.targetedSystemChecks || {}),
+            Urinary: joined,
+          };
+          break;
+        case 'system.chestHeart':
+          hpi.targetedSystemChecks = {
+            ...(hpi.targetedSystemChecks || {}),
+            'Chest & Heart': joined,
+          };
+          break;
+        case 'system.breathingCough':
+          hpi.targetedSystemChecks = {
+            ...(hpi.targetedSystemChecks || {}),
+            'Breathing & Cough': joined,
+          };
+          break;
+        case 'system.jointsMuscles':
+          hpi.targetedSystemChecks = {
+            ...(hpi.targetedSystemChecks || {}),
+            'Joints & Muscles': joined,
+          };
+          break;
+        case 'system.hormonesSugar':
+          hpi.targetedSystemChecks = {
+            ...(hpi.targetedSystemChecks || {}),
+            'Hormones & Sugar': joined,
+          };
+          break;
+        case 'system.nervesBrain':
+          hpi.targetedSystemChecks = {
+            ...(hpi.targetedSystemChecks || {}),
+            'Nerves & Brain': joined,
+          };
+          break;
+        case 'hpi.recentTravel':
+          hpi.recentTravel = joined;
+          break;
+        case 'hpi.personalIntimate':
+          if (!/skip|prefer not/i.test(joined)) {
+            hpi.personalIntimateNote = joined;
           }
           break;
         case 'constitutional.redFlags':
@@ -1869,6 +2073,9 @@ export function applyRoundAnswersToState(
             hpi.constitutionalRedFlags = {
               weightLoss: /weight|ওজন/i.test(joined),
               anorexia: /appetite|anorexia|রুচি/i.test(joined),
+              fatigueDetails: /tired|fatigue|weak|ক্লান্তি|দুর্বল/i.test(joined)
+                ? joined
+                : undefined,
             };
             hpi.pertinentPositives.push(joined);
           }
@@ -1877,8 +2084,24 @@ export function applyRoundAnswersToState(
           if (/none|কোনো ঔষধ খাইনি|কোনো ঔষধ খাওয়া হয়নি/i.test(joined)) {
             hpi.episodeSelfMedication = ['None taken yet'];
           } else {
+            const otcHerbal = values.filter((v) =>
+              /herbal|homeopath|vitamin|tulsi|আয়ুর্বেদিক|হোমিওপ্যাথি|ভিটামিন/i.test(
+                v
+              )
+            );
+            if (otcHerbal.length > 0) {
+              hpi.otcHerbalHomeopathicRemedies = Array.from(
+                new Set([
+                  ...(hpi.otcHerbalHomeopathicRemedies || []),
+                  ...otcHerbal,
+                ])
+              );
+            }
             hpi.episodeSelfMedication = Array.from(
-              new Set([...hpi.episodeSelfMedication, ...values])
+              new Set([
+                ...hpi.episodeSelfMedication.filter((m) => !/none/i.test(m)),
+                ...values,
+              ])
             );
           }
           break;
@@ -1896,16 +2119,59 @@ export function applyRoundAnswersToState(
             ...values.filter((v) => v !== 'None')
           );
           break;
+        case 'profile.completeMedicines': {
+          if (
+            values.some((v) => v === 'None' || /no regular/i.test(v)) &&
+            values.length === 1
+          ) {
+            profileUpdates.regularMedsConfirmedNone = true;
+            profileUpdates.medicationAdherence = 'No regular medicines taken';
+            hpi.medicationAdherenceNote = 'No regular medicines taken';
+          } else {
+            const nonNone = values.filter(
+              (v) => v !== 'None' && !/no regular/i.test(v)
+            );
+            for (const v of nonNone) {
+              if (/inhaler|drop|cream|ointment|মলম|ড্রপ|ইনহেলার/i.test(v)) {
+                profileUpdates.topicalInhalerDropsMedsToAdd?.push(v);
+              } else if (/miss|skip|ভুলে|বাদ পড়ে/i.test(v)) {
+                profileUpdates.medicationAdherence = v;
+                hpi.medicationAdherenceNote = v;
+              } else if (/adherent|every day|নিয়মিত/i.test(v)) {
+                profileUpdates.medicationAdherence =
+                  profileUpdates.medicationAdherence ||
+                  'Takes regular medicines daily without missing doses';
+                hpi.medicationAdherenceNote =
+                  hpi.medicationAdherenceNote ||
+                  'Takes regular medicines daily without missing doses';
+              } else {
+                profileUpdates.regularMedicationsToAdd?.push(v);
+              }
+            }
+          }
+          break;
+        }
         case 'profile.allergies':
           if (
-            values.some((v) => v === 'None' || /nkda|no allergy/i.test(v)) &&
+            values.some((v) => v === 'None' || /nkda|no allergy|no known/i.test(v)) &&
             values.length === 1
           ) {
             profileUpdates.allergiesConfirmedNone = true;
+          } else {
+            const validAllergies = values.filter(
+              (v) => v !== 'None' && !/nkda|no allergy|no known/i.test(v)
+            );
+            profileUpdates.allergiesToAdd?.push(...validAllergies);
+            if (
+              validAllergies.some((v) =>
+                /rash|swelling|hives|stomach upset|intolerance|nausea/i.test(v)
+              )
+            ) {
+              const reactionText = validAllergies.join('; ');
+              profileUpdates.allergyReactionDetails = reactionText;
+              hpi.allergyReactionClarification = reactionText;
+            }
           }
-          profileUpdates.allergiesToAdd?.push(
-            ...values.filter((v) => v !== 'None' && !/nkda|no allergy/i.test(v))
-          );
           break;
         case 'profile.lmpAndPregnancy':
           profileUpdates.lmpDate = joined;
@@ -1939,11 +2205,20 @@ export function applyRoundAnswersToState(
         case 'profile.personalHabits':
           profileUpdates.personalHabitsToAdd?.push(...values);
           break;
+        case 'profile.workExposure':
+          profileUpdates.workExposure = joined;
+          hpi.workExposureNote = joined;
+          break;
+        case 'profile.homeSupport':
+          profileUpdates.homeSupportAndStairs = joined;
+          hpi.homeSupportNote = joined;
+          break;
         case 'profile.waterSupply':
           profileUpdates.waterSupply = joined;
           break;
         case 'profile.familyHistory':
           profileUpdates.familyHistoryToAdd?.push(...values);
+          hpi.householdIllnessNote = joined;
           break;
         default:
           break;
@@ -1965,8 +2240,8 @@ export function applyRoundAnswersToState(
 }
 
 /**
- * Conditional Clinical Branching Matrix:
- * Selects 2 to 3 high-yield Tap-Chip Questions for the current round (Rounds 1 to 3)
+ * Conditional Clinical Branching Matrix (Required vs. Optional Rules):
+ * Selects up to 3 high-yield Tap-Chip Questions for the current round (Rounds 1 to 3 max)
  * strictly skipping any slot already answered in the initial statement, previous rounds, or MemberProfile.
  */
 export function buildNextMicroRoundQuestions(
@@ -1984,15 +2259,178 @@ export function buildNextMicroRoundQuestions(
   const isAbdominalOrGi =
     Boolean(hpi.painAnalysis?.present) ||
     Boolean(hpi.vomiting.present) ||
-    /stomach|abdomen|belly|epigastric|hypochondrium|gastric|vomit|diarrhea|পেট|বমি|গ্যাস্ট্রিক|পায়খানা/i.test(
+    /stomach|abdomen|belly|epigastric|hypochondrium|gastric|indigestion|vomit|diarrhea|stool|bowel|পেট|বমি|গ্যাস্ট্রিক|বদহজম|পায়খানা/i.test(
       lower
     );
 
-  const isChestOrResp =
-    /chest|breath|cough|asthma|heart|বুক|শ্বাস|কাশি/i.test(lower) ||
-    Boolean(hpi.painAnalysis?.site?.toLowerCase().includes('chest'));
+  const isChestOrHeart =
+    /chest|heart|palpitation|tightness in chest|বুক|হৃদস্পন্দন|বুক ধড়ফড়/i.test(
+      lower
+    ) || Boolean(hpi.painAnalysis?.site?.toLowerCase().includes('chest'));
 
-  // 0. Duration Check (if not mentioned in the initial statement, ask instead of assuming!)
+  const isBreathingOrCough =
+    /breath|cough|phlegm|sputum|asthma|wheez|শ্বাস|কাশি|কফ|হাঁপানি/i.test(
+      lower
+    );
+
+  const isChestOrResp = isChestOrHeart || isBreathingOrCough;
+
+  const isUrinary =
+    /urine|urinary|urination|dysuria|bladder|প্রস্রাব|প্রস্রাবে/i.test(lower);
+
+  const isJointsOrMuscles =
+    /joint|knee|back pain|neck pain|muscle|arthritis|গিরা|হাঁটু|কোমর|ঘাড়|পেশী/i.test(
+      lower
+    );
+
+  const isHormonesOrSugar =
+    /thirst|sugar|thyroid|sweat|weight|পিপাসা|সুগার|থাইরয়েড/i.test(lower);
+
+  const isNervesOrBrain =
+    /numb|tingl|weakness|paralysis|tremor|hand shak|headache|dizz|faint|blackout|\bfits?\b|অবশ|ঝিনঝিন|কাঁপা|মাথা ঘোরা|খিঁচুনি|অজ্ঞান/i.test(
+      lower
+    );
+
+  const isSkinOrHandRash =
+    /rash|itch|hives|eczema|blister|allergy|skin|র‍্যাশ|চুলকানি|ফোসকা|এলার্জি|অ্যালার্জি/i.test(
+      lower
+    );
+
+  const isGenitalOrIntimate =
+    /genital|vaginal discharge|urethral discharge|groin sore|intimate|যোনিপথে|সাদাস্রাব|গোপনাঙ্গে/i.test(
+      lower
+    );
+
+  // ============================================================================
+  // 1. REQUIRED FLOW CHECKS (EVERY CHECK-UP)
+  // ============================================================================
+
+  // R1. Clarify Vague Words (if user mentions "dizziness", "indigestion", "allergy", or "fits/blackouts")
+  const mentionsDizziness =
+    /dizz|vertigo|lightheaded|মাথা ঘোরা|মাথা চক্কর/i.test(lower);
+  const mentionsIndigestion =
+    /indigestion|gastric|acidity|heartburn|বদহজম|গ্যাস্ট্রিক|অম্বল|এসিডিটি/i.test(
+      lower
+    );
+  const mentionsAllergy = /allergy|allergic|এলার্জি|অ্যালার্জি/i.test(lower);
+  const mentionsFitsBlackout =
+    /\bfits?\b|blackout|faint|seizure|খিঁচুনি|অজ্ঞান|চোখে অন্ধকার/i.test(lower);
+
+  if (
+    !answered.has('hpi.clarifyVague') &&
+    (mentionsDizziness ||
+      mentionsIndigestion ||
+      mentionsAllergy ||
+      mentionsFitsBlackout)
+  ) {
+    if (mentionsDizziness) {
+      candidateQuestions.push({
+        id: 'q_clarify_dizziness',
+        questionEn: 'When you say dizziness, what did it feel like?',
+        questionBn: 'মাথা ঘোরা বলতে আপনার ঠিক কেমন অনুভূতি হচ্ছে?',
+        targetField: 'hpi.clarifyVague',
+        targetTier: 'HPI',
+        options: [
+          {
+            labelEn: 'Room spinning around me',
+            labelBn: 'চারপাশ ঘুরছে এমন মনে হওয়া',
+            value: 'Room spinning around (Vertigo)',
+          },
+          {
+            labelEn: 'Feeling faint when standing up',
+            labelBn: 'দাঁড়ালে মাথা হালকা লাগা বা অন্ধকার দেখা',
+            value: 'Feeling faint / lightheaded on standing',
+          },
+          {
+            labelEn: 'Unsteady balance while walking',
+            labelBn: 'হাঁটার সময় ভারসাম্য রাখতে অসুবিধা',
+            value: 'Unsteady balance while walking',
+          },
+        ],
+        allowCustomText: true,
+      });
+    } else if (mentionsFitsBlackout) {
+      candidateQuestions.push({
+        id: 'q_clarify_fits_blackout',
+        questionEn: 'What happened during the blackout or fit?',
+        questionBn: 'অজ্ঞান বা খিঁচুনির সময় ঠিক কী ঘটেছিল?',
+        targetField: 'hpi.clarifyVague',
+        targetTier: 'HPI',
+        options: [
+          {
+            labelEn: 'Fainted briefly and woke up quickly',
+            labelBn: 'অল্প সময়ের জন্য অজ্ঞান হয়ে দ্রুত জ্ঞান ফেরা',
+            value: 'Brief fainting episode with rapid recovery (Syncope)',
+          },
+          {
+            labelEn: 'Body shaking or jerking with confusion after',
+            labelBn: 'হাত-পা কাঁপুনি বা খিঁচুনি এবং পরে তন্দ্রাভাব',
+            value: 'Limb jerking / convulsive fit with post-event confusion',
+          },
+          {
+            labelEn: 'Vision went dark without falling down',
+            labelBn: 'চোখে অন্ধকার দেখা কিন্তু পড়ে যাননি',
+            value: 'Transient darkening of vision without loss of consciousness',
+          },
+        ],
+        allowCustomText: true,
+      });
+    } else if (mentionsIndigestion) {
+      candidateQuestions.push({
+        id: 'q_clarify_indigestion',
+        questionEn: 'When you say indigestion or gastric, what do you feel most?',
+        questionBn: 'বদহজম বা গ্যাস্ট্রিক বলতে সবচেয়ে বেশি কোনটি অনুভব করছেন?',
+        targetField: 'hpi.clarifyVague',
+        targetTier: 'HPI',
+        options: [
+          {
+            labelEn: 'Burning rising into the chest',
+            labelBn: 'বুক জ্বালাপোড়া বা গলায় টক ভাব ওঠা',
+            value: 'Chest burning / acid reflux (Heartburn)',
+          },
+          {
+            labelEn: 'Pain or burning in upper stomach',
+            labelBn: 'পেটের উপরিভাগে ব্যথা বা জ্বালাপোড়া',
+            value: 'Upper stomach pain / epigastric burning',
+          },
+          {
+            labelEn: 'Bloating or feeling full quickly after food',
+            labelBn: 'পেট ফাঁপা বা অল্প খেলেই পেট ভরে যাওয়া',
+            value: 'Post-meal bloating and early fullness',
+          },
+        ],
+        allowCustomText: true,
+      });
+    } else if (mentionsAllergy) {
+      candidateQuestions.push({
+        id: 'q_clarify_allergy',
+        questionEn: 'When you say allergy, what happened on the body?',
+        questionBn: 'অ্যালার্জির কারণে শরীরে ঠিক কী লক্ষণ দেখা দিয়েছে?',
+        targetField: 'hpi.clarifyVague',
+        targetTier: 'HPI',
+        options: [
+          {
+            labelEn: 'Visible skin rash, red spots, or itching',
+            labelBn: 'ত্বকে লাল র‍্যাশ, চাকা চাকা বা চুলকানি',
+            value: 'Visible skin rash / hives with itching',
+          },
+          {
+            labelEn: 'Swelling of lips, eyelids, or face',
+            labelBn: 'ঠোঁট, চোখের পাতা বা মুখ ফুলে যাওয়া',
+            value: 'Swelling of lips, eyelids, or face',
+          },
+          {
+            labelEn: 'Stomach upset or nausea only',
+            labelBn: 'শুধু পেট খারাপ বা বমি ভাব',
+            value: 'Stomach upset or nausea without rash',
+          },
+        ],
+        allowCustomText: true,
+      });
+    }
+  }
+
+  // R2. Duration Check (if not mentioned in the initial statement)
   if (!answered.has('symptom.duration')) {
     candidateQuestions.push({
       id: 'q_symptom_duration',
@@ -2026,7 +2464,9 @@ export function buildNextMicroRoundQuestions(
     });
   }
 
-  // A. Pain Deep-Dive (SOCRATES)
+  // ============================================================================
+  // 2. OPTIONAL TRIGGERED QUESTIONS: PAIN DETAILS (Only if pain, tightness, or burning is present)
+  // ============================================================================
   if (hpi.painAnalysis?.present) {
     if (!hpi.painAnalysis.site && !answered.has('pain.site')) {
       candidateQuestions.push({
@@ -2067,30 +2507,32 @@ export function buildNextMicroRoundQuestions(
     ) {
       candidateQuestions.push({
         id: 'q_pain_character_radiation',
-        questionEn: 'What does the pain feel like, and does it spread anywhere?',
-        questionBn: 'ব্যথার ধরন কেমন এবং এটি কি শরীরের অন্য কোথাও ছড়িয়ে পড়ে?',
+        questionEn:
+          'How did the pain start, what does it feel like, and does it spread?',
+        questionBn:
+          'ব্যথাটি কীভাবে শুরু হয়েছে, ধরন কেমন এবং অন্য কোথাও ছড়ায় কি?',
         targetField: 'pain.characterAndRadiation',
         targetTier: 'HPI',
         multiSelect: true,
         options: [
           {
-            labelEn: 'Colicky / Cramping waves',
-            labelBn: 'থেমে থেমে কামড়ানো ব্যথা',
-            value: 'Colicky cramping pain',
+            labelEn: 'Sudden cramping waves (comes and goes)',
+            labelBn: 'হঠাৎ শুরু ও থেমে থেমে কামড়ানো ব্যথা',
+            value: 'Colicky cramping pain (comes and goes)',
           },
           {
-            labelEn: 'Spreads to back / right shoulder',
-            labelBn: 'পিঠে বা ডান কাঁধে ছড়ায়',
+            labelEn: 'Sharp, burning, or constant dull ache',
+            labelBn: 'জ্বালাপোড়া বা একটানা ব্যথা',
+            value: 'Sharp burning or constant pain',
+          },
+          {
+            labelEn: 'Spreads to back, shoulder, neck, or leg',
+            labelBn: 'পিঠে, কাঁধে, ঘাড়ে বা পায়ে ছড়ায়',
             value: 'Radiating to back and right shoulder',
           },
           {
-            labelEn: 'Burning / Piercing',
-            labelBn: 'জ্বালাপোড়া বা তীব্র খোঁচানো',
-            value: 'Sharp burning pain',
-          },
-          {
-            labelEn: 'Stays in one spot (No radiation)',
-            labelBn: 'এক জায়গায় স্থির থাকে',
+            labelEn: 'Stays in one spot (No spreading)',
+            labelBn: 'এক জায়গায় স্থির থাকে (ছড়ায় না)',
             value: 'Localized, no radiation',
           },
         ],
@@ -2104,8 +2546,8 @@ export function buildNextMicroRoundQuestions(
     ) {
       candidateQuestions.push({
         id: 'q_pain_aggravating',
-        questionEn: 'What makes the pain worse or better?',
-        questionBn: 'কিসে ব্যথা বাড়ে বা কমে?',
+        questionEn: 'What makes the pain worse or eases it?',
+        questionBn: 'কিসে ব্যথা বাড়ে বা আরাম পাওয়া যায়?',
         targetField: 'pain.aggravating',
         targetTier: 'HPI',
         options: [
@@ -2115,19 +2557,47 @@ export function buildNextMicroRoundQuestions(
             value: 'Worse after fatty or heavy meals',
           },
           {
+            labelEn: 'Worse with deep breathing, coughing, or movement',
+            labelBn: 'লম্বা শ্বাস নিলে, কাশি দিলে বা নড়াচড়ায় বাড়ে',
+            value: 'Worse with breathing, coughing, or posture change',
+          },
+          {
+            labelEn: 'Better when leaning forward or resting',
+            labelBn: 'সামনে ঝুঁকে বসলে বা বিশ্রামে কিছুটা কমে',
+            value: 'Partially relieved by leaning forward or rest',
+          },
+          {
             labelEn: 'Worse on empty stomach',
             labelBn: 'খালি পেটে বাড়ে',
             value: 'Worse on empty stomach',
           },
+        ],
+        allowCustomText: true,
+      });
+    }
+
+    if (!hpi.painAnalysis.severity && !answered.has('pain.severity')) {
+      candidateQuestions.push({
+        id: 'q_pain_severity',
+        questionEn: 'How strong is the pain on a scale of 1 to 10?',
+        questionBn: '১ থেকে ১০-এর মধ্যে ব্যথার তীব্রতা কতটুকু?',
+        targetField: 'pain.severity',
+        targetTier: 'HPI',
+        options: [
           {
-            labelEn: 'Better when leaning forward',
-            labelBn: 'সামনে ঝুঁকে বসলে কিছুটা কমে',
-            value: 'Partially relieved by leaning forward',
+            labelEn: 'Mild (1–3 / 10)',
+            labelBn: 'হালকা ব্যথা (১–৩ / ১০)',
+            value: 'Mild (3/10)',
           },
           {
-            labelEn: 'No clear trigger',
-            labelBn: 'নির্দিষ্ট কোনো কারণ নেই',
-            value: 'No specific aggravating factor',
+            labelEn: 'Moderate (4–6 / 10)',
+            labelBn: 'মাঝারি ব্যথা (৪–৬ / ১০)',
+            value: 'Moderate (5/10)',
+          },
+          {
+            labelEn: 'Severe (7–10 / 10)',
+            labelBn: 'তীব্র ব্যথা (৭–১০ / ১০)',
+            value: 'Severe (8/10)',
           },
         ],
         allowCustomText: true,
@@ -2135,7 +2605,75 @@ export function buildNextMicroRoundQuestions(
     }
   }
 
-  // B. Associated Systemic & GI Symptoms
+  // ============================================================================
+  // 3. REQUIRED FLOW: DAILY ACTIVITY IMPACT & WHO IS ANSWERING
+  // ============================================================================
+  if (!hpi.dailyActivityImpact && !answered.has('hpi.dailyActivityImpact')) {
+    candidateQuestions.push({
+      id: 'q_daily_activity_impact',
+      questionEn: 'How much does this problem limit daily life right now?',
+      questionBn: 'এই সমস্যার কারণে দৈনন্দিন কাজে কতটা অসুবিধা হচ্ছে?',
+      targetField: 'hpi.dailyActivityImpact',
+      targetTier: 'HPI',
+      options: [
+        {
+          labelEn: 'Able to do normal daily routine',
+          labelBn: 'স্বাভাবিক কাজকর্ম করা যাচ্ছে',
+          value: 'Normal routine maintained',
+        },
+        {
+          labelEn: 'Trouble walking, working, or eating normally',
+          labelBn: 'হাঁটাচলা, কাজ বা খাবার খেতে কষ্ট হচ্ছে',
+          value: 'Trouble walking or working normally',
+        },
+        {
+          labelEn: 'Resting in bed most of the day',
+          labelBn: 'বিছানায় শুয়ে বিশ্রাম নিতে হচ্ছে',
+          value: 'Resting in bed due to symptoms',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  if (!hpi.informant && !answered.has('hpi.informant')) {
+    candidateQuestions.push({
+      id: 'q_who_is_answering',
+      questionEn: 'Who is answering these questions today?',
+      questionBn: 'আজকের এই তথ্যগুলো কে দিচ্ছেন?',
+      targetField: 'hpi.informant',
+      targetTier: 'HPI',
+      options: [
+        {
+          labelEn: 'Myself (for my own health)',
+          labelBn: 'আমি নিজেই (নিজের জন্য)',
+          value: 'Self (Patient)',
+        },
+        {
+          labelEn: 'For a child',
+          labelBn: 'সন্তান বা শিশুর জন্য',
+          value: 'Parent / Carer (for child)',
+        },
+        {
+          labelEn: 'For an elderly parent',
+          labelBn: 'বয়স্ক বাবা বা মায়ের জন্য',
+          value: 'Family member / Carer (for elderly parent)',
+        },
+        {
+          labelEn: 'For another family member',
+          labelBn: 'পরিবারের অন্য সদস্যের জন্য',
+          value: 'Family member / Carer',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // ============================================================================
+  // 4. TARGETED BODY-SYSTEM CHECKS (Asked ONLY for the matching complaint)
+  // ============================================================================
+
+  // Fever check (when GI, respiratory, urinary, or infectious complaints present)
   if (hpi.fever.present === null && !answered.has('fever')) {
     candidateQuestions.push({
       id: 'q_fever_check',
@@ -2164,6 +2702,76 @@ export function buildNextMicroRoundQuestions(
     });
   }
 
+  // Targeted System: Chest / Heart
+  if (isChestOrHeart && !answered.has('system.chestHeart')) {
+    candidateQuestions.push({
+      id: 'q_system_chest_heart',
+      questionEn:
+        'Do you wake up breathless at night or feel a racing/thumping heart?',
+      questionBn:
+        'রাতে কি হঠাৎ শ্বাসকষ্টে ঘুম ভেঙে যায় বা বুক ধড়ফড় করে?',
+      targetField: 'system.chestHeart',
+      targetTier: 'HPI',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'Neither of these',
+          labelBn: 'কোনোটিই নয়',
+          value: 'No night breathlessness or palpitations',
+        },
+        {
+          labelEn: 'Waking up breathless at night',
+          labelBn: 'রাতে শ্বাসকষ্টে ঘুম ভেঙে যাওয়া',
+          value: 'Waking up breathless at night (Paroxysmal nocturnal dyspnea)',
+        },
+        {
+          labelEn: 'Racing or thumping heartbeat',
+          labelBn: 'বুক ধড়ফড় করা বা দ্রুত হৃদস্পন্দন',
+          value: 'Racing or thumping heart (Palpitations)',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Targeted System: Breathing / Cough
+  if (isBreathingOrCough && !answered.has('system.breathingCough')) {
+    candidateQuestions.push({
+      id: 'q_system_breathing_cough',
+      questionEn:
+        'Is there phlegm, blood in cough, or breathlessness when climbing stairs?',
+      questionBn:
+        'কাশির সাথে কফ বা রক্ত আসে কি, অথবা সিঁড়ি ভাঙলে শ্বাসকষ্ট হয়?',
+      targetField: 'system.breathingCough',
+      targetTier: 'HPI',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'Dry cough only (no phlegm)',
+          labelBn: 'শুকনো কাশি (কফ নেই)',
+          value: 'Dry cough without phlegm',
+        },
+        {
+          labelEn: 'White, yellow, or green phlegm',
+          labelBn: 'সাদা, হলুদ বা সবুজ কফ',
+          value: 'Productive cough with yellow/green phlegm',
+        },
+        {
+          labelEn: 'Breathless when walking or climbing stairs',
+          labelBn: 'হাঁটলে বা সিঁড়ি ভাঙলে শ্বাসকষ্ট',
+          value: 'Breathlessness on climbing stairs / exertion',
+        },
+        {
+          labelEn: 'Blood streak in cough',
+          labelBn: 'কাশির সাথে রক্ত আসা',
+          value: 'Coughing up blood (Hemoptysis)',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Targeted System: Stomach / Bowel
   if (
     isAbdominalOrGi &&
     !hpi.vomiting.contentAndColor &&
@@ -2205,51 +2813,191 @@ export function buildNextMicroRoundQuestions(
   if (
     isAbdominalOrGi &&
     !hpi.visceralHabits.bowelHabit &&
-    !hpi.visceralHabits.bladderHabit &&
-    !answered.has('visceral.habits')
+    !answered.has('visceral.habits') &&
+    !answered.has('system.stomachBowel')
   ) {
     candidateQuestions.push({
       id: 'q_visceral_habits',
-      questionEn: 'How are bowel (stool) and urine habits right now?',
-      questionBn: 'পায়খানা ও প্রস্রাব কি স্বাভাবিক আছে?',
+      questionEn:
+        'Has there been any bowel habit change, or blood or mucus in the stool?',
+      questionBn:
+        'পায়খানার অভ্যাসে কোনো পরিবর্তন বা পায়খানার সাথে রক্ত/আম যাচ্ছে কি?',
       targetField: 'visceral.habits',
       targetTier: 'HPI',
       multiSelect: true,
       options: [
         {
-          labelEn: 'Both normal',
+          labelEn: 'Normal stool and urine habits',
           labelBn: 'পায়খানা ও প্রস্রাব স্বাভাবিক',
           value: 'Normal bowel and bladder habits',
         },
         {
-          labelEn: 'Dark / high-colored urine or pale stool',
-          labelBn: 'প্রস্রাব গাঢ় হলুদ বা সাদাটে পায়খানা',
-          value: 'Dark high-colored urine',
-        },
-        {
-          labelEn: 'Burning urination (Dysuria)',
-          labelBn: 'প্রস্রাবে জ্বালাপোড়া',
-          value: 'Burning micturition (Dysuria)',
-        },
-        {
-          labelEn: 'Loose watery stool / Constipation',
+          labelEn: 'Loose watery stool or constipation',
           labelBn: 'পাতলা পায়খানা বা কোষ্ঠকাঠিন্য',
           value: 'Altered bowel habit (Loose motion / Constipation)',
+        },
+        {
+          labelEn: 'Blood or mucus in stool',
+          labelBn: 'পায়খানার সাথে রক্ত বা আম যাওয়া',
+          value: 'Blood or mucus in stool',
+        },
+        {
+          labelEn: 'Dark urine or pale stool',
+          labelBn: 'গাঢ় হলুদ প্রস্রাব বা সাদাটে পায়খানা',
+          value: 'Dark high-colored urine',
         },
       ],
       allowCustomText: true,
     });
   }
 
-  // Current Episode Self-Medication (Always check once if not already stated)
+  // Targeted System: Urinary
+  if (
+    isUrinary &&
+    !hpi.visceralHabits.bladderHabit &&
+    !answered.has('system.urinary')
+  ) {
+    candidateQuestions.push({
+      id: 'q_system_urinary',
+      questionEn:
+        'Is there burning/pain when passing urine or waking at night to urinate?',
+      questionBn:
+        'প্রস্রাবে কি জ্বালাপোড়া/ব্যথা আছে অথবা রাতে বারবার প্রস্রাব করতে উঠতে হয়?',
+      targetField: 'system.urinary',
+      targetTier: 'HPI',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'Burning or pain passing urine',
+          labelBn: 'প্রস্রাবে জ্বালাপোড়া বা ব্যথা',
+          value: 'Burning or pain passing urine (Dysuria)',
+        },
+        {
+          labelEn: 'Waking up frequently at night to urinate',
+          labelBn: 'রাতে বারবার প্রস্রাবের জন্য ঘুম ভাঙা',
+          value: 'Waking at night to urinate (Nocturia)',
+        },
+        {
+          labelEn: 'Reddish or cloudy urine',
+          labelBn: 'লালচে বা ঘোলাটে প্রস্রাব',
+          value: 'Reddish / cloudy urine (Hematuria)',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Targeted System: Joints / Muscles
+  if (isJointsOrMuscles && !answered.has('system.jointsMuscles')) {
+    candidateQuestions.push({
+      id: 'q_system_joints_muscles',
+      questionEn:
+        'Is there joint swelling or redness, or trouble walking or dressing?',
+      questionBn:
+        'গিরা কি ফুলে গেছে বা লাল হয়েছে, অথবা হাঁটাচলা ও কাপড় পরতে কষ্ট হয়?',
+      targetField: 'system.jointsMuscles',
+      targetTier: 'HPI',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'Pain only (no visible swelling)',
+          labelBn: 'শুধু ব্যথা (ফোলা বা লাল ভাব নেই)',
+          value: 'Joint/muscle pain without swelling',
+        },
+        {
+          labelEn: 'Visible joint swelling, warmth, or redness',
+          labelBn: 'গিরা ফুলে যাওয়া, গরম বা লাল হওয়া',
+          value: 'Visible joint swelling and redness',
+        },
+        {
+          labelEn: 'Trouble walking, climbing stairs, or dressing',
+          labelBn: 'হাঁটতে, সিঁড়ি ভাঙতে বা কাপড় পরতে কষ্ট',
+          value: 'Difficulty walking or dressing independently',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Targeted System: Hormones / Sugar
+  if (isHormonesOrSugar && !answered.has('system.hormonesSugar')) {
+    candidateQuestions.push({
+      id: 'q_system_hormones_sugar',
+      questionEn:
+        'Have you noticed unusual thirst or feeling unusually hot or cold?',
+      questionBn:
+        'অতিরিক্ত পিপাসা লাগা বা স্বাভাবিকের চেয়ে বেশি গরম বা ঠান্ডা অনুভূত হয় কি?',
+      targetField: 'system.hormonesSugar',
+      targetTier: 'HPI',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'No unusual thirst or temperature change',
+          labelBn: 'না, এমন কিছু হয়নি',
+          value: 'No unusual thirst or heat/cold intolerance',
+        },
+        {
+          labelEn: 'Unusual thirst and dry mouth',
+          labelBn: 'অতিরিক্ত পিপাসা ও গলা শুকিয়ে যাওয়া',
+          value: 'Unusual thirst (Polydipsia)',
+        },
+        {
+          labelEn: 'Feeling unusually hot, sweaty, or cold',
+          labelBn: 'অস্বাভাবিক গরম/ঘাম বা অতিরিক্ত ঠান্ডা লাগা',
+          value: 'Feeling unusually hot or cold (Temperature intolerance)',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Targeted System: Nerves / Brain
+  if (isNervesOrBrain && !answered.has('system.nervesBrain')) {
+    candidateQuestions.push({
+      id: 'q_system_nerves_brain',
+      questionEn:
+        'Is there any numbness, tingling, weakness, or clumsiness in the arms or legs?',
+      questionBn:
+        'হাত বা পায়ে কি অবশ ভাব, ঝিনঝিন করা, দুর্বলতা বা জিনিসপত্র ধরতে অসুবিধা হচ্ছে?',
+      targetField: 'system.nervesBrain',
+      targetTier: 'HPI',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'No numbness or limb weakness',
+          labelBn: 'হাত-পা অবশ বা দুর্বলতা নেই',
+          value: 'No limb numbness, tingling, or weakness',
+        },
+        {
+          labelEn: 'Numbness or pins-and-needles tingling',
+          labelBn: 'হাত-পা অবশ বা ঝিনঝিন করা',
+          value: 'Numbness or tingling in arms/legs (Paresthesia)',
+        },
+        {
+          labelEn: 'Weakness or clumsiness in hand or leg',
+          labelBn: 'হাত বা পায়ে শক্তি কম পাওয়া',
+          value: 'Weakness or clumsiness in arms/legs',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // ============================================================================
+  // 5. REQUIRED FLOW: COMPLETE MEDICINE & ALLERGY CHECK (SAVED TO PROFILE)
+  // ============================================================================
+
+  // Over-the-counter, herbal, homeopathic, or vitamin remedies taken for this illness
   if (
     hpi.episodeSelfMedication.length === 0 &&
     !answered.has('episodeSelfMedication')
   ) {
     candidateQuestions.push({
       id: 'q_episode_self_med',
-      questionEn: 'Have any medicines already been taken for this episode?',
-      questionBn: 'এই সমস্যার জন্য ইতিমধ্যে কি কোনো ঔষধ খাওয়া হয়েছে?',
+      questionEn:
+        'Have any over-the-counter tablets, herbal, homeopathic, or vitamin remedies been taken for this illness?',
+      questionBn:
+        'এই অসুস্থতার জন্য কি কোনো ফার্মেসির ঔষধ, হারবাল, হোমিওপ্যাথিক বা ভিটামিন খাওয়া হয়েছে?',
       targetField: 'episodeSelfMedication',
       targetTier: 'HPI',
       multiSelect: true,
@@ -2265,21 +3013,106 @@ export function buildNextMicroRoundQuestions(
           value: 'Tab/Cap. PPI (Sergel/Seclo 20mg)',
         },
         {
-          labelEn: 'Napa / Paracetamol',
-          labelBn: 'নাপা / প্যারাসিটামল',
+          labelEn: 'Napa / Paracetamol or Painkiller',
+          labelBn: 'নাপা / প্যারাসিটামল বা ব্যথার ঔষধ',
           value: 'Tab. Napa (Paracetamol 500mg)',
         },
         {
-          labelEn: 'Painkiller (Torad / Rolac / NSAID)',
-          labelBn: 'ব্যথার ঔষধ (Torad / Rolac)',
-          value: 'NSAID Painkiller (Ketorolac/Diclofenac)',
+          labelEn: 'Herbal, Homeopathic, or Vitamin remedy',
+          labelBn: 'হারবাল, হোমিওপ্যাথিক বা ভিটামিন',
+          value: 'Herbal / Homeopathic / Vitamin remedy',
         },
       ],
       allowCustomText: true,
     });
   }
 
-  // C. High-Priority Comorbidity Verification (if missing in profile and not confirmed none)
+  // Regular medicines — explicitly reminding to include inhalers, drops, and skin creams + missed doses
+  const hasCompleteMedicinesChecked =
+    (profile.regularMedications.length > 0 &&
+      Boolean(profile.backgroundVault.medicationAdherence)) ||
+    Boolean(profile.regularMedsConfirmedNone) ||
+    answered.has('profile.completeMedicines');
+
+  if (!hasCompleteMedicinesChecked) {
+    candidateQuestions.push({
+      id: 'q_profile_complete_medicines',
+      questionEn: `Does ${profile.name} use regular medicines (including inhalers, drops, or skin creams), and are any doses missed?`,
+      questionBn: `${profile.name} কি নিয়মিত কোনো ঔষধ (ইনহেলার, ড্রপ বা মলমসহ) ব্যবহার করেন এবং কোনো ডোজ বাদ পড়ে কি?`,
+      targetField: 'profile.completeMedicines',
+      targetTier: 'PROFILE',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'No regular tablets, inhalers, drops, or creams',
+          labelBn: 'নিয়মিত কোনো ট্যাবলেট, ইনহেলার, ড্রপ বা মলম নেই',
+          value: 'None',
+        },
+        {
+          labelEn: 'Takes daily tablets regularly (no missed doses)',
+          labelBn: 'প্রতিদিন নিয়মিত ট্যাবলেট খান (ডোজ বাদ পড়ে না)',
+          value: 'Takes regular tablets daily (no missed doses)',
+        },
+        {
+          labelEn: 'Uses an inhaler, eye/ear drops, or skin cream',
+          labelBn: 'ইনহেলার, চোখ/কানের ড্রপ বা ত্বকের মলম ব্যবহার করেন',
+          value: 'Uses inhaler, drops, or medicated skin cream',
+        },
+        {
+          labelEn: 'Sometimes misses or skips doses',
+          labelBn: 'মাঝে মাঝে ঔষধের ডোজ বাদ পড়ে',
+          value: 'Sometimes misses regular medicine doses',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Drug Allergy Check — clarifying whether it caused skin rash/swelling or stomach upset
+  const hasAllergiesConfirmed =
+    profile.allergies.length > 0 ||
+    Boolean(profile.allergiesConfirmedNone) ||
+    answered.has('profile.allergies');
+
+  if (!hasAllergiesConfirmed) {
+    candidateQuestions.push({
+      id: 'q_profile_allergies',
+      questionEn: `Does ${profile.name} have any medicine allergy—and did it cause a skin rash/swelling or stomach upset?`,
+      questionBn: `${profile.name}-এর কি কোনো ঔষধে অ্যালার্জি আছে (র‍্যাশ/ফোলা নাকি শুধু পেট খারাপ)?`,
+      targetField: 'profile.allergies',
+      targetTier: 'PROFILE',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'No known drug allergies (NKDA)',
+          labelBn: 'কোনো ঔষধে অ্যালার্জি নেই (NKDA)',
+          value: 'None',
+        },
+        {
+          labelEn: 'Painkillers / Antibiotics — caused skin rash or swelling',
+          labelBn: 'ব্যথার ঔষধ/অ্যান্টিবায়োটিক — ত্বকে র‍্যাশ বা ফোলা হয়েছিল',
+          value: 'True allergy (skin rash/swelling): Aspirin/NSAIDs or Antibiotics',
+        },
+        {
+          labelEn: 'Sulfa or Penicillin — caused skin rash or hives',
+          labelBn: 'সালফা বা পেনিসিলিন — র‍্যাশ বা চুলকানি হয়েছিল',
+          value: 'True allergy (skin rash/hives): Penicillin / Sulfa',
+        },
+        {
+          labelEn: 'Medicine caused stomach upset or nausea only',
+          labelBn: 'ঔষধে শুধু পেট খারাপ বা বমি ভাব হয়েছিল (র‍্যাশ নয়)',
+          value: 'Stomach upset / GI intolerance only (not rash)',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // ============================================================================
+  // 6. REMAINING OPTIONAL TRIGGERED QUESTIONS
+  // ============================================================================
+
+  // Comorbidities check (if missing in profile and not confirmed none)
   const hasCoreComorbiditiesRecorded =
     profile.conditions.length > 0 ||
     Boolean(profile.conditionsConfirmedNone) ||
@@ -2322,60 +3155,28 @@ export function buildNextMicroRoundQuestions(
     });
   }
 
-  // C2. Drug Allergy Check (if not confirmed in profile)
-  const hasAllergiesConfirmed =
-    profile.allergies.length > 0 ||
-    Boolean(profile.allergiesConfirmedNone) ||
-    answered.has('profile.allergies');
+  // Female Period & Pregnancy Check: Trigger ONLY for females aged 12–50 with stomach/pelvic pain, weakness, urinary symptoms, or before medicine guidance
+  const isFemaleReproductiveAge =
+    profile.sex === 'Female' && profile.age >= 12 && profile.age <= 50;
+  const hasFemaleTriggerSymptoms =
+    isAbdominalOrGi ||
+    isUrinary ||
+    /weak|fatigue|dizz|pelvic|lower abdomen|period|menstrual|bleed|দুর্বল|তলপেট|মাসিক/i.test(
+      lower
+    );
 
-  if (!hasAllergiesConfirmed) {
-    candidateQuestions.push({
-      id: 'q_profile_allergies',
-      questionEn: `Does ${profile.name} have any known drug allergies? (Saves to profile)`,
-      questionBn: `${profile.name}-এর কি কোনো ঔষধে অ্যালার্জি আছে? (প্রোফাইলে সংরক্ষিত থাকবে)`,
-      targetField: 'profile.allergies',
-      targetTier: 'PROFILE',
-      multiSelect: true,
-      options: [
-        {
-          labelEn: 'No known drug allergies (NKDA)',
-          labelBn: 'কোনো ঔষধে অ্যালার্জি নেই (NKDA)',
-          value: 'None',
-        },
-        {
-          labelEn: 'Painkillers (Aspirin / NSAIDs)',
-          labelBn: 'ব্যথার ঔষধ (Aspirin / NSAIDs)',
-          value: 'Aspirin/NSAIDs',
-        },
-        {
-          labelEn: 'Penicillin / Antibiotics',
-          labelBn: 'পেনিসিলিন অ্যান্টিবায়োটিক',
-          value: 'Penicillin',
-        },
-        {
-          labelEn: 'Sulfa Drugs',
-          labelBn: 'সালফা ড্রাগ',
-          value: 'Sulfa',
-        },
-      ],
-      allowCustomText: true,
-    });
-  }
-
-  // D. Female Menstrual & Obstetric History (Triggered ONLY if sex === 'Female')
   if (
-    profile.sex === 'Female' &&
-    profile.age >= 12 &&
-    profile.age <= 52 &&
+    isFemaleReproductiveAge &&
+    hasFemaleTriggerSymptoms &&
     !profile.backgroundVault.femaleHistory.lmpDate &&
     !answered.has('profile.lmpAndPregnancy')
   ) {
     candidateQuestions.push({
       id: 'q_female_lmp',
       questionEn:
-        'When was the Last Menstrual Period (LMP), or could she be pregnant?',
+        'When was the last menstrual period, or could there be a pregnancy?',
       questionBn:
-        'সর্বশেষ মাসিক (LMP) কবে হয়েছিল বা গর্ভাবস্থার সম্ভাবনা আছে কি?',
+        'সর্বশেষ মাসিক কবে হয়েছিল বা গর্ভাবস্থার সম্ভাবনা আছে কি?',
       targetField: 'profile.lmpAndPregnancy',
       targetTier: 'PROFILE',
       options: [
@@ -2405,15 +3206,10 @@ export function buildNextMicroRoundQuestions(
   }
 
   if (
-    profile.sex === 'Female' &&
-    profile.age >= 12 &&
-    profile.age <= 52 &&
+    isFemaleReproductiveAge &&
+    hasFemaleTriggerSymptoms &&
     !profile.backgroundVault.femaleHistory.flowDurationDays &&
-    !answered.has('profile.menstrualDetails') &&
-    (isAbdominalOrGi ||
-      /menstrual|period|bleed|pelvic|lower abdomen|weak|dizz|মাসিক|তলপেট|দুর্বল/i.test(
-        lower
-      ))
+    !answered.has('profile.menstrualDetails')
   ) {
     candidateQuestions.push({
       id: 'q_female_menstrual_flow',
@@ -2449,7 +3245,45 @@ export function buildNextMicroRoundQuestions(
     });
   }
 
-  // E. Contextual Past Surgical History (Triggered on abdominal/pelvic pain if blank in profile)
+  // Weight Loss & Tiredness: Trigger ONLY if symptoms last over 1 week, repeated infections occur, or chest/stomach issues are reported
+  const isOverOneWeekOrRepeated =
+    /week|month|সপ্তাহ|মাস|repeated|again and again|বারবার/i.test(lower);
+  if (
+    (isOverOneWeekOrRepeated || isChestOrResp || isAbdominalOrGi) &&
+    hpi.constitutionalRedFlags.weightLoss === null &&
+    !answered.has('constitutional.redFlags')
+  ) {
+    candidateQuestions.push({
+      id: 'q_weight_tiredness',
+      questionEn:
+        'Has there been any unexplained weight loss, poor appetite, or unusual tiredness?',
+      questionBn:
+        'সম্প্রতি কি অকারণে ওজন কমে যাওয়া, খাবারে অরুচি বা অতিরিক্ত ক্লান্তি দেখা দিয়েছে?',
+      targetField: 'constitutional.redFlags',
+      targetTier: 'HPI',
+      multiSelect: true,
+      options: [
+        {
+          labelEn: 'No weight loss or unusual tiredness',
+          labelBn: 'ওজন কমেনি বা অতিরিক্ত ক্লান্তি নেই',
+          value: 'No weight loss or anorexia',
+        },
+        {
+          labelEn: 'Unexplained weight loss recently',
+          labelBn: 'সম্প্রতি ওজন কমে গেছে',
+          value: 'Recent unexplained weight loss',
+        },
+        {
+          labelEn: 'Loss of appetite and constant tiredness',
+          labelBn: 'খাবারে অরুচি ও সারাক্ষণ ক্লান্তি',
+          value: 'Loss of appetite and persistent tiredness',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Contextual Past Surgical History (Triggered on abdominal/pelvic pain if blank in profile)
   if (
     isAbdominalOrGi &&
     profile.backgroundVault.pastSurgicalHistory.length === 0 &&
@@ -2491,34 +3325,268 @@ export function buildNextMicroRoundQuestions(
     });
   }
 
-  // E2. Personal Habits (if still need questions)
+  // Work & Dust/Chemical Exposure: Trigger ONLY on breathing issues, hand rashes, hearing loss, or joint/back strain
+  const hasWorkExposureTrigger =
+    isBreathingOrCough ||
+    isSkinOrHandRash ||
+    isJointsOrMuscles ||
+    /hearing|ear|শ্রবণ|কানে কম/i.test(lower);
+
   if (
+    hasWorkExposureTrigger &&
+    !profile.backgroundVault.workExposure &&
+    !answered.has('profile.workExposure')
+  ) {
+    candidateQuestions.push({
+      id: 'q_work_exposure',
+      questionEn:
+        'Does daily work involve dust, smoke, chemicals, or heavy lifting?',
+      questionBn:
+        'দৈনন্দিন কাজে কি ধুলাবালি, ধোঁয়া, রাসায়নিক বা ভারী জিনিস তোলার বিষয় আছে?',
+      targetField: 'profile.workExposure',
+      targetTier: 'PROFILE',
+      options: [
+        {
+          labelEn: 'No dust, chemical, or heavy strain exposure',
+          labelBn: 'ধুলাবালি বা রাসায়নিকের সংস্পর্শ নেই',
+          value: 'No occupational dust, chemical, or heavy lifting exposure',
+        },
+        {
+          labelEn: 'Exposed to dust, smoke, or factory fumes',
+          labelBn: 'ধুলাবালি বা ধোঁয়ার সংস্পর্শে কাজ',
+          value: 'Regular exposure to dust or smoke at work',
+        },
+        {
+          labelEn: 'Handles soaps, detergents, or chemicals',
+          labelBn: 'সাবান, ডিটারজেন্ট বা রাসায়নিকের কাজ',
+          value: 'Frequent skin contact with detergents or chemicals',
+        },
+        {
+          labelEn: 'Heavy lifting or long hours sitting/standing',
+          labelBn: 'ভারী কাজ বা দীর্ঘক্ষণ বসে/দাঁড়িয়ে কাজ',
+          value: 'Heavy physical lifting or prolonged posture strain',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Tobacco & Alcohol:
+  // - Smoking, chewed tobacco (paan/jorda), or secondhand smoke ONLY on lung, heart, stomach, or mouth issues.
+  // - Alcohol ONLY on liver, stomach, nerve, or injury cases.
+  const hasTobaccoTrigger =
+    isChestOrResp ||
+    isAbdominalOrGi ||
+    /mouth|oral|tongue|throat|মুখের ঘা|গলা/i.test(lower);
+  const hasAlcoholTrigger =
+    isAbdominalOrGi ||
+    isNervesOrBrain ||
+    /liver|jaundice|injury|fall|লিভার|জন্ডিস|আঘাত/i.test(lower);
+
+  if (
+    (hasTobaccoTrigger || hasAlcoholTrigger) &&
     profile.backgroundVault.personalHabits.length === 0 &&
     !answered.has('profile.personalHabits')
   ) {
+    const habitOptions = [
+      {
+        labelEn: 'None of these',
+        labelBn: 'কোনোটিই নয়',
+        value: 'Non-smoker, no tobacco or alcohol',
+      },
+      {
+        labelEn: 'Smoking or secondhand smoke at home/work',
+        labelBn: 'ধূমপান বা পরোক্ষ ধূমপানের সংস্পর্শ',
+        value: 'Smoking / Secondhand smoke exposure',
+      },
+      {
+        labelEn: 'Chewed tobacco (Paan / Jorda / Gul)',
+        labelBn: 'পান, জর্দা বা গুলের অভ্যাস',
+        value: 'Chewed tobacco (Paan/Jorda)',
+      },
+    ];
+    if (hasAlcoholTrigger) {
+      habitOptions.push({
+        labelEn: 'Occasional or regular alcohol use',
+        labelBn: 'অ্যালকোহল গ্রহণের ইতিহাস',
+        value: 'Alcohol intake history',
+      });
+    }
     candidateQuestions.push({
       id: 'q_profile_habits',
-      questionEn:
-        'Any personal habits like smoking or betel leaf (Paan/Jorda)?',
-      questionBn: 'ধূমপান বা পান-জর্দা খাওয়ার অভ্যাস আছে কি?',
+      questionEn: hasAlcoholTrigger
+        ? 'Is there any exposure to smoking, chewed tobacco (paan/jorda), or alcohol?'
+        : 'Is there any exposure to smoking, secondhand smoke, or chewed tobacco (paan/jorda)?',
+      questionBn:
+        'ধূমপান, পরোক্ষ ধোঁয়া বা পান-জর্দা গ্রহণের অভ্যাস আছে কি?',
       targetField: 'profile.personalHabits',
+      targetTier: 'PROFILE',
+      multiSelect: true,
+      options: habitOptions,
+      allowCustomText: true,
+    });
+  }
+
+  // Recent Travel: Trigger ONLY on unexplained fever, diarrhea, or jaundice
+  const hasTravelTrigger =
+    Boolean(hpi.fever.present) ||
+    /fever|diarrhea|loose motion|jaundice|yellow eye|জ্বর|পাতলা পায়খানা|ডায়রিয়া|জন্ডিস/i.test(
+      lower
+    );
+
+  if (hasTravelTrigger && !hpi.recentTravel && !answered.has('hpi.recentTravel')) {
+    candidateQuestions.push({
+      id: 'q_recent_travel',
+      questionEn:
+        'Has there been any recent travel or outside food/water in the last 2 weeks?',
+      questionBn:
+        'গত ২ সপ্তাহে কি কোথাও ভ্রমণ বা বাইরের খাবার/পানি খাওয়া হয়েছে?',
+      targetField: 'hpi.recentTravel',
+      targetTier: 'HPI',
+      options: [
+        {
+          labelEn: 'No recent travel or outside food',
+          labelBn: 'ভ্রমণ বা বাইরের খাবার খাওয়া হয়নি',
+          value: 'No recent travel',
+        },
+        {
+          labelEn: 'Recent travel outside home district',
+          labelBn: 'সম্প্রতি জেলার বাইরে ভ্রমণ করা হয়েছে',
+          value: 'Recent travel in last 2 weeks',
+        },
+        {
+          labelEn: 'Ate street food or unsafe drinking water',
+          labelBn: 'বাইরের খাবার বা অনিরাপদ পানি পান করা হয়েছে',
+          value: 'Recent outside food / unboiled water intake',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Home Support & Stairs: Trigger ONLY for elderly patients (age >= 60), severe illness, or breathing/walking limits
+  const hasHomeSupportTrigger =
+    profile.age >= 60 ||
+    isBreathingOrCough ||
+    isJointsOrMuscles ||
+    Boolean(hpi.painAnalysis?.severity?.toLowerCase().includes('severe')) ||
+    Boolean(hpi.dailyActivityImpact?.toLowerCase().includes('bed'));
+
+  if (
+    hasHomeSupportTrigger &&
+    !profile.backgroundVault.homeSupportAndStairs &&
+    !answered.has('profile.homeSupport')
+  ) {
+    candidateQuestions.push({
+      id: 'q_home_support',
+      questionEn:
+        'Is there someone at home to help, and are there stairs to climb?',
+      questionBn:
+        'বাসায় দেখাশোনার জন্য কেউ আছেন কি এবং সিঁড়ি বেয়ে উঠতে হয় কি?',
+      targetField: 'profile.homeSupport',
+      targetTier: 'PROFILE',
+      options: [
+        {
+          labelEn: 'Family helper at home, easy ground/lift access',
+          labelBn: 'বাসায় সাহায্যকারী আছেন ও সিঁড়ির সমস্যা নেই',
+          value: 'Good family support at home; no stair barrier',
+        },
+        {
+          labelEn: 'Has to climb stairs daily with family help',
+          labelBn: 'বাসায় সিঁড়ি বেয়ে উঠতে হয় (পরিবারের সাহায্য আছে)',
+          value: 'Family support present, but must climb stairs at home',
+        },
+        {
+          labelEn: 'Lives alone or limited help at home',
+          labelBn: 'বাসায় একা থাকেন বা সাহায্যকারী কম',
+          value: 'Limited home support / lives alone',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Family & Household Illness: Trigger ONLY for chronic family conditions (heart, diabetes, asthma) or when someone else at home is sick
+  const hasFamilyOrHouseholdTrigger =
+    isChestOrResp ||
+    isHormonesOrSugar ||
+    Boolean(hpi.fever.present) ||
+    /diarrhea|cough|rash|infection|জ্বর|কাশি|ডায়রিয়া/i.test(lower);
+
+  if (
+    hasFamilyOrHouseholdTrigger &&
+    profile.backgroundVault.familyHistory.length === 0 &&
+    !answered.has('profile.familyHistory')
+  ) {
+    candidateQuestions.push({
+      id: 'q_family_household',
+      questionEn:
+        'Does anyone in the family have heart disease, diabetes, or asthma—or is anyone else at home sick right now?',
+      questionBn:
+        'পরিবারে কি কারো হৃদরোগ, ডায়াবেটিস বা হাঁপানি আছে, অথবা বাসায় অন্য কেউ কি এখন অসুস্থ?',
+      targetField: 'profile.familyHistory',
       targetTier: 'PROFILE',
       multiSelect: true,
       options: [
         {
-          labelEn: 'Non-smoker / None',
-          labelBn: 'কোনোটিই নয় (Non-smoker)',
-          value: 'Non-smoker',
+          labelEn: 'No family history or sick household member',
+          labelBn: 'কারো নেই এবং বাসায় অন্য কেউ অসুস্থ নয়',
+          value: 'No significant family or household illness',
         },
         {
-          labelEn: 'Betel leaf (Paan / Jorda)',
-          labelBn: 'পান ও জর্দা',
-          value: 'Betel leaf (Paan/Jorda)',
+          labelEn: 'Family history of Diabetes or High BP / Heart disease',
+          labelBn: 'পরিবারে ডায়াবেটিস বা হৃদরোগের ইতিহাস আছে',
+          value: 'Family history of Diabetes / Heart disease',
         },
         {
-          labelEn: 'Smoking',
-          labelBn: 'ধূমপান',
-          value: 'Smoking',
+          labelEn: 'Family history of Asthma or Allergy',
+          labelBn: 'পরিবারে হাঁপানি বা অ্যালার্জির ইতিহাস আছে',
+          value: 'Family history of Asthma / Atopy',
+        },
+        {
+          labelEn: 'Someone else at home has similar symptoms right now',
+          labelBn: 'বাসায় অন্য একজনেরও বর্তমানে একই লক্ষণ আছে',
+          value: 'Household member currently has similar illness',
+        },
+      ],
+      allowCustomText: true,
+    });
+  }
+
+  // Personal / Intimate Questions: Trigger ONLY when urinary/genital symptoms directly require it; ask permission first and always provide a Skip button
+  if (
+    (isGenitalOrIntimate || isUrinary) &&
+    !hpi.personalIntimateNote &&
+    !answered.has('hpi.personalIntimate')
+  ) {
+    candidateQuestions.push({
+      id: 'q_personal_intimate',
+      questionEn:
+        'Is there any unusual discharge, itching, or soreness in the private area?',
+      questionBn:
+        'প্রস্রাবের রাস্তায় বা গোপনাঙ্গে কি কোনো অস্বাভাবিক স্রাব, চুলকানি বা ঘা আছে?',
+      targetField: 'hpi.personalIntimate',
+      targetTier: 'HPI',
+      requiresPermissionFirst: true,
+      permissionPromptEn:
+        'Because of your symptoms, I need to ask a few personal questions—is that okay?',
+      permissionPromptBn:
+        'আপনার লক্ষণগুলোর কারণে কয়েকটি ব্যক্তিগত প্রশ্ন করা প্রয়োজন—তা কি ঠিক আছে?',
+      options: [
+        {
+          labelEn: 'No discharge, itching, or soreness',
+          labelBn: 'না, এমন কোনো লক্ষণ নেই',
+          value: 'No genital discharge, itching, or soreness',
+        },
+        {
+          labelEn: 'Unusual discharge or itching present',
+          labelBn: 'অস্বাভাবিক স্রাব বা চুলকানি আছে',
+          value: 'Associated discharge or local itching present',
+        },
+        {
+          labelEn: 'Skip this question',
+          labelBn: 'এই প্রশ্নটি এড়িয়ে যান (Skip)',
+          value: 'Skipped by patient',
         },
       ],
       allowCustomText: true,
@@ -2566,6 +3634,14 @@ export function generateClinicalProseHPI(
 
   const sentences: string[] = [];
 
+  if (
+    hpi.informant &&
+    !/^self/i.test(hpi.informant) &&
+    !/myself/i.test(hpi.informant)
+  ) {
+    sentences.push(`History provided by ${hpi.informant.toLowerCase()}.`);
+  }
+
   if (hpi.painAnalysis?.present) {
     const site = hpi.painAnalysis.site
       ? hpi.painAnalysis.site.toLowerCase()
@@ -2601,6 +3677,12 @@ export function generateClinicalProseHPI(
     );
   }
 
+  if (hpi.clarifiedSymptoms && hpi.clarifiedSymptoms.length > 0) {
+    sentences.push(
+      `Symptom clarification: ${hpi.clarifiedSymptoms.join('; ')}.`
+    );
+  }
+
   if (hpi.vomiting.present === true) {
     const proj = hpi.vomiting.projectile
       ? `${hpi.vomiting.projectile.toLowerCase()} `
@@ -2615,6 +3697,16 @@ export function generateClinicalProseHPI(
     sentences.push(
       `There is a history of ${hpi.fever.tempDetails ? hpi.fever.tempDetails.toLowerCase() : 'fever'}${hpi.fever.chillsOrRigors ? ' with chills and shivering' : ''}.`
     );
+  }
+
+  if (
+    hpi.targetedSystemChecks &&
+    Object.keys(hpi.targetedSystemChecks).length > 0
+  ) {
+    const sysChecks = Object.entries(hpi.targetedSystemChecks)
+      .map(([sys, val]) => `${sys}: ${val}`)
+      .join('; ');
+    sentences.push(`Targeted system review — ${sysChecks}.`);
   }
 
   // Pertinent negatives sentence: ONLY include items the patient answered
@@ -2650,6 +3742,10 @@ export function generateClinicalProseHPI(
     }
   }
 
+  if (hpi.dailyActivityImpact) {
+    sentences.push(`Daily activity impact: ${hpi.dailyActivityImpact}.`);
+  }
+
   // Episode self-medication sentence: ONLY state if patient reported self-medication
   if (hpi.episodeSelfMedication.length > 0) {
     const meds = hpi.episodeSelfMedication.join(', ');
@@ -2658,6 +3754,10 @@ export function generateClinicalProseHPI(
     } else {
       sentences.push(`Already took ${meds} for this problem.`);
     }
+  }
+
+  if (hpi.recentTravel && !/no recent travel/i.test(hpi.recentTravel)) {
+    sentences.push(`Recent travel/exposure: ${hpi.recentTravel}.`);
   }
 
   // Female menstrual history sentence: ONLY state if recorded by the patient
@@ -2670,6 +3770,12 @@ export function generateClinicalProseHPI(
     if (mParts.length > 0) {
       sentences.push(`Menstrual history (${mParts.join(', ')}).`);
     }
+  }
+
+  if (hpi.patientMainConcern) {
+    sentences.push(
+      `Patient's main concern / note for doctor: "${hpi.patientMainConcern}".`
+    );
   }
 
   return sentences.join(' ');
@@ -2723,7 +3829,9 @@ export function buildClinicalAssumptionsList(
   if (
     !hpi.visceralHabits.bowelHabit &&
     !hpi.visceralHabits.bladderHabit &&
-    !answered.has('visceral.habits')
+    !answered.has('visceral.habits') &&
+    !answered.has('system.stomachBowel') &&
+    !answered.has('system.urinary')
   ) {
     unaskedReviewItems.push('stomach or urine habits');
   }
@@ -2756,7 +3864,8 @@ export function buildClinicalAssumptionsList(
   }
   if (
     profile.regularMedications.length === 0 &&
-    !profile.regularMedsConfirmedNone
+    !profile.regularMedsConfirmedNone &&
+    !answered.has('profile.completeMedicines')
   ) {
     unverifiedProfileItems.push('regular daily medicines');
   }
@@ -2774,6 +3883,8 @@ export interface CaseSheetMultimodalExtras {
   visualFindings?: VisualClinicalFinding[];
   extractedLabValues?: ExtractedLabReportValue[];
   medicineReactionAlert?: MedicineReactionAlert | null;
+  extractedPrescriptionMedicines?: string[];
+  doctorDiagnosisOnPad?: string;
 }
 
 /**
@@ -2791,6 +3902,9 @@ export function generateTriageAndCaseSheet(
 ): ClinicalCaseSheet {
   const visualFindings = extras?.visualFindings || [];
   const extractedLabValues = extras?.extractedLabValues || [];
+  const extractedPrescriptionMedicines =
+    extras?.extractedPrescriptionMedicines || [];
+  const doctorDiagnosisOnPad = extras?.doctorDiagnosisOnPad;
   const ensuredChiefComplaints = rephraseAndEnsureChiefComplaints({
     statement,
     chiefComplaints,
@@ -2801,7 +3915,8 @@ export function generateTriageAndCaseSheet(
       (extras?.uploadedPhotoThumbnails &&
         extras.uploadedPhotoThumbnails.length > 0) ||
         visualFindings.length > 0 ||
-        extractedLabValues.length > 0
+        extractedLabValues.length > 0 ||
+        extractedPrescriptionMedicines.length > 0
     ),
   });
   chiefComplaints = ensuredChiefComplaints;
@@ -2814,10 +3929,12 @@ export function generateTriageAndCaseSheet(
           visualFindings,
           memberProfile: profile,
           episodeMedications: hpi.episodeSelfMedication,
+          recentlyVerifiedMedicines: extractedPrescriptionMedicines,
         });
 
   const lower = [
     statement,
+    doctorDiagnosisOnPad,
     ...chiefComplaints.map((c) => c.symptom),
     hpi.painAnalysis?.site,
     hpi.painAnalysis?.character,
@@ -3261,6 +4378,16 @@ export function generateTriageAndCaseSheet(
       )}.`
     );
   }
+  if (doctorDiagnosisOnPad) {
+    visualAndLabSentences.push(
+      `Uploaded prescription diagnosis/notes: ${doctorDiagnosisOnPad}.`
+    );
+  }
+  if (extractedPrescriptionMedicines.length > 0) {
+    visualAndLabSentences.push(
+      `Medicines listed on uploaded prescription: ${extractedPrescriptionMedicines.join(', ')}.`
+    );
+  }
   if (medicineReactionAlert?.triggered) {
     visualAndLabSentences.push(
       `Suspected adverse drug reaction evaluated against: ${medicineReactionAlert.culpritMedicines.join(
@@ -3317,6 +4444,11 @@ export function generateTriageAndCaseSheet(
     visualFindings: visualFindings.length > 0 ? visualFindings : undefined,
     extractedLabValues:
       extractedLabValues.length > 0 ? extractedLabValues : undefined,
+    extractedPrescriptionMedicines:
+      extractedPrescriptionMedicines.length > 0
+        ? extractedPrescriptionMedicines
+        : undefined,
+    doctorDiagnosisOnPad,
     medicineReactionAlert: medicineReactionAlert || null,
   };
 }
@@ -3348,9 +4480,21 @@ export function runDeterministicAdaptiveTriageStep(
       ? req.accumulatedState.chiefComplaints
       : round0.chiefComplaints;
 
-  const baseHpi = req.accumulatedState?.hpiStructured || round0.hpiStructured;
-  const baseAnswered =
-    req.accumulatedState?.answeredFields || round0.answeredFields;
+  const baseHpi: HPIStructured = {
+    ...(req.accumulatedState?.hpiStructured || round0.hpiStructured),
+  };
+  const baseAnsweredSet = new Set(
+    req.accumulatedState?.answeredFields || round0.answeredFields
+  );
+  if (req.informant && req.informant.trim()) {
+    baseHpi.informant = req.informant.trim();
+    baseAnsweredSet.add('hpi.informant');
+  }
+  if (req.patientMainConcern && req.patientMainConcern.trim()) {
+    baseHpi.patientMainConcern = req.patientMainConcern.trim();
+    baseAnsweredSet.add('hpi.mainWorry');
+  }
+  const baseAnswered = Array.from(baseAnsweredSet);
   const baseVisualFindings = req.accumulatedState?.visualFindings || [];
   const baseExtractedLabValues = req.accumulatedState?.extractedLabValues || [];
 

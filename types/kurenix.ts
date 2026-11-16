@@ -84,6 +84,7 @@ export interface ExtractedPrescriptionDrug {
   mealTiming?: MealTiming;
   durationRaw?: string;
   visualConfidence: number;
+  isCutOrUnclear?: boolean;
 }
 
 export interface ExtractedDispensedStrip {
@@ -93,6 +94,7 @@ export interface ExtractedDispensedStrip {
   dosageFormOnStrip?: string;
   manufacturerOnStrip?: string;
   visualConfidence: number;
+  isCutOrUnclear?: boolean;
 }
 
 export interface ExtractedLabBiomarker {
@@ -205,6 +207,7 @@ export interface MultimodalExtractionResult {
     doctorDiagnosisOnPad?: string;
   };
   triage?: TriageRecommendation;
+  isIrrelevantPhoto?: boolean;
   modelUsed: string;
   imagesAnalyzed: number;
 }
@@ -216,6 +219,7 @@ export interface VerificationResponse {
   verdictTitleEn: string;
   verdictSummaryBn: string;
   verdictSummaryEn: string;
+  isIrrelevantPhoto?: boolean;
   auditedMedicines: AuditedMedicineItem[];
   clinicalAlerts: ClinicalAlertItem[];
   microPrompts: BinaryMicroPrompt[];

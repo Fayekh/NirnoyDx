@@ -384,8 +384,11 @@ export async function runDeterministicClinicalAudit(
       );
       const purpose = getPlainPurpose(dbRx);
 
-      // Guardrail: Unclear Handwriting
-      if (rx.visualConfidence < 0.82 && (!dbRx || dbRx.similarityScore < 0.65)) {
+      // Guardrail: Unclear Handwriting or Cut Rx Line
+      if (
+        rx.isCutOrUnclear ||
+        (rx.visualConfidence < 0.82 && (!dbRx || dbRx.similarityScore < 0.65))
+      ) {
         overallVerdict = elevateVerdict(overallVerdict, 'CAUTION_AMBER');
         auditedMedicines.push({
           id: `audit_unclear_${i}`,
@@ -395,12 +398,12 @@ export async function runDeterministicClinicalAudit(
           dbDispensed: null,
           status: 'UNCLEAR_HANDWRITING',
           verdictLevel: 'CAUTION_AMBER',
-          headlineBn: `অস্পষ্ট হাতের লেখা: "${rx.brandNameRaw}" — ফার্মাসিস্ট বা ডাক্তারের সাথে নিশ্চিত করুন`,
-          headlineEn: `Unclear Handwriting: "${rx.brandNameRaw}" — Verify with Doctor or Pharmacist`,
+          headlineBn: `নিশ্চিতকরণ প্রয়োজন: "${rx.brandNameRaw}" — ফার্মাসিস্ট বা ডাক্তারের সাথে নিশ্চিত করুন`,
+          headlineEn: `Needs Confirmation: "${rx.brandNameRaw}" — Please confirm with your pharmacist`,
           explanationBn:
-            'প্রেসক্রিপশনের এই ঔষধটির হাতের লেখা শতভাগ স্পষ্ট নয়। অনুমানের ওপর নির্ভর না করে ঔষধ খাওয়ার আগে ডাক্তার বা রেজিস্টার্ড ফার্মাসিস্টকে দেখিয়ে নিশ্চিত হয়ে নিন।',
+            'প্রেসক্রিপশনের এই ঔষধটির নাম বা মাত্রা আংশিক কাটা বা অস্পষ্ট। অনুমানের ওপর নির্ভর না করে ঔষধ খাওয়ার আগে ফার্মাসিস্ট বা ডাক্তারকে দেখিয়ে নিশ্চিত হয়ে নিন।',
           explanationEn:
-            'Handwriting confidence on this line is below our safety threshold (<82%). NirnoyMed never guesses on ambiguous handwriting—please verify directly with your physician or pharmacist.',
+            'This medicine name or strength is partially cut or unclear. We never guess unclear handwriting—please confirm this item with your pharmacist before taking.',
           purposePlainBn: purpose.bn,
           purposePlainEn: purpose.en,
           schedule,
@@ -437,6 +440,33 @@ export async function runDeterministicClinicalAudit(
           normalizeStrength(strip.strengthOnStrip) ||
           dbStrip?.strengthNormalized ||
           '';
+
+        // Guardrail: Cut or unclear physical medicine strip
+        if (
+          strip.isCutOrUnclear ||
+          (strip.visualConfidence < 0.82 && (!dbStrip || dbStrip.similarityScore < 0.65))
+        ) {
+          overallVerdict = elevateVerdict(overallVerdict, 'CAUTION_AMBER');
+          auditedMedicines.push({
+            id: `audit_cut_strip_${i}`,
+            prescribed: rx,
+            dispensed: strip,
+            dbPrescribed: dbRx,
+            dbDispensed: dbStrip,
+            status: 'UNCLEAR_HANDWRITING',
+            verdictLevel: 'CAUTION_AMBER',
+            headlineBn: `নিশ্চিতকরণ প্রয়োজন: "${strip.brandNameOnStrip || rx.brandNameRaw}" — ফার্মাসিস্টের সাথে নিশ্চিত করুন`,
+            headlineEn: `Needs Confirmation: "${strip.brandNameOnStrip || rx.brandNameRaw}" — Confirm with Pharmacist`,
+            explanationBn:
+              'ঔষধের পাতাটি আংশিক কাটা বা লেখা অস্পষ্ট হওয়ায় নাম ও পাওয়ার শতভাগ নিশ্চিত করা যায়নি। খাওয়ার আগে অনুগ্রহ করে ফার্মাসিস্টকে দেখিয়ে নিশ্চিত হয়ে নিন।',
+            explanationEn:
+              'This medicine strip is partially cut or unclear in the photo. Please confirm the full brand name and milligram strength with your pharmacist before taking.',
+            purposePlainBn: purpose.bn,
+            purposePlainEn: purpose.en,
+            schedule,
+          });
+          continue;
+        }
 
         const safetyEval = evaluateClinicalSafetyForDrug(
           dbStrip || dbRx,
@@ -598,7 +628,10 @@ export async function runDeterministicClinicalAudit(
       );
       const purpose = getPlainPurpose(dbRx);
 
-      if (rx.visualConfidence < 0.82 && (!dbRx || dbRx.similarityScore < 0.65)) {
+      if (
+        rx.isCutOrUnclear ||
+        (rx.visualConfidence < 0.82 && (!dbRx || dbRx.similarityScore < 0.65))
+      ) {
         overallVerdict = elevateVerdict(overallVerdict, 'CAUTION_AMBER');
         auditedMedicines.push({
           id: `rx_unclear_${i}`,
@@ -608,12 +641,12 @@ export async function runDeterministicClinicalAudit(
           dbDispensed: null,
           status: 'UNCLEAR_HANDWRITING',
           verdictLevel: 'CAUTION_AMBER',
-          headlineBn: `অস্পষ্ট হাতের লেখা: "${rx.brandNameRaw}" — নিশ্চিত হয়ে নিন`,
-          headlineEn: `Unclear Handwriting: "${rx.brandNameRaw}" — Please Verify`,
+          headlineBn: `নিশ্চিতকরণ প্রয়োজন: "${rx.brandNameRaw}" — ফার্মাসিস্টের সাথে নিশ্চিত করুন`,
+          headlineEn: `Needs Confirmation: "${rx.brandNameRaw}" — Please confirm with your pharmacist`,
           explanationBn:
-            'প্রেসক্রিপশনের এই অংশের হাতের লেখা অস্পষ্ট। অনুগ্রহ করে ডাক্তার বা রেজিস্টার্ড ফার্মাসিস্টের সাথে মিলিয়ে নিন।',
+            'প্রেসক্রিপশনের এই অংশের হাতের লেখা বা নাম অস্পষ্ট। অনুমানের ওপর নির্ভর না করে অনুগ্রহ করে ডাক্তার বা রেজিস্টার্ড ফার্মাসিস্টের সাথে মিলিয়ে নিন।',
           explanationEn:
-            'Handwriting confidence is below 82%. Please confirm this medicine name with your doctor or pharmacist.',
+            'This item on the prescription is unclear or partially cut. Never guess unclear handwriting—please confirm with your pharmacist before taking.',
           purposePlainBn: purpose.bn,
           purposePlainEn: purpose.en,
           schedule,
@@ -675,6 +708,33 @@ export async function runDeterministicClinicalAudit(
       const strip = dispensedList[j];
       const dbStrip = resolvedDispensed[j];
       const purpose = getPlainPurpose(dbStrip);
+
+      if (
+        strip.isCutOrUnclear ||
+        (strip.visualConfidence < 0.82 && (!dbStrip || dbStrip.similarityScore < 0.65))
+      ) {
+        overallVerdict = elevateVerdict(overallVerdict, 'CAUTION_AMBER');
+        auditedMedicines.push({
+          id: `strip_unclear_${j}`,
+          prescribed: null,
+          dispensed: strip,
+          dbPrescribed: null,
+          dbDispensed: dbStrip,
+          status: 'UNCLEAR_HANDWRITING',
+          verdictLevel: 'CAUTION_AMBER',
+          headlineBn: `নিশ্চিতকরণ প্রয়োজন: "${strip.brandNameOnStrip}" — ফার্মাসিস্টের সাথে নিশ্চিত করুন`,
+          headlineEn: `Needs Confirmation: "${strip.brandNameOnStrip}" — Please confirm with your pharmacist`,
+          explanationBn:
+            'ঔষধের পাতাটি আংশিক কাটা বা লেখা অস্পষ্ট। খাওয়ার আগে অনুগ্রহ করে ফার্মাসিস্টকে দেখিয়ে পূর্ণ নাম ও মাত্রা নিশ্চিত হয়ে নিন।',
+          explanationEn:
+            'This medicine strip is partially cut or unclear. Please confirm the full medicine name and strength with your pharmacist before taking.',
+          purposePlainBn: purpose.bn,
+          purposePlainEn: purpose.en,
+          schedule: parseBangladeshiDosingSchedule('1+0+1', 'after_meal', 'চিকিৎসকের পরামর্শ অনুযায়ী'),
+        });
+        continue;
+      }
+
       const safetyEval = evaluateClinicalSafetyForDrug(dbStrip, strip.brandNameOnStrip);
 
       const itemVerdict: VerdictLevel = safetyEval.contraindicated
@@ -694,16 +754,8 @@ export async function runDeterministicClinicalAudit(
         verdictLevel: itemVerdict,
         headlineBn: `${dbStrip?.brandName || strip.brandNameOnStrip} ${dbStrip?.strength || strip.strengthOnStrip || ''} · ${purpose.bn}`,
         headlineEn: `${dbStrip?.brandName || strip.brandNameOnStrip} ${dbStrip?.strength || strip.strengthOnStrip || ''} · ${purpose.en}`,
-        explanationBn: `${purpose.bn} — মূল উপাদান: ${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'N/A'} (${dbStrip?.manufacturer || strip.manufacturerOnStrip || 'BD Pharma'})।${
-          dbStrip?.isSelfHealedFromFoil
-            ? ' [নতুন ব্র্যান্ডটি পাতার জেনেরিক নাম থেকে স্বয়ংক্রিয়ভাবে ডাটাবেসে যুক্ত হয়েছে]'
-            : ''
-        }`,
-        explanationEn: `${purpose.en} — Active generic: ${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'N/A'} (${dbStrip?.manufacturer || strip.manufacturerOnStrip || 'BD Pharma'}).${
-          dbStrip?.isSelfHealedFromFoil
-            ? ' [Self-healed via generic name printed on foil]'
-            : ''
-        }`,
+        explanationBn: `${purpose.bn} — মূল উপাদান: ${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'N/A'} (${dbStrip?.manufacturer || strip.manufacturerOnStrip || 'BD Pharma'})।`,
+        explanationEn: `${purpose.en} — Active generic: ${dbStrip?.genericName || strip.genericNamePrintedOnStrip || 'N/A'} (${dbStrip?.manufacturer || strip.manufacturerOnStrip || 'BD Pharma'}).`,
         purposePlainBn: purpose.bn,
         purposePlainEn: purpose.en,
         offLabelNoteBn: safetyEval.offLabelNoteBn,
@@ -716,14 +768,14 @@ export async function runDeterministicClinicalAudit(
   // 4. Synthesize Top-Level Verdict Titles & Summaries
   let verdictTitleBn = 'যাচাই সম্পন্ন: ঔষধ ও প্রেসক্রিপশন নিরাপদ পাওয়া গেছে';
   let verdictTitleEn = 'Verification Complete: Safe & Verified';
-  let verdictSummaryBn = `${profile.name}-এর প্রোফাইল ও বাংলাদেশের ঔষধ ডাটাবেস অনুযায়ী সব তথ্য যাচাই করা হয়েছে।`;
-  let verdictSummaryEn = `All items cross-checked deterministically against Bangladesh MedEx database and ${profile.name}'s clinical profile.`;
+  let verdictSummaryBn = `${profile.name}-এর প্রোফাইল ও বাংলাদেশের ঔষধ তালিকা অনুযায়ী সব তথ্য যাচাই করা হয়েছে।`;
+  let verdictSummaryEn = `All items cross-checked against Bangladesh medicine records and ${profile.name}'s health profile.`;
 
   if (
     auditedMedicines.length === 0 &&
     extraction.labBiomarkers.length === 0
   ) {
-    if (extraction.triage) {
+    if (extraction.triage && !extraction.isIrrelevantPhoto) {
       if (extraction.triage.urgencyLevel === 'URGENT_ER') {
         overallVerdict = 'DANGER_ROSE';
         verdictTitleBn = 'দ্রুত জরুরি চিকিৎসা নিন';
@@ -743,27 +795,27 @@ export async function runDeterministicClinicalAudit(
       verdictSummaryEn = `${primaryCauseEn} Recommended specialist: ${extraction.triage.recommendedSpecialistEn}.`;
     } else {
       overallVerdict = 'CAUTION_AMBER';
-      verdictTitleBn = 'স্পষ্ট ঔষধ বা প্রেসক্রিপশন শনাক্ত করা যায়নি';
-      verdictTitleEn = 'No Clear Medicine or Prescription Detected';
+      verdictTitleBn = 'এই ছবিতে কোনো ঔষধ বা প্রেসক্রিপশন পাওয়া যায়নি';
+      verdictTitleEn = 'No Medicine or Prescription Found in Photo';
       verdictSummaryBn =
-        'আপলোড করা ছবি বা লেখায় কোনো স্পষ্ট ঔষধের নাম বা ল্যাব রিপোর্ট পাওয়া যায়নি। অনুগ্রহ করে পর্যাপ্ত আলোতে পরিষ্কার ছবি তুলুন অথবা ঔষধের নাম লিখে আবার চেষ্টা করুন।';
+        'আমরা এই ছবিতে কোনো ঔষধ, টেস্ট রিপোর্ট বা শারীরিক লক্ষণ খুঁজে পাইনি। অনুগ্রহ করে আপনার প্রেসক্রিপশন, ঔষধের পাতা বা আক্রান্ত স্থানের স্পষ্ট ছবি আপলোড করুন।';
       verdictSummaryEn =
-        'No clear medicine names or lab values could be read from the uploaded photo or note. Please capture a well-lit, focused photo of the prescription or strip, or type the medicine name.';
+        "We couldn't find any medicine, report, or symptom in this photo. Please upload a clear photo of your prescription, medicine strip, or affected area.";
     }
   } else if (overallVerdict === 'DANGER_ROSE') {
     verdictTitleBn = 'সতর্কতা! ঔষধের মাত্রা বা শারীরিক অবস্থার সাথে ঝুঁকিপূর্ণ অসঙ্গতি পাওয়া গেছে';
-    verdictTitleEn = 'Critical Alert: Dosage Mismatch or Clinical Contraindication Detected';
+    verdictTitleEn = 'Critical Alert: Dosage Mismatch or Safety Conflict Detected';
     verdictSummaryBn =
-      'নিচের লাল (Rose) চিহ্নিত কার্ডগুলো মনোযোগ দিয়ে পড়ুন। ঔষধ খাওয়ার আগে অবশ্যই ডাক্তার বা ফার্মাসিস্টের সাথে কথা বলুন।';
+      'নিচের লাল চিহ্নিত কার্ডগুলো মনোযোগ দিয়ে পড়ুন। ঔষধ খাওয়ার আগে অবশ্যই ডাক্তার বা ফার্মাসিস্টের সাথে কথা বলুন।';
     verdictSummaryEn =
       'Please review the high-priority red alerts below before taking the medication.';
   } else if (overallVerdict === 'CAUTION_AMBER') {
-    verdictTitleBn = 'মনোযোগ দিন: কিছু বিষয়ে বাড়তি সতর্কতা বা নিশ্চিতকরণ প্রয়োজন';
-    verdictTitleEn = 'Caution Advised: Please Review Verification Notes';
+    verdictTitleBn = 'মনোযোগ দিন: কিছু ঔষধের ক্ষেত্রে নিশ্চিতকরণ প্রয়োজন';
+    verdictTitleEn = 'Needs Confirmation: Please Review Notes Below';
     verdictSummaryBn =
-      'ঔষধ খাওয়ার আগে নিচের হলুদ (Amber) নির্দেশনা বা প্রশ্নগুলো দেখে নিন।';
+      'অস্পষ্ট বা আংশিক কাটা ঔষধের পাতা খাওয়ার আগে ফার্মাসিস্টের সাথে নিশ্চিত হয়ে নিন।';
     verdictSummaryEn =
-      'Review the caution notes or handwriting verification prompts below.';
+      'Please confirm any unclear or partially cut items with your pharmacist before taking.';
   } else if (
     scenarioMode === 'DISPENSING_CHECK' &&
     auditedMedicines.some((m) => m.status === 'SAFE_BRAND_SWAP')
@@ -785,6 +837,13 @@ export async function runDeterministicClinicalAudit(
     verdictTitleEn,
     verdictSummaryBn,
     verdictSummaryEn,
+    isIrrelevantPhoto: Boolean(
+      extraction.isIrrelevantPhoto ||
+        (auditedMedicines.length === 0 &&
+          extraction.labBiomarkers.length === 0 &&
+          !extraction.triage &&
+          extraction.imagesAnalyzed > 0)
+    ),
     auditedMedicines,
     clinicalAlerts,
     microPrompts,

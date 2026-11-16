@@ -194,19 +194,57 @@ test('runDeterministicClinicalAudit uses profile.healthNotes to detect kidney ri
   assert.equal(result.auditedMedicines[0].status, 'CLINICAL_CONTRAINDICATION');
 });
 
-test('runDeterministicClinicalAudit returns CAUTION_AMBER when no medicines, labs, or triage are extracted', async () => {
+test('runDeterministicClinicalAudit returns CAUTION_AMBER with friendly irrelevant-photo message when no medicines, labs, or triage are extracted, and flags cut/unclear items with UNCLEAR_HANDWRITING', async () => {
   const emptyExtraction: MultimodalExtractionResult = {
     prescribedDrugs: [],
     dispensedStrips: [],
     labBiomarkers: [],
     structuredSymptoms: { normalizedSymptoms: [] },
+    isIrrelevantPhoto: true,
     modelUsed: 'test-model',
     imagesAnalyzed: 1,
   };
 
   const result = await runDeterministicClinicalAudit(emptyExtraction, SAMPLE_AMMA_PROFILE);
   assert.equal(result.verdictLevel, 'CAUTION_AMBER');
-  assert.ok(result.verdictTitleEn.includes('No Clear Medicine'));
+  assert.equal(result.isIrrelevantPhoto, true);
+  assert.equal(
+    result.verdictSummaryEn,
+    "We couldn't find any medicine, report, or symptom in this photo. Please upload a clear photo of your prescription, medicine strip, or affected area."
+  );
+
+  // Test half-cut medicine strip + readable medicine strip
+  const cutStripExtraction: MultimodalExtractionResult = {
+    prescribedDrugs: [],
+    dispensedStrips: [
+      {
+        brandNameOnStrip: 'Sergel',
+        genericNamePrintedOnStrip: 'Esomeprazole',
+        strengthOnStrip: '20 mg',
+        visualConfidence: 0.96,
+        isCutOrUnclear: false,
+      },
+      {
+        brandNameOnStrip: 'Unclear strip',
+        strengthOnStrip: '',
+        visualConfidence: 0.45,
+        isCutOrUnclear: true,
+      },
+    ],
+    labBiomarkers: [],
+    structuredSymptoms: { normalizedSymptoms: [] },
+    modelUsed: 'test-model',
+    imagesAnalyzed: 1,
+  };
+
+  const cutResult = await runDeterministicClinicalAudit(
+    cutStripExtraction,
+    SAMPLE_AMMA_PROFILE
+  );
+  assert.equal(cutResult.auditedMedicines.length, 2);
+  assert.equal(cutResult.auditedMedicines[0].status, 'VERIFIED_SINGLE');
+  assert.equal(cutResult.auditedMedicines[1].status, 'UNCLEAR_HANDWRITING');
+  assert.ok(cutResult.auditedMedicines[1].headlineEn.includes('Needs Confirmation'));
 });
 
 test('extractDrugsFromSymptomText extracts typed Bangladeshi brands and dosages cleanly', () => {

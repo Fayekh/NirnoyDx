@@ -182,12 +182,16 @@ export function computeHaversineDistanceMeters(
 
 /**
  * Formats distance in meters or kilometers for Bangla and English UI.
+ * Never returns "NaN" if coordinates are missing or invalid.
  */
 export function formatDistanceLabel(
-  meters: number,
+  meters: number | null | undefined,
   language: 'bn' | 'en' = 'en'
 ): string {
-  const safeMeters = Math.max(0, Math.round(meters || 0));
+  if (typeof meters !== 'number' || !Number.isFinite(meters) || meters < 0) {
+    return '';
+  }
+  const safeMeters = Math.max(0, Math.round(meters));
   if (safeMeters < 1000) {
     return language === 'bn' ? `${safeMeters} মি.` : `${safeMeters} m`;
   }
@@ -263,17 +267,19 @@ export function sanitizePatientPharmacyRow(raw: Record<string, any>): PublicPhar
 
 /**
  * Filters open pharmacies within `radiusKm` of `(lat, lng)`.
- * If zero open pharmacies are within `radiusKm`, returns the closest 5 open pharmacies
- * with `outsideRadiusFallback: true` so users can always test regardless of GPS location.
+ * If zero open pharmacies are within `1 km` (or requested `radiusKm`), automatically
+ * expands the search radius to `3 km` and then `5 km` before falling back to the closest 5 open pharmacies.
  */
 export function filterNearbyPharmaciesWithFallback(
   pharmacies: PublicPharmacy[],
   lat: number,
   lng: number,
-  radiusKm = 1.5
+  radiusKm = 1
 ): {
   pharmacies: (PublicPharmacy & { distance_meters: number })[];
   outsideRadiusFallback: boolean;
+  effectiveRadiusKm: number;
+  autoExpandedRadius: boolean;
 } {
   const openPharmacies = pharmacies
     .filter((p) => p.is_open)
@@ -283,21 +289,30 @@ export function filterNearbyPharmaciesWithFallback(
     }))
     .sort((a, b) => a.distance_meters - b.distance_meters);
 
-  const radiusMeters = Math.max(0.1, radiusKm) * 1000;
-  const withinRadius = openPharmacies.filter(
-    (p) => p.distance_meters <= radiusMeters
-  );
+  const requestedRadius = Math.max(0.1, radiusKm);
+  const candidateRadii = [requestedRadius];
+  if (requestedRadius < 3) candidateRadii.push(3);
+  if (requestedRadius < 5) candidateRadii.push(5);
 
-  if (withinRadius.length > 0) {
-    return {
-      pharmacies: withinRadius,
-      outsideRadiusFallback: false,
-    };
+  for (const rKm of candidateRadii) {
+    const withinR = openPharmacies.filter(
+      (p) => p.distance_meters <= rKm * 1000
+    );
+    if (withinR.length > 0) {
+      return {
+        pharmacies: withinR,
+        outsideRadiusFallback: false,
+        effectiveRadiusKm: rKm,
+        autoExpandedRadius: rKm > requestedRadius,
+      };
+    }
   }
 
   return {
     pharmacies: openPharmacies.slice(0, 5),
     outsideRadiusFallback: openPharmacies.length > 0,
+    effectiveRadiusKm: Math.max(requestedRadius, 5),
+    autoExpandedRadius: true,
   };
 }
 

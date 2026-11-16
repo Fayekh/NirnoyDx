@@ -965,12 +965,12 @@ export function PharmacyPartnerMode({
                           )}
                         </div>
 
-                        {/* Quick Manual Status Override Row */}
-                        <div className="flex items-center gap-1.5 pt-1 border-t border-[#E4EAE6]">
-                          <span className="text-[10px] text-[#64706A] mr-auto">
+                        {/* Quick Manual Status Override Row (Pharmacist Mistake Undo) */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[#E4EAE6]">
+                          <span className="text-[11px] font-semibold text-[#133829] mr-auto">
                             {language === 'bn'
-                              ? 'স্টক পরিবর্তন:'
-                              : 'Update stock:'}
+                              ? 'স্ট্যাটাস পরিবর্তন করুন:'
+                              : 'Change Status:'}
                           </span>
                           {RESPONSE_BUTTONS.map((btn) => {
                             const isCurrent = row.status === btn.status;
@@ -982,7 +982,7 @@ export function PharmacyPartnerMode({
                                   void handlePharmacistRespond(row, btn.status)
                                 }
                                 className={cn(
-                                  'px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer',
+                                  'px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer',
                                   isCurrent
                                     ? 'bg-[#133829] text-white border-[#133829]'
                                     : 'bg-white text-[#53645C] border-[#E4EAE6] hover:text-[#111815]'

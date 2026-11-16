@@ -22,14 +22,25 @@ import {
 import {
   generateWithFallback,
   getModelRotationQueue,
+  safeParseGeminiJson,
   type AdaptiveThinkingLevel,
 } from '@/lib/gemini-client';
+import {
+  validateCombinedPayloadSize,
+  FILE_TOO_LARGE_MESSAGE_EN,
+} from '@/lib/media-preprocessor';
 
 const GEMINI_CLINICAL_STEP_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
     isComplete: { type: Type.BOOLEAN },
     redFlagShortCircuit: { type: Type.BOOLEAN },
+    isIrrelevantPhoto: { type: Type.BOOLEAN },
+    extractedPrescriptionMedicines: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    doctorDiagnosisOnPad: { type: Type.STRING },
     chiefComplaints: {
       type: Type.ARRAY,
       items: {
@@ -125,14 +136,32 @@ function buildAdaptiveClinicalSystemPrompt(): string {
   return `You are an elite Bangladeshi Clinical History, Triage & Doctor Case Sheet Engine trained on standard Bangladeshi MBBS clinical history-taking protocols (Rajshahi Medical College / DMCH / BSMMU format).
 
 YOUR MISSION:
-1. Read all uploaded test report values (blood tests, USG, X-ray), visible physical signs from photos (skin rash, wound, swelling, eye, nail) or silent video check (facial droop/weakness, hand tremor, breathing effort), and written/spoken symptoms together in one unified pass.
-2. SYMPTOM REPHRASING (CRITICAL): Patients often describe their problems in a cluttered, informal, or conversational way (in English, Bangla, or Banglish) or via voice audio. You MUST rephrase their issues into clear, well-structured, patient-friendly symptom items in chiefComplaints (e.g., turning "amar 2 din dhore pet জ্বালাপোড়া আর বমি ভাব" into [{ symptom: "Burning pain and gas in upper stomach", duration: "2 days" }, { symptom: "Nausea and vomiting", duration: "2 days" }]). Never return an empty chiefComplaints array or blank symptom strings.
-3. Populate visualFindings for any visible physical signs in photos or video (plain patient-friendly findingEn/findingBn + standard medical English clinicalObservationEn).
-4. Populate extractedLabValues for any printed medical test report numbers in the uploaded photos (testName, value, unit, flag: NORMAL | HIGH | LOW | CRITICAL, and simple summaryEn/summaryBn).
-5. NEVER re-ask anything already present in the patient's statement, uploaded reports/photos, answered rounds, or persistent MemberProfile (age, sex, conditions, allergies, regularMedications, baselineLabNotes, backgroundVault).
-6. CRITICAL NON-ASSUMPTION RULE: NEVER fabricate or assume any clinical detail, symptom duration, or pertinent negative. If duration was not stated, set duration to "Not specified (assumed recent onset)".
-7. EMERGENCY SHORT-CIRCUIT: If emergency warning signs are detected (such as sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, or blood vomiting), skip follow-up questions by setting isComplete = true and redFlagShortCircuit = true immediately.
-8. Otherwise, ask at most 2–3 simple tap-based follow-up questions (max 3 rounds) only when critical clinical details are missing.`;
+1. Read all uploaded test report values (blood tests, USG, X-ray), visible physical signs from photos (skin rash, wound, swelling, eye, nail), prescription pads/medicine strips, or silent video check (facial droop/weakness, hand tremor, breathing effort), and written/spoken symptoms together in one unified pass.
+2. IRRELEVANT / WRONG PHOTO CHECK & PRESCRIPTION IN CHECK-UP:
+   - Verify whether any uploaded image actually shows a physical symptom, medical test report, prescription, or medicine strip.
+   - If the uploaded photo(s) are completely unrelated (e.g., selfie with no visible symptom, scenery, random object, blank page), set isIrrelevantPhoto = true.
+   - If the user uploaded a prescription pad or medicine strip inside Check-Up, extract the prescribed medicine names + strengths into extractedPrescriptionMedicines (e.g., ["Sergel 20mg", "Napa Extend 665mg"]) and any diagnosis/complaints written on the prescription into doctorDiagnosisOnPad and chiefComplaints.
+3. SYMPTOM REPHRASING & TOP 2–3 FOCUS (CRITICAL): Patients often describe their problems in a cluttered, informal, or conversational way (in English, Bangla, or Banglish) or via voice audio. Rephrase their issues into clear, well-structured, patient-friendly symptom items in chiefComplaints focused on the top 2 or 3 main issues in the order they started, with no extra brag.
+4. REQUIRED FLOW CHECKS:
+   - Who is Answering: Record whether the check-up is for the user themselves or for a child, elderly parent, or family member.
+   - Clarify Vague Words: If the user mentions "dizziness", "indigestion", "allergy", or "fits/blackouts", ask a single tap question to clarify what happened (e.g., room spinning vs. feeling faint; chest burning vs. upper stomach pain; visible rash/swelling vs. nausea).
+   - Daily Activity Impact: Ask how much the problem limits daily life (normal routine, trouble walking/working, or resting in bed).
+   - Complete Medicine & Allergy Check (Saved to Profile): Ask about regular medicines—explicitly reminding the user to include inhalers, drops, and skin creams alongside tablets—and whether they ever miss doses. Ask about any over-the-counter, herbal, homeopathic, or vitamin remedies taken for this illness. When recording allergies, clarify whether it caused a skin rash/swelling or stomach upset.
+5. OPTIONAL QUESTIONS (ASKED ONLY WHEN TRIGGERED — MAX 3 ROUNDS TOTAL):
+   - Pain Details (Only if pain, tightness, or burning is present): Location, sudden vs. gradual start, feeling (sharp, dull, burning, crushing), spreading to neck/shoulder/back/leg, constant vs. coming and going, what worsens or eases it, and severity (1–10).
+   - Targeted Body-System Check (Only for the matching complaint): Chest/Heart, Breathing/Cough, Stomach/Bowel, Urinary, Joints/Muscles, Hormones/Sugar, Nerves/Brain.
+   - Weight Loss & Tiredness (Only if >1 week, repeated infections, or chest/stomach issues).
+   - Work & Dust/Chemical Exposure (Only on breathing issues, hand rashes, hearing loss, or joint/back strain).
+   - Tobacco & Alcohol (Smoking/paan/jorda/secondhand smoke only on lung/heart/stomach/mouth; alcohol only on liver/stomach/nerve/injury).
+   - Recent Travel (Only on unexplained fever, diarrhea, or jaundice).
+   - Home Support & Stairs (Only for elderly patients, severe illness, or breathing/walking limits).
+   - Family & Household Illness (Only for chronic family conditions or when someone else at home is sick).
+   - Female Period & Pregnancy Check (Only for females aged 12–50 with stomach/pelvic pain, weakness, urinary symptoms, or before medicine guidance).
+   - Personal / Intimate Questions (Only when urinary/genital symptoms directly require it; ask permission first and provide a Skip option).
+6. Populate visualFindings for any visible physical signs in photos or video and extractedLabValues for any printed medical test report numbers.
+7. NEVER re-ask anything already present in the patient's statement, uploaded reports/photos, answered rounds, or persistent MemberProfile.
+8. CRITICAL NON-ASSUMPTION RULE: NEVER fabricate or assume any clinical detail, symptom duration, or pertinent negative.
+9. EMERGENCY SHORT-CIRCUIT: If emergency warning signs are detected (such as sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, or blood vomiting), skip follow-up questions by setting isComplete = true and redFlagShortCircuit = true immediately.`;
 }
 
 function getSupabaseServerClient() {
@@ -151,6 +180,18 @@ function getSupabaseServerClient() {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as ClinicalTriageRequestPayload;
+    const sizeCheck = validateCombinedPayloadSize({
+      photos: body.photos,
+      silentVideo: body.silentVideo,
+      voiceAudio: body.voiceAudio,
+    });
+    if (!sizeCheck.valid) {
+      return NextResponse.json(
+        { error: sizeCheck.errorEn || FILE_TOO_LARGE_MESSAGE_EN },
+        { status: 413 }
+      );
+    }
+
     const statementText = (
       body.symptomsText ??
       body.initialStatement ??
@@ -219,7 +260,7 @@ CURRENT CHECK-UP STATE:
 - Round Answers: ${JSON.stringify(body.roundAnswers || [], null, 2)}
 - Baseline Extracted HPI: ${JSON.stringify(deterministicResult.hpiStructured, null, 2)}
 
-Analyze any attached photos (affected body area + medical test reports) and silent video together with the symptoms and patient profile.`;
+Analyze any attached photos (affected body area + medical test reports + prescriptions) and silent video together with the symptoms and patient profile.`;
 
     const contentsParts: Array<Record<string, unknown>> = [{ text: promptText }];
 
@@ -277,15 +318,33 @@ Analyze any attached photos (affected body area + medical test reports) and sile
         },
       });
 
-      const parsed = JSON.parse(rawText) as {
+      const parsed = safeParseGeminiJson<{
         isComplete?: boolean;
         redFlagShortCircuit?: boolean;
+        isIrrelevantPhoto?: boolean;
+        extractedPrescriptionMedicines?: string[];
+        doctorDiagnosisOnPad?: string;
         chiefComplaints?: { symptom: string; duration: string }[];
         visualFindings?: VisualClinicalFinding[];
         extractedLabValues?: ExtractedLabReportValue[];
         nextQuestions?: ClinicalTriageResponsePayload['nextQuestions'];
         hpiClinicalProseOverride?: string;
-      };
+      }>(rawText, {});
+
+      const mergedExtractedPrescriptionMedicines = Array.from(
+        new Set([
+          ...(body.accumulatedState?.extractedPrescriptionMedicines || []),
+          ...(Array.isArray(parsed.extractedPrescriptionMedicines)
+            ? parsed.extractedPrescriptionMedicines
+                .map((m) => String(m || '').trim())
+                .filter(Boolean)
+            : []),
+        ])
+      );
+      const mergedDoctorDiagnosisOnPad =
+        (parsed.doctorDiagnosisOnPad || '').trim() ||
+        body.accumulatedState?.doctorDiagnosisOnPad ||
+        undefined;
 
       const deterministicHadAssumedDuration =
         deterministicResult.chiefComplaints.some((c) => c.durationAssumed);
@@ -328,6 +387,26 @@ Analyze any attached photos (affected body area + medical test reports) and sile
           : []),
       ];
 
+      // If user uploaded an unrelated photo (selfie, scenery, blank page) with no medical content
+      if (
+        parsed.isIrrelevantPhoto &&
+        !statementText &&
+        mergedVisualFindings.length === 0 &&
+        mergedLabValues.length === 0 &&
+        mergedExtractedPrescriptionMedicines.length === 0
+      ) {
+        return NextResponse.json({
+          ...deterministicResult,
+          isComplete: false,
+          isIrrelevantPhoto: true,
+          irrelevantPhotoWarningEn:
+            "We couldn't find any medicine, report, or symptom in this photo. Please upload a clear photo of your prescription, medicine strip, or affected area.",
+          irrelevantPhotoWarningBn:
+            'আমরা এই ছবিতে কোনো ঔষধ, টেস্ট রিপোর্ট বা শারীরিক লক্ষণ খুঁজে পাইনি। অনুগ্রহ করে আপনার প্রেসক্রিপশন, ঔষধের পাতা বা আক্রান্ত স্থানের স্পষ্ট ছবি আপলোড করুন।',
+          modelUsed,
+        });
+      }
+
       const rawMergedChiefComplaints =
         validParsedChiefComplaints.length > 0
           ? validParsedChiefComplaints.map((c) => ({
@@ -340,7 +419,12 @@ Analyze any attached photos (affected body area + medical test reports) and sile
           : deterministicResult.chiefComplaints;
 
       const mergedChiefComplaints = rephraseAndEnsureChiefComplaints({
-        statement: statementText,
+        statement:
+          statementText ||
+          mergedDoctorDiagnosisOnPad ||
+          (mergedExtractedPrescriptionMedicines.length > 0
+            ? `Uploaded prescription (${mergedExtractedPrescriptionMedicines.slice(0, 3).join(', ')})`
+            : ''),
         chiefComplaints: rawMergedChiefComplaints,
         hpi: deterministicResult.hpiStructured,
         visualFindings: mergedVisualFindings,
@@ -348,6 +432,18 @@ Analyze any attached photos (affected body area + medical test reports) and sile
         hasVoiceAudio: Boolean(body.voiceAudio?.base64Data),
         hasPhotos: Boolean(body.photos && body.photos.length > 0),
       });
+
+      // If prescription medicines were found on an uploaded prescription in Check-Up, add them to episode medications
+      if (mergedExtractedPrescriptionMedicines.length > 0) {
+        deterministicResult.hpiStructured.episodeSelfMedication = Array.from(
+          new Set([
+            ...deterministicResult.hpiStructured.episodeSelfMedication.filter(
+              (m) => !/none/i.test(m)
+            ),
+            ...mergedExtractedPrescriptionMedicines,
+          ])
+        );
+      }
 
       // Auto-save newly read lab report values into member's saved lab notes
       const mergedProfileUpdates = {
@@ -370,7 +466,10 @@ Analyze any attached photos (affected body area + medical test reports) and sile
         memberProfile: workingProfile,
         episodeMedications:
           deterministicResult.hpiStructured.episodeSelfMedication,
-        recentlyVerifiedMedicines: body.recentlyVerifiedMedicines,
+        recentlyVerifiedMedicines: [
+          ...(body.recentlyVerifiedMedicines || []),
+          ...mergedExtractedPrescriptionMedicines,
+        ],
       });
 
       const isEmergencyRedFlag =
@@ -413,6 +512,11 @@ Analyze any attached photos (affected body area + medical test reports) and sile
             visualFindings: mergedVisualFindings,
             extractedLabValues: mergedLabValues,
             medicineReactionAlert,
+            extractedPrescriptionMedicines:
+              mergedExtractedPrescriptionMedicines.length > 0
+                ? mergedExtractedPrescriptionMedicines
+                : undefined,
+            doctorDiagnosisOnPad: mergedDoctorDiagnosisOnPad,
           }
         );
       }
@@ -433,6 +537,18 @@ Analyze any attached photos (affected body area + medical test reports) and sile
           mergedVisualFindings.length > 0 ? mergedVisualFindings : undefined,
         extractedLabValues:
           mergedLabValues.length > 0 ? mergedLabValues : undefined,
+        extractedPrescriptionMedicines:
+          mergedExtractedPrescriptionMedicines.length > 0
+            ? mergedExtractedPrescriptionMedicines
+            : undefined,
+        doctorDiagnosisOnPad: mergedDoctorDiagnosisOnPad,
+        isIrrelevantPhoto: Boolean(parsed.isIrrelevantPhoto),
+        irrelevantPhotoWarningEn: parsed.isIrrelevantPhoto
+          ? "We couldn't find any medicine, report, or symptom in this photo. Please upload a clear photo of your prescription, medicine strip, or affected area."
+          : undefined,
+        irrelevantPhotoWarningBn: parsed.isIrrelevantPhoto
+          ? 'আমরা এই ছবিতে কোনো ঔষধ, টেস্ট রিপোর্ট বা শারীরিক লক্ষণ খুঁজে পাইনি। অনুগ্রহ করে আপনার প্রেসক্রিপশন, ঔষধের পাতা বা আক্রান্ত স্থানের স্পষ্ট ছবি আপলোড করুন।'
+          : undefined,
         medicineReactionAlert: medicineReactionAlert || null,
         modelUsed,
       };

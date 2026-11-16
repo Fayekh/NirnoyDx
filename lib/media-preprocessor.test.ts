@@ -117,3 +117,27 @@ test('formatBytes, stripDataUrlPrefix, and detectSlotHintFromFilename work deter
     'Prescription (প্রেসক্রিপশন)'
   );
 });
+
+test('validateCombinedPayloadSize enforces 3.2 MB combined limit and returns clear patient message', async () => {
+  const {
+    validateCombinedPayloadSize,
+    FILE_TOO_LARGE_MESSAGE_EN,
+    MAX_COMBINED_PAYLOAD_BYTES,
+  } = await import('./media-preprocessor');
+
+  const smallRes = validateCombinedPayloadSize(
+    [{ compressedSizeBytes: 250 * 1024 }, { compressedSizeBytes: 300 * 1024 }],
+    undefined,
+    'en'
+  );
+  assert.equal(smallRes.valid, true);
+
+  const oversizedRes = validateCombinedPayloadSize(
+    [{ compressedSizeBytes: MAX_COMBINED_PAYLOAD_BYTES + 1024 }],
+    undefined,
+    'en'
+  );
+  assert.equal(oversizedRes.valid, false);
+  assert.equal(oversizedRes.errorMessage, FILE_TOO_LARGE_MESSAGE_EN);
+});
+

@@ -486,3 +486,183 @@ test('rephraseAndEnsureChiefComplaints rephrases cluttered patient statements an
   assert.equal(fallback.length, 1);
   assert.equal(fallback[0].symptom, 'General symptom & health check-up');
 });
+
+test('Required vs. Optional Clinical History Rules: top 3 chronological focus, vague word clarification, daily activity impact, complete medicines/allergies, and permission gate', () => {
+  // 1. Top 3 chronological focus when patient lists many complaints
+  const manyComplaints = rephraseClutteredSymptomText(
+    'First I had headache, then fever, then cough, then nausea, then joint pain'
+  );
+  assert.equal(manyComplaints[0], 'Headache');
+  assert.equal(manyComplaints[1], 'Fever');
+  assert.equal(manyComplaints[2], 'Cough and cold');
+
+  const cappedComplaints = rephraseAndEnsureChiefComplaints({
+    statement:
+      'First I had headache, then fever, then cough, then nausea, then joint pain for 3 days',
+    chiefComplaints: [],
+  });
+  assert.equal(cappedComplaints.length, 3);
+  assert.equal(cappedComplaints[0].symptom, 'Headache');
+  assert.equal(cappedComplaints[1].symptom, 'Fever');
+  assert.equal(cappedComplaints[2].symptom, 'Cough and cold');
+
+  // 2. Vague word ("dizziness") + unconfirmed daily activity & medicine/allergy check
+  const elderlyProfile = normalizeToMemberProfile({
+    id: 'elderly-1',
+    name: 'Abdul Karim',
+    age: 68,
+    sex: 'Male',
+    conditionsConfirmedNone: true,
+    surgeriesConfirmedNone: true,
+    regularMedsConfirmedNone: false,
+    allergiesConfirmedNone: false,
+  });
+
+  const round1 = runDeterministicAdaptiveTriageStep({
+    memberProfile: elderlyProfile,
+    initialStatement: 'Dizziness since yesterday morning',
+    informant: 'Relative / Family member (answering for elderly parent)',
+    currentRound: 0,
+    language: 'en',
+  });
+
+  assert.equal(round1.isComplete, false);
+  const round1Ids = round1.nextQuestions.map((q) => q.id);
+  // Should ask to clarify vague word "dizziness" and daily activity impact
+  assert.ok(round1Ids.includes('q_clarify_dizziness'));
+  assert.ok(round1Ids.includes('q_daily_activity_impact'));
+
+  // 3. Intimate question permission gate for urinary/genital symptoms
+  const urinaryProfile = normalizeToMemberProfile({
+    id: 'u-1',
+    name: 'Salma',
+    age: 29,
+    sex: 'Female',
+    conditionsConfirmedNone: true,
+    surgeriesConfirmedNone: true,
+    regularMedsConfirmedNone: true,
+    allergiesConfirmedNone: true,
+    backgroundVault: {
+      ...normalizeToMemberProfile({ id: 'tmp', name: 'tmp', age: 29, sex: 'Female' })
+        .backgroundVault,
+      femaleHistory: {
+        lmpDate: '2 weeks ago',
+        cycleRegularity: 'Regular',
+        flowDurationDays: '4 days',
+      },
+    },
+  });
+
+  const urinaryStep = runDeterministicAdaptiveTriageStep({
+    memberProfile: urinaryProfile,
+    initialStatement: 'Frequent urination for 3 days',
+    informant: 'Self (Patient)',
+    currentRound: 1,
+    roundAnswers: [
+      {
+        questionId: 'q_daily_activity_impact',
+        targetField: 'hpi.dailyActivityImpact',
+        targetTier: 'HPI',
+        selectedValues: ['Normal routine'],
+      },
+      {
+        questionId: 'q_episode_self_med',
+        targetField: 'episodeSelfMedication',
+        targetTier: 'HPI',
+        selectedValues: ['None taken yet'],
+      },
+    ],
+    language: 'en',
+  });
+
+  const intimateQ = urinaryStep.nextQuestions.find(
+    (q) => q.id === 'q_personal_intimate'
+  );
+  assert.ok(intimateQ);
+  assert.equal(intimateQ!.requiresPermissionFirst, true);
+  assert.ok(
+    intimateQ!.permissionPromptEn?.includes(
+      'Because of your symptoms, I need to ask a few personal questions—is that okay?'
+    )
+  );
+
+  // 4. Final Case Sheet generation records informant, clarified symptoms, daily activity impact, inhalers/creams, adherence, allergy reaction type, and patient main concern
+  const completedStep = runDeterministicAdaptiveTriageStep({
+    memberProfile: elderlyProfile,
+    initialStatement: 'Dizziness since yesterday morning',
+    informant: 'Relative / Family member (answering for elderly parent)',
+    patientMainConcern: 'Worried about a minor stroke or blood pressure drop',
+    currentRound: 2,
+    forceComplete: true,
+    roundAnswers: [
+      {
+        questionId: 'q_clarify_dizziness',
+        targetField: 'hpi.clarifyVague',
+        targetTier: 'HPI',
+        selectedValues: ['Feeling faint / lightheaded on standing'],
+      },
+      {
+        questionId: 'q_daily_activity_impact',
+        targetField: 'hpi.dailyActivityImpact',
+        targetTier: 'HPI',
+        selectedValues: ['Trouble walking or working'],
+      },
+      {
+        questionId: 'q_profile_complete_medicines',
+        targetField: 'profile.completeMedicines',
+        targetTier: 'PROFILE',
+        selectedValues: [
+          'Uses inhaler, drops, or medicated skin cream',
+          'Sometimes misses regular medicine doses',
+        ],
+      },
+      {
+        questionId: 'q_profile_allergies',
+        targetField: 'profile.allergies',
+        targetTier: 'PROFILE',
+        selectedValues: [
+          'True allergy (skin rash/hives): Penicillin / Sulfa',
+        ],
+      },
+    ],
+    language: 'en',
+  });
+
+  assert.equal(completedStep.isComplete, true);
+  const sheet = completedStep.caseSheet!;
+  assert.equal(
+    sheet.hpiStructured.informant,
+    'Relative / Family member (answering for elderly parent)'
+  );
+  assert.ok(
+    sheet.hpiStructured.clarifiedSymptoms.includes(
+      'Feeling faint / lightheaded on standing'
+    )
+  );
+  assert.equal(
+    sheet.hpiStructured.dailyActivityImpact,
+    'Trouble walking or working'
+  );
+  assert.equal(
+    sheet.hpiStructured.patientMainConcern,
+    'Worried about a minor stroke or blood pressure drop'
+  );
+  assert.ok(sheet.hpiClinicalProse.includes('History provided by'));
+  assert.ok(sheet.hpiClinicalProse.includes('Daily activity impact'));
+  assert.ok(sheet.hpiClinicalProse.includes("Patient's main concern"));
+  assert.ok(
+    completedStep.profileAutoUpdates.topicalInhalerDropsMedsToAdd?.includes(
+      'Uses inhaler, drops, or medicated skin cream'
+    )
+  );
+  assert.equal(
+    completedStep.profileAutoUpdates.medicationAdherence,
+    'Sometimes misses regular medicine doses'
+  );
+  assert.ok(
+    completedStep.profileAutoUpdates.allergyReactionDetails?.includes(
+      'True allergy'
+    )
+  );
+});
+

@@ -411,3 +411,63 @@ export async function generateWithFallback(
     new Error('All 5 free-tier Gemini models in cascade failed or timed out.')
   );
 }
+
+/**
+ * Safely strips Markdown code fences (e.g. ```json ... ``` or ``` ... ```)
+ * and surrounding whitespace before JSON parsing so fallback models that wrap
+ * JSON in markdown fences never crash JSON.parse.
+ */
+export function stripMarkdownJsonFences(rawText: string): string {
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) return '{}';
+
+  const fencedMatch = trimmed.match(/^```(?:json|JSON)?\s*([\s\S]*?)\s*```$/);
+  if (fencedMatch && fencedMatch[1]) {
+    return fencedMatch[1].trim();
+  }
+
+  // Handle cases where model prefixes/suffixes prose around a fenced block
+  const embeddedFence = trimmed.match(/```(?:json|JSON)?\s*([\s\S]*?)\s*```/);
+  if (embeddedFence && embeddedFence[1]) {
+    return embeddedFence[1].trim();
+  }
+
+  // If there is leading/trailing non-JSON text around an object or array, extract it cleanly
+  const firstBrace = trimmed.indexOf('{');
+  const firstBracket = trimmed.indexOf('[');
+  if (
+    firstBrace !== -1 &&
+    (firstBracket === -1 || firstBrace < firstBracket)
+  ) {
+    const lastBrace = trimmed.lastIndexOf('}');
+    if (lastBrace > firstBrace) {
+      return trimmed.slice(firstBrace, lastBrace + 1).trim();
+    }
+  } else if (firstBracket !== -1) {
+    const lastBracket = trimmed.lastIndexOf(']');
+    if (lastBracket > firstBracket) {
+      return trimmed.slice(firstBracket, lastBracket + 1).trim();
+    }
+  }
+
+  return trimmed;
+}
+
+/**
+ * Parses Gemini output text into JSON after safely stripping markdown code fences.
+ */
+export function safeParseGeminiJson<T = unknown>(
+  rawText: string,
+  fallbackValue?: T
+): T {
+  const cleaned = stripMarkdownJsonFences(rawText);
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch (err) {
+    if (fallbackValue !== undefined) {
+      return fallbackValue;
+    }
+    throw err;
+  }
+}
+

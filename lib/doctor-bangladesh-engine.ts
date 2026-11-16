@@ -1135,8 +1135,8 @@ export async function detectLiveUserDivisionAndCoords(
   return {
     coords: { lat: fallbackCity.centerLat, lng: fallbackCity.centerLng },
     cityMeta: fallbackCity,
-    areaLabelEn: `${fallbackCity.labelEn} District`,
-    areaLabelBn: `${fallbackCity.labelBn} জেলা`,
+    areaLabelEn: fallbackCity.labelEn,
+    areaLabelBn: fallbackCity.labelBn,
     source: 'fallback',
   };
 }
@@ -1804,14 +1804,87 @@ export function resolveLocationCoordinatesAndDistance(
   const finalLng = Number((baseLng + offset.dLng).toFixed(6));
 
   const distanceMeters =
-    typeof patientLat === 'number' && typeof patientLng === 'number'
+    typeof patientLat === 'number' &&
+    typeof patientLng === 'number' &&
+    Number.isFinite(patientLat) &&
+    Number.isFinite(patientLng)
       ? computeHaversineDistanceMeters(patientLat, patientLng, finalLat, finalLng)
       : undefined;
 
   return {
     lat: finalLat,
     lng: finalLng,
-    distanceMeters,
+    distanceMeters:
+      typeof distanceMeters === 'number' && Number.isFinite(distanceMeters)
+        ? distanceMeters
+        : undefined,
     osmMatched: false,
   };
 }
+
+/**
+ * Returns the parent specialty fallback (`GENERAL_SURGERY` for surgical subspecialties,
+ * `INTERNAL_MEDICINE` for medical subspecialties) when a specific `{specialtySlug}-{citySlug}`
+ * page on `doctorbangladesh.com` returns 404 or zero doctors in smaller districts.
+ */
+export function getParentSpecialtyFallbackKey(
+  specialtyKey: SpecialtyKey
+): SpecialtyKey {
+  const surgicalSpecialties: SpecialtyKey[] = [
+    'GENERAL_SURGERY',
+    'HEPATOBILIARY_SURGERY',
+    'COLORECTAL_SURGERY',
+    'ORTHOPEDICS',
+    'ENT',
+    'OPHTHALMOLOGY',
+    'NEUROSURGERY',
+    'UROLOGY',
+    'GYNECOLOGY',
+    'DENTISTRY',
+  ];
+  if (surgicalSpecialties.includes(specialtyKey)) {
+    return 'GENERAL_SURGERY';
+  }
+  return 'INTERNAL_MEDICINE';
+}
+
+/**
+ * Builds the multi-step fallback URL list for `doctorbangladesh.com` when a smaller district
+ * returns 404 or zero doctors for `{specialtySlug}-{citySlug}`:
+ * 1. Parent specialty in the same city/district (`medicine-specialist-{citySlug}` or `general-surgeon-{citySlug}`)
+ * 2. Requested specialty in `dhaka` (`{specialtySlug}-dhaka`)
+ */
+export function buildDoctorBangladeshFallbackUrls(
+  specialtyKey: SpecialtyKey,
+  citySlug: DoctorBangladeshCitySlug
+): {
+  parentSpecialtyKey: SpecialtyKey;
+  parentCityUrls: string[];
+  dhakaSpecialtyUrl: string;
+} {
+  const parentSpecialtyKey = getParentSpecialtyFallbackKey(specialtyKey);
+  const parentSpecMeta =
+    SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG[parentSpecialtyKey] ||
+    SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG.INTERNAL_MEDICINE;
+  const requestedSpecMeta =
+    SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG[specialtyKey] ||
+    SPECIALTY_TO_DOCTOR_BANGLADESH_SLUG.INTERNAL_MEDICINE;
+  const cityMeta = getCityHubMetadata(citySlug);
+
+  const parentCityUrls =
+    parentSpecialtyKey !== specialtyKey
+      ? cityMeta.urlSlugsToTry.map(
+          (uSlug) =>
+            `https://www.doctorbangladesh.com/${parentSpecMeta.slug}-${uSlug}/`
+        )
+      : [];
+
+  const dhakaSpecialtyUrl = `https://www.doctorbangladesh.com/${requestedSpecMeta.slug}-dhaka/`;
+
+  return {
+    parentSpecialtyKey,
+    parentCityUrls,
+    dhakaSpecialtyUrl,
+  };
+}
+

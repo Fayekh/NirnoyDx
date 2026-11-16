@@ -188,7 +188,7 @@ export function PharmacyRadarDrawer({
     'সাহেব বাজার, রাজশাহী'
   );
   const [isLocatingGps, setIsLocatingGps] = useState<boolean>(false);
-  const [radiusKm, setRadiusKm] = useState<number>(1.5);
+  const [radiusKm, setRadiusKm] = useState<number>(1);
   const [pharmacies, setPharmacies] = useState<RadarPharmacyItem[]>([]);
   const [selectedPharmacyId, setSelectedPharmacyId] = useState<string | null>(
     null
@@ -197,6 +197,7 @@ export function PharmacyRadarDrawer({
   const [isPingingAll, setIsPingingAll] = useState<boolean>(false);
   const [pingingPharmacyIds, setPingingPharmacyIds] = useState<string[]>([]);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const cleanBrandName = useMemo(
     () => sanitizeClinicalText(medicine?.brandName || '', 80),
@@ -251,6 +252,20 @@ export function PharmacyRadarDrawer({
         if (Array.isArray(data.pharmacies)) {
           setPharmacies(data.pharmacies);
         }
+        if (
+          typeof data.effectiveRadiusKm === 'number' &&
+          data.autoExpandedRadius &&
+          data.effectiveRadiusKm > targetRadius
+        ) {
+          setRadiusKm(data.effectiveRadiusKm);
+          if (!silent) {
+            setStatusFeedback(
+              language === 'bn'
+                ? `১ কি.মি.-এর মধ্যে কোনো খোলা ফার্মেসি না থাকায় স্বয়ংক্রিয়ভাবে ${data.effectiveRadiusKm} কি.মি. পর্যন্ত অনুসন্ধান বাড়ানো হয়েছে।`
+                : `No open pharmacies within ${targetRadius} km — expanded search to ${data.effectiveRadiusKm} km.`
+            );
+          }
+        }
         if (data.locationNameEn && !silent) {
           setLocationLabelEn(data.locationNameEn);
         }
@@ -265,7 +280,7 @@ export function PharmacyRadarDrawer({
         }
       }
     },
-    [medicine]
+    [medicine, language]
   );
 
   const requestUserGps = useCallback(
@@ -400,7 +415,7 @@ export function PharmacyRadarDrawer({
     [medicine]
   );
 
-  // Live Supabase Realtime Subscription + Cross-Tab BroadcastChannel + Poll Sync
+  // Live Supabase Realtime Subscription + Cross-Tab BroadcastChannel + 15s Fallback Poll + Tab Focus Re-Sync + 1s Timer Tick
   useEffect(() => {
     if (!isOpen || !medicine?.brandName) return;
 
@@ -431,11 +446,25 @@ export function PharmacyRadarDrawer({
 
     const pollInterval = window.setInterval(() => {
       void fetchRadarPharmacies(coords.lat, coords.lng, radiusKm, true);
-    }, 3500);
+    }, 15000);
+
+    const tickInterval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+        void fetchRadarPharmacies(coords.lat, coords.lng, radiusKm, true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       unsubLocal();
       window.clearInterval(pollInterval);
+      window.clearInterval(tickInterval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (supabase && channel) {
         void supabase.removeChannel(channel);
       }
@@ -634,9 +663,9 @@ export function PharmacyRadarDrawer({
               </div>
 
               <div className="flex items-center gap-2">
-                {/* Radius Switcher (1.5km | 3km | 10km) */}
+                {/* Radius Switcher (1km | 3km | 5km) */}
                 <div className="inline-flex items-center rounded-xl bg-[#F4F6F4] p-1 border border-[#E4EAE6]">
-                  {[1.5, 3, 10].map((r) => (
+                  {[1, 3, 5].map((r) => (
                     <button
                       key={r}
                       type="button"
@@ -805,16 +834,59 @@ export function PharmacyRadarDrawer({
                           </span>
                         </div>
 
-                        {/* Bottom Action Row: Verified Timestamp + Ask Stock / Call */}
+                        {/* Bottom Action Row: Live Timer / Verified Timestamp + Ask Stock / Call */}
                         <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#EFF3F0] text-[12px]">
                           <div className="text-[#64706A] tabular-nums">
                             {statusObj ? (
                               statusObj.status === 'PENDING' ? (
-                                <span>
-                                  {language === 'bn'
-                                    ? 'লাইভ পিং পাঠানো হয়েছে · উত্তরের অপেক্ষায়'
-                                    : 'Ping sent · Waiting for counter response'}
-                                </span>
+                                (() => {
+                                  const elapsedMs = Math.max(
+                                    0,
+                                    nowMs -
+                                      new Date(statusObj.updated_at).getTime()
+                                  );
+                                  const elapsedSeconds = Math.floor(
+                                    elapsedMs / 1000
+                                  );
+                                  const isTimedOut = elapsedSeconds >= 180;
+                                  const mm = Math.floor(elapsedSeconds / 60);
+                                  const ss = elapsedSeconds % 60;
+                                  const timerLabel = `${mm}:${String(ss).padStart(2, '0')}`;
+
+                                  if (isTimedOut) {
+                                    return pharm.phone ? (
+                                      <a
+                                        href={`tel:${pharm.phone}`}
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="inline-flex items-center gap-1.5 text-[#B46914] font-bold hover:underline"
+                                      >
+                                        <Phone className="w-3.5 h-3.5 shrink-0" />
+                                        <span>
+                                          {language === 'bn'
+                                            ? 'এখনও উত্তর আসেনি — সরাসরি কল করতে ট্যাপ করুন'
+                                            : 'No reply yet — tap to call pharmacy directly'}
+                                        </span>
+                                      </a>
+                                    ) : (
+                                      <span className="text-[#B46914] font-semibold">
+                                        {language === 'bn'
+                                          ? 'এখনও উত্তর আসেনি — সরাসরি ফার্মেসিতে যোগাযোগ করুন'
+                                          : 'No reply yet — tap to call pharmacy directly'}
+                                      </span>
+                                    );
+                                  }
+
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 text-[#133829] font-medium">
+                                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                                      <span>
+                                        {language === 'bn'
+                                          ? `উত্তরের অপেক্ষায় (${timerLabel})`
+                                          : `Waiting for reply (${timerLabel})`}
+                                      </span>
+                                    </span>
+                                  );
+                                })()
                               ) : (
                                 <span>
                                   {language === 'bn'

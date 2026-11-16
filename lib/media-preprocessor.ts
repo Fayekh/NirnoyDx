@@ -594,3 +594,230 @@ export async function createSampleDemoImage(
   };
 }
 
+/**
+ * Maximum combined compressed payload size (3.2 MB) to prevent 413 Request Entity Too Large errors.
+ */
+export const MAX_COMBINED_PAYLOAD_BYTES = Math.floor(3.2 * 1024 * 1024); // 3,355,443 bytes
+export const MAX_SINGLE_RAW_IMAGE_BYTES = 25 * 1024 * 1024; // 25 MB raw image before WebP compression
+export const MAX_SINGLE_VIDEO_BYTES = Math.floor(3.0 * 1024 * 1024); // 3.0 MB silent 8s video cap
+
+export const FILE_TOO_LARGE_MESSAGE_EN =
+  'File is too large. Please upload up to 12 photos or a short 8-second clip.';
+export const FILE_TOO_LARGE_MESSAGE_BN =
+  'ফাইলটি অনেক বড়। অনুগ্রহ করে সর্বোচ্চ ১২টি ছবি অথবা ৮ সেকেন্ডের ছোট ভিডিও আপলোড করুন।';
+
+export interface UploadValidationResult {
+  valid: boolean;
+  reason?: 'UNSUPPORTED_TYPE' | 'FILE_TOO_LARGE' | 'PAYLOAD_EXCEEDED';
+  messageEn?: string;
+  messageBn?: string;
+  errorEn?: string;
+  errorBn?: string;
+  errorMessage?: string;
+  totalBytes?: number;
+}
+
+/**
+ * Validates an individual file before processing to reject unsupported file formats or huge raw videos/files.
+ */
+export function validateUploadFileCandidate(
+  file: {
+    type?: string;
+    size?: number;
+    name?: string;
+  },
+  secondArg: 'bn' | 'en' | 'image' | 'video' = 'en'
+): UploadValidationResult {
+  const mime = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  const size = typeof file.size === 'number' ? file.size : 0;
+  const language: 'bn' | 'en' = secondArg === 'bn' ? 'bn' : 'en';
+  const localizedMsg =
+    language === 'bn' ? FILE_TOO_LARGE_MESSAGE_BN : FILE_TOO_LARGE_MESSAGE_EN;
+
+  const isImage =
+    mime.startsWith('image/') ||
+    /\.(jpg|jpeg|png|webp|heic|heif|bmp)$/i.test(name);
+  const isVideo =
+    mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(name);
+
+  if (!isImage && !isVideo) {
+    return {
+      valid: false,
+      reason: 'UNSUPPORTED_TYPE',
+      messageEn: FILE_TOO_LARGE_MESSAGE_EN,
+      messageBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorEn: FILE_TOO_LARGE_MESSAGE_EN,
+      errorBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorMessage: localizedMsg,
+    };
+  }
+
+  if (isVideo && size > MAX_SINGLE_VIDEO_BYTES) {
+    return {
+      valid: false,
+      reason: 'FILE_TOO_LARGE',
+      messageEn: FILE_TOO_LARGE_MESSAGE_EN,
+      messageBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorEn: FILE_TOO_LARGE_MESSAGE_EN,
+      errorBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorMessage: localizedMsg,
+    };
+  }
+
+  if (isImage && size > MAX_SINGLE_RAW_IMAGE_BYTES) {
+    return {
+      valid: false,
+      reason: 'FILE_TOO_LARGE',
+      messageEn: FILE_TOO_LARGE_MESSAGE_EN,
+      messageBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorEn: FILE_TOO_LARGE_MESSAGE_EN,
+      errorBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorMessage: localizedMsg,
+    };
+  }
+
+  return { valid: true, totalBytes: size };
+}
+
+export type MediaPayloadItemLike = {
+  base64Data?: string;
+  base64DataUrl?: string;
+  sizeBytes?: number;
+  compressedSizeBytes?: number;
+};
+
+export type MediaPayloadInput =
+  | MediaPayloadItemLike[]
+  | {
+      photos?: MediaPayloadItemLike[];
+      silentVideo?: { base64Data?: string } | null;
+      voiceAudio?: { base64Data?: string } | null;
+    };
+
+/**
+ * Estimates total binary bytes across compressed photos + optional silent video clip + audio
+ * and enforces the strict 3.2 MB combined limit before sending to API routes.
+ */
+export function validateCombinedPayloadSize(
+  itemsOrBundle: MediaPayloadInput,
+  secondArg?: number | string,
+  language: 'bn' | 'en' = 'en'
+): UploadValidationResult {
+  const maxCount = typeof secondArg === 'number' ? secondArg : 12;
+  const extraVideoBase64 =
+    typeof secondArg === 'string' && secondArg.length > 0
+      ? secondArg
+      : undefined;
+  const localizedMsg =
+    language === 'bn' ? FILE_TOO_LARGE_MESSAGE_BN : FILE_TOO_LARGE_MESSAGE_EN;
+
+  const items: MediaPayloadItemLike[] = Array.isArray(itemsOrBundle)
+    ? itemsOrBundle
+    : Array.isArray(itemsOrBundle.photos)
+      ? itemsOrBundle.photos
+      : [];
+
+  if (items.length > maxCount) {
+    return {
+      valid: false,
+      reason: 'PAYLOAD_EXCEEDED',
+      messageEn: FILE_TOO_LARGE_MESSAGE_EN,
+      messageBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorEn: FILE_TOO_LARGE_MESSAGE_EN,
+      errorBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorMessage: localizedMsg,
+    };
+  }
+
+  let totalBytes = 0;
+  for (const item of items) {
+    if (typeof item.sizeBytes === 'number' && item.sizeBytes > 0) {
+      totalBytes += item.sizeBytes;
+    } else if (
+      typeof item.compressedSizeBytes === 'number' &&
+      item.compressedSizeBytes > 0
+    ) {
+      totalBytes += item.compressedSizeBytes;
+    } else if (
+      typeof item.base64Data === 'string' &&
+      item.base64Data.length > 0
+    ) {
+      const stripped = stripDataUrlPrefix(item.base64Data);
+      totalBytes += Math.ceil((stripped.length * 3) / 4);
+    } else if (
+      typeof item.base64DataUrl === 'string' &&
+      item.base64DataUrl.length > 0
+    ) {
+      const stripped = stripDataUrlPrefix(item.base64DataUrl);
+      totalBytes += Math.ceil((stripped.length * 3) / 4);
+    }
+  }
+
+  if (!Array.isArray(itemsOrBundle)) {
+    const bundleVid = itemsOrBundle.silentVideo?.base64Data;
+    if (bundleVid) {
+      const stripped = stripDataUrlPrefix(bundleVid);
+      totalBytes += Math.ceil((stripped.length * 3) / 4);
+    }
+    const bundleAud = itemsOrBundle.voiceAudio?.base64Data;
+    if (bundleAud) {
+      const stripped = stripDataUrlPrefix(bundleAud);
+      totalBytes += Math.ceil((stripped.length * 3) / 4);
+    }
+  }
+
+  if (extraVideoBase64) {
+    const strippedVid = stripDataUrlPrefix(extraVideoBase64);
+    totalBytes += Math.ceil((strippedVid.length * 3) / 4);
+  }
+
+  if (totalBytes > MAX_COMBINED_PAYLOAD_BYTES) {
+    return {
+      valid: false,
+      reason: 'PAYLOAD_EXCEEDED',
+      messageEn: FILE_TOO_LARGE_MESSAGE_EN,
+      messageBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorEn: FILE_TOO_LARGE_MESSAGE_EN,
+      errorBn: FILE_TOO_LARGE_MESSAGE_BN,
+      errorMessage: localizedMsg,
+      totalBytes,
+    };
+  }
+
+  return { valid: true, totalBytes };
+}
+
+/**
+ * Dynamically detects a supported MediaRecorder video MIME type (`video/webm` or `video/mp4`)
+ * across Android Chrome, desktop browsers, and iOS Safari. Returns null if MediaRecorder is unavailable.
+ */
+export function detectSupportedVideoMimeType(): string | null {
+  if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined') {
+    return null;
+  }
+
+  const candidates = [
+    'video/webm;codecs=vp8',
+    'video/webm;codecs=vp9',
+    'video/webm',
+    'video/mp4;codecs=avc1',
+    'video/mp4',
+  ];
+
+  if (typeof MediaRecorder.isTypeSupported === 'function') {
+    for (const mime of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(mime)) {
+          return mime;
+        }
+      } catch {
+        // Ignore and try next candidate
+      }
+    }
+  }
+
+  return 'video/webm';
+}
+
+

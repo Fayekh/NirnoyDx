@@ -96,7 +96,8 @@ export type VerificationStatus =
   | 'PATIENT_CONTRAINDICATION'
   | 'PRESCRIPTION_ONLY_VERIFIED'
   | 'STRIP_ONLY_IDENTIFIED'
-  | 'UNVERIFIED_DB_MISS';
+  | 'UNVERIFIED_DB_MISS'
+  | 'UNCLEAR_NEED_CONFIRMATION';
 
 export type DispensingVerdictType =
   | 'SAFE_MATCH'
@@ -104,12 +105,14 @@ export type DispensingVerdictType =
   | 'STRENGTH_MISMATCH'
   | 'WRONG_GENERIC_DANGER'
   | 'PATIENT_CONTRAINDICATION'
-  | 'UNVERIFIED_STRIP';
+  | 'UNVERIFIED_STRIP'
+  | 'NEEDS_CONFIRMATION';
 
 export interface DispensingAuditItem {
   id: string;
   status?: VerificationStatus;
   verdict?: DispensingVerdictType;
+  needsConfirmation?: boolean;
   verdictTitleBn?: string;
   verdictTitleEn?: string;
   explanationBn: string;
@@ -173,6 +176,7 @@ export interface ClinicalAuditResponse {
   detectedMode?: string;
   overallStatus?: 'ALL_SAFE' | 'CAUTION_NEEDED' | 'DANGER_ALERT';
   overallSafetyVerdict?: 'ALL_CLEAR' | 'NEEDS_DOCTOR_REVIEW' | 'HIGH_RISK_ALERT';
+  isIrrelevantPhoto?: boolean;
   overallTitleBn?: string;
   overallTitleEn?: string;
   overallSummaryBn?: string;

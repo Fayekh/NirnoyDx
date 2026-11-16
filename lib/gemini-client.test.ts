@@ -163,3 +163,15 @@ test('generateWithFallback retries the same model once without thinkingConfig on
   assert.equal(result.modelUsed, 'gemini-3.8-flash');
   assert.equal(result.retriedWithoutThinkingConfig, true);
 });
+
+test('stripMarkdownJsonFences and safeParseGeminiJson safely strip markdown code fences before JSON.parse', async () => {
+  const { stripMarkdownJsonFences, safeParseGeminiJson } = await import(
+    './gemini-client.ts'
+  );
+  const fenced = '```json\n{"status":"ok","items":[1,2]}\n```';
+  assert.equal(stripMarkdownJsonFences(fenced), '{"status":"ok","items":[1,2]}');
+  const parsed = safeParseGeminiJson<{ status: string; items: number[] }>(fenced);
+  assert.equal(parsed.status, 'ok');
+  assert.deepEqual(parsed.items, [1, 2]);
+});
+

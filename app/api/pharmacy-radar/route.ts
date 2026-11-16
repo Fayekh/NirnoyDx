@@ -106,12 +106,12 @@ export async function GET(req: NextRequest) {
   // Patient Radar Lookup
   const rawLat = Number.parseFloat(sp.get('lat') || '');
   const rawLng = Number.parseFloat(sp.get('lng') || '');
-  const rawRadius = Number.parseFloat(sp.get('radiusKm') || '1.5');
+  const rawRadius = Number.parseFloat(sp.get('radiusKm') || '1');
 
   const lat = Number.isFinite(rawLat) ? rawLat : DEFAULT_PATIENT_COORDS.lat;
   const lng = Number.isFinite(rawLng) ? rawLng : DEFAULT_PATIENT_COORDS.lng;
   const radiusKm =
-    Number.isFinite(rawRadius) && rawRadius > 0 ? rawRadius : 1.5;
+    Number.isFinite(rawRadius) && rawRadius > 0 ? rawRadius : 1;
 
   const brandName = (sp.get('brandName') || '').trim();
   const strength = (sp.get('strength') || '').trim();
@@ -144,7 +144,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // Merge with local seed store so all 1.5km / 3km / 10km radius rings are populated
+  // Merge with local seed store so all 1km / 3km / 5km radius rings are populated
   const mergedPharmaciesById = new Map<string, PublicPharmacy>();
   for (const p of dbPharmacies) {
     mergedPharmaciesById.set(p.id, p);
@@ -161,8 +161,12 @@ export async function GET(req: NextRequest) {
     lng
   );
 
-  const { pharmacies: nearbyPharmacies, outsideRadiusFallback } =
-    filterNearbyPharmaciesWithFallback(candidatePharmacies, lat, lng, radiusKm);
+  const {
+    pharmacies: nearbyPharmacies,
+    outsideRadiusFallback,
+    effectiveRadiusKm,
+    autoExpandedRadius,
+  } = filterNearbyPharmaciesWithFallback(candidatePharmacies, lat, lng, radiusKm);
 
   const pharmacyIds = nearbyPharmacies.map((p) => p.id);
   const stockByPharmacyId = new Map<
@@ -251,10 +255,12 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     pharmacies: enrichedPharmacies,
     outsideRadiusFallback,
+    effectiveRadiusKm,
+    autoExpandedRadius,
     patientCoords: { lat, lng },
     locationNameEn: areaNames.nameEn,
     locationNameBn: areaNames.nameBn,
-    radiusKm,
+    radiusKm: effectiveRadiusKm,
   });
 }
 
