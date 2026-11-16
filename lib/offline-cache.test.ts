@@ -48,6 +48,16 @@ test('cacheMedicinesBatch adds new medicines to the offline vault and searchOffl
   assert.equal(found.length, 1);
   assert.equal(found[0].brandName, 'Coralcal-D');
   assert.equal(found[0].unitPrice, 10.0);
+
+  // Verify K/C phonetic confusion in offline search
+  const phoneticCoralcal = await searchOfflineMedicines('Koralkal-D');
+  assert.equal(phoneticCoralcal[0]?.brandName, 'Coralcal-D');
+
+  const phoneticSeclo = await searchOfflineMedicines('Seklo');
+  assert.equal(phoneticSeclo[0]?.brandName, 'Seclo');
+
+  const phoneticComet = await searchOfflineMedicines('Komet');
+  assert.equal(phoneticComet[0]?.brandName, 'Comet');
 });
 
 test('saveOfflineVerdict and getOfflineVerdicts persist full VerificationResponse with 1+0+1 schedule and off-label notes (capped at 50)', async () => {

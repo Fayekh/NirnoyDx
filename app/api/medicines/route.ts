@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import {
   normalizeStrength,
-  computeTrigramSimilarity,
   sanitizeClinicalText,
   formatBanglaClinicalText,
+  generateMedicineSearchVariants,
+  rankAndFilterMedicinesByRelevance,
 } from '@/lib/medex-normalizer';
+import { PRE_SEEDED_BD_MEDICINES } from '@/lib/offline-cache';
 
 export interface SameGenericAlternative {
   brandId: number;
@@ -659,20 +661,64 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
 function attachAlternatives(
   items: Omit<MedicineExplorerItem, 'sameGenericAlternatives'>[]
 ): MedicineExplorerItem[] {
-  return items.map((med) => {
-    const siblings = CANONICAL_BD_EXPLORER_CATALOG.filter(
-      (candidate) =>
-        candidate.genericId === med.genericId &&
-        candidate.strengthNormalized === med.strengthNormalized &&
-        candidate.brandName.toLowerCase() !== med.brandName.toLowerCase()
-    ).map((s) => ({
-      brandId: s.brandId,
-      brandName: s.brandName,
-      dosageForm: s.dosageForm,
-      strength: s.strength,
-      manufacturer: s.manufacturer,
-      unitPrice: s.unitPrice,
-    }));
+  const mergedInput: Omit<MedicineExplorerItem, 'sameGenericAlternatives'>[] = [
+    ...items,
+  ];
+  const seenKeys = new Set(
+    items.map(
+      (i) =>
+        `${i.brandName.toLowerCase()}__${(i.strengthNormalized || '').toUpperCase()}`
+    )
+  );
+
+  for (const seed of PRE_SEEDED_BD_MEDICINES) {
+    const key = `${seed.brandName.toLowerCase()}__${(seed.strengthNormalized || '').toUpperCase()}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    mergedInput.push({
+      brandId: seed.brandId,
+      brandName: seed.brandName,
+      genericId: seed.genericId || 0,
+      genericName: seed.genericName,
+      categoryKey: seed.categoryKey,
+      categoryLabelBn: seed.categoryLabelBn,
+      categoryLabelEn: seed.categoryLabelEn,
+      dosageForm: seed.dosageForm,
+      strength: seed.strength,
+      strengthNormalized: (seed.strengthNormalized || seed.strength || '').toUpperCase(),
+      manufacturer: seed.manufacturer,
+      unitPrice: seed.unitPrice,
+      indicationBn: seed.indicationBn,
+      indicationEn: seed.indicationEn,
+      dosageGuideBn: seed.dosageGuideBn,
+      dosageGuideEn: seed.dosageGuideEn,
+      contraindicationsBn: seed.contraindicationsBn,
+      contraindicationsEn: seed.contraindicationsEn,
+      sideEffectsBn: seed.sideEffectsBn,
+      sideEffectsEn: seed.sideEffectsEn,
+      offLabelUses: [],
+      safetyRules: {},
+    });
+  }
+
+  return mergedInput.map((med) => {
+    const siblings = mergedInput
+      .filter(
+        (candidate) =>
+          (candidate.genericId === med.genericId ||
+            candidate.genericName.toLowerCase() ===
+              med.genericName.toLowerCase()) &&
+          candidate.strengthNormalized === med.strengthNormalized &&
+          candidate.brandName.toLowerCase() !== med.brandName.toLowerCase()
+      )
+      .map((s) => ({
+        brandId: s.brandId,
+        brandName: s.brandName,
+        dosageForm: s.dosageForm,
+        strength: s.strength,
+        manufacturer: s.manufacturer,
+        unitPrice: s.unitPrice,
+      }));
 
     return {
       ...med,
@@ -816,10 +862,18 @@ export async function GET(req: NextRequest) {
           { count: 'exact' }
         );
 
+      const searchVariants = generateMedicineSearchVariants(rawQuery);
+
       if (rawQuery.length > 0) {
-        tableQuery = tableQuery.or(
-          `brand_name.ilike.%${rawQuery}%,generic_name_raw.ilike.%${rawQuery}%,manufacturer.ilike.%${rawQuery}%`
-        );
+        const terms = searchVariants.length > 0 ? searchVariants : [rawQuery];
+        const orClauses = terms
+          .flatMap((t) => [
+            `brand_name.ilike.%${t}%`,
+            `generic_name_raw.ilike.%${t}%`,
+          ])
+          .concat([`manufacturer.ilike.%${rawQuery}%`])
+          .join(',');
+        tableQuery = tableQuery.or(orClauses);
       }
 
       if (rawCategory && rawCategory !== 'ALL') {
@@ -849,16 +903,24 @@ export async function GET(req: NextRequest) {
         supabaseTotalCount = count;
       }
 
-      // 2. Also run pg_trgm RPC match_bd_medicine on page 1 when a search query is provided
+      // 2. Also run pg_trgm RPC match_bd_medicine on page 1 when a search query is provided (including top phonetic variant)
       let rpcRows: any[] = [];
       if (rawQuery.length >= 2 && page === 1) {
-        const rpcRes = await supabase.rpc('match_bd_medicine', {
-          p_brand_query: rawQuery,
-          p_strength_query: null,
-          p_limit: 15,
-        });
-        if (Array.isArray(rpcRes.data)) {
-          rpcRows = rpcRes.data;
+        const rpcQueries = searchVariants.slice(0, 2);
+        if (rpcQueries.length === 0) rpcQueries.push(rawQuery);
+        const rpcResponses = await Promise.all(
+          rpcQueries.map((qVariant) =>
+            supabase.rpc('match_bd_medicine', {
+              p_brand_query: qVariant,
+              p_strength_query: null,
+              p_limit: 15,
+            })
+          )
+        );
+        for (const rpcRes of rpcResponses) {
+          if (Array.isArray(rpcRes.data)) {
+            rpcRows.push(...rpcRes.data);
+          }
         }
       }
 
@@ -1091,32 +1153,18 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  let medicinesPage: MedicineExplorerItem[] = [];
   if (rawQuery.length > 0) {
-    const qLower = rawQuery.toLowerCase();
-    canonicalFiltered = canonicalFiltered
-      .map((item) => {
-        const exactSub =
-          item.brandName.toLowerCase().includes(qLower) ||
-          item.genericName.toLowerCase().includes(qLower) ||
-          item.manufacturer.toLowerCase().includes(qLower) ||
-          item.indicationBn.toLowerCase().includes(qLower) ||
-          item.indicationEn.toLowerCase().includes(qLower);
-
-        const brandSim = computeTrigramSimilarity(rawQuery, item.brandName);
-        const genSim = computeTrigramSimilarity(rawQuery, item.genericName);
-        const bestScore = Math.max(exactSub ? 0.95 : 0, brandSim, genSim);
-
-        return { item, score: bestScore };
-      })
-      .filter((entry) => entry.score >= 0.25)
-      .sort((a, b) => b.score - a.score)
-      .map((s) => s.item);
+    const combinedPool =
+      page === 1 ? [...canonicalFiltered, ...dbMatchedItems] : dbMatchedItems;
+    const ranked = rankAndFilterMedicinesByRelevance(rawQuery, combinedPool);
+    medicinesPage = ranked.slice(0, limit);
+  } else {
+    medicinesPage =
+      page === 1
+        ? [...canonicalFiltered, ...dbMatchedItems].slice(0, limit)
+        : dbMatchedItems;
   }
-
-  const medicinesPage =
-    page === 1
-      ? [...canonicalFiltered, ...dbMatchedItems].slice(0, limit)
-      : dbMatchedItems;
 
   const isUnfiltered =
     rawQuery.length === 0 && (!rawCategory || rawCategory === 'ALL');
@@ -1124,8 +1172,8 @@ export async function GET(req: NextRequest) {
   const effectiveTotalCount = isUnfiltered
     ? Math.max(supabaseTotalCount, 21480)
     : supabaseTotalCount > 0
-      ? supabaseTotalCount
-      : canonicalFiltered.length + dbMatchedItems.length;
+      ? Math.max(supabaseTotalCount, medicinesPage.length)
+      : medicinesPage.length;
 
   const hasMore =
     supabaseTotalCount > 0

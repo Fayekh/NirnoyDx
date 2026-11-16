@@ -245,10 +245,106 @@ export function transformMedicineRow(
 }
 
 /**
- * Computes PostgreSQL pg_trgm equivalent trigram similarity between two strings (0.0 to 1.0).
- * Used for deterministic offline/unit test verification of fuzzy doctor handwriting queries.
+ * Produces phonetic canonical forms for a medicine name or search query so pronunciation-driven
+ * spelling confusions (e.g. K/C, S/C, G/J/Z, X/KS, PH/F, Y/I, vowel swaps, double consonants)
+ * map to identical or near-identical representations.
  */
-export function computeTrigramSimilarity(a: string, b: string): number {
+export function toPhoneticMedicineForms(raw: string): {
+  clean: string;
+  hardK: string;
+  softS: string;
+  vowelNeutral: string;
+} {
+  const clean = (raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .trim();
+
+  if (!clean) {
+    return { clean: '', hardK: '', softS: '', vowelNeutral: '' };
+  }
+
+  const base = clean
+    .replace(/ph/g, 'f')
+    .replace(/ck/g, 'k')
+    .replace(/qu/g, 'k')
+    .replace(/q/g, 'k')
+    .replace(/x/g, 'ks')
+    .replace(/bh/g, 'v')
+    .replace(/z/g, 'j')
+    .replace(/g([eiy])/g, 'j$1')
+    .replace(/y/g, 'i')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/([a-z])\1+/g, '$1');
+
+  // Form 1: All C treated as K (handles Seclo <-> Seklo, Comet <-> Komet, Coralcal <-> Koralkal, Rolac <-> Rolak)
+  const hardK = base
+    .replace(/ch/g, 'k')
+    .replace(/c/g, 'k')
+    .replace(/([a-z])\1+/g, '$1');
+
+  // Form 2: Soft C (ce, ci, cy) treated as S, other C treated as K (handles Ace <-> Ase, Cef-3 <-> Sef-3, Paracetamol <-> Parasitamol)
+  const softS = base
+    .replace(/c([eiy])/g, 's$1')
+    .replace(/ch/g, 's')
+    .replace(/c/g, 'k')
+    .replace(/([a-z])\1+/g, '$1');
+
+  // Form 3: Vowel-neutral skeleton on softS/hardK (handles Sargel <-> Sergel, Munas <-> Monas, Amiril <-> Amaryl)
+  const vowelNeutral = softS
+    .replace(/[aeiou]+/g, 'a')
+    .replace(/([a-z])\1+/g, '$1');
+
+  return { clean, hardK, softS, vowelNeutral };
+}
+
+/**
+ * Computes Damerau-Levenshtein (optimal string alignment) similarity (0.0 to 1.0)
+ * to handle single-letter typos, omissions, insertions, and adjacent transpositions.
+ */
+export function computeEditSimilarity(a: string, b: string): number {
+  const s1 = a.toLowerCase().replace(/[^a-z0-9]+/g, '').trim();
+  const s2 = b.toLowerCase().replace(/[^a-z0-9]+/g, '').trim();
+
+  if (!s1 || !s2) return 0;
+  if (s1 === s2) return 1;
+
+  const len1 = s1.length;
+  const len2 = s2.length;
+  const maxLen = Math.max(len1, len2);
+
+  const dp: number[][] = Array.from({ length: len1 + 1 }, () =>
+    new Array<number>(len2 + 1).fill(0)
+  );
+
+  for (let i = 0; i <= len1; i++) dp[i][0] = i;
+  for (let j = 0; j <= len2; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= len1; i++) {
+    for (let j = 1; j <= len2; j++) {
+      const cost = s1[i - 1] === s2[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
+      if (
+        i > 1 &&
+        j > 1 &&
+        s1[i - 1] === s2[j - 2] &&
+        s1[i - 2] === s2[j - 1]
+      ) {
+        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
+      }
+    }
+  }
+
+  const dist = dp[len1][len2];
+  return Number(Math.max(0, 1 - dist / maxLen).toFixed(4));
+}
+
+function rawTrigramSimilarity(a: string, b: string): number {
   const cleanA = `  ${a.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
   const cleanB = `  ${b.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
 
@@ -278,6 +374,333 @@ export function computeTrigramSimilarity(a: string, b: string): number {
 
   const union = trigramsA.size + trigramsB.size - intersection;
   return union === 0 ? 0 : Number((intersection / union).toFixed(4));
+}
+
+/**
+ * Computes PostgreSQL pg_trgm equivalent trigram similarity between two strings (0.0 to 1.0),
+ * enhanced with phonetic normalization so K/C, S/C, G/J/Z, X/KS, and PH/F confusions score accurately.
+ */
+export function computeTrigramSimilarity(a: string, b: string): number {
+  const rawScore = rawTrigramSimilarity(a, b);
+  if (rawScore === 1) return 1;
+
+  const formsA = toPhoneticMedicineForms(a);
+  const formsB = toPhoneticMedicineForms(b);
+  if (!formsA.clean || !formsB.clean) return 0;
+
+  if (
+    formsA.hardK === formsB.hardK ||
+    formsA.softS === formsB.softS
+  ) {
+    return 0.94;
+  }
+
+  const hardKTrigram = rawTrigramSimilarity(formsA.hardK, formsB.hardK);
+  const softSTrigram = rawTrigramSimilarity(formsA.softS, formsB.softS);
+  const bestPhoneticTrigram = Math.max(hardKTrigram, softSTrigram);
+
+  return Number(Math.max(rawScore, bestPhoneticTrigram * 0.95).toFixed(4));
+}
+
+/**
+ * Generates alternative phonetic spelling variants for a search query so database `ILIKE`
+ * and `match_bd_medicine` RPC queries can retrieve candidates when the user swaps K/C, S/C, J/G/Z, PH/F, or KS/X.
+ */
+export function generateMedicineSearchVariants(rawQuery: string): string[] {
+  const trimmed = (rawQuery || '').trim();
+  if (!trimmed) return [];
+
+  const baseToken = trimmed
+    .toLowerCase()
+    .replace(/\b\d+\s*(?:mg|mcg|g|ml|iu)\b/gi, '')
+    .replace(/[^a-z0-9\s-]+/g, ' ')
+    .trim();
+
+  const variants = new Set<string>([trimmed.toLowerCase()]);
+  if (baseToken && baseToken.length >= 2) {
+    variants.add(baseToken);
+  }
+
+  const seed = baseToken || trimmed.toLowerCase();
+  if (seed.length >= 2) {
+    // K <-> C swaps (Seklo -> Seclo, Komet -> Comet, Koralkal -> Coralcal, Cetorolac -> Ketorolac)
+    if (seed.includes('k')) {
+      variants.add(seed.replace(/k/g, 'c'));
+      variants.add(seed.replace(/^k/, 'c'));
+    }
+    if (seed.includes('c')) {
+      variants.add(seed.replace(/c/g, 'k'));
+      variants.add(seed.replace(/c([eiy])/g, 's$1'));
+    }
+    // S <-> C swaps before e/i/y or at start (Sef -> Cef, Ase -> Ace, Siprocin -> Ciprocin)
+    if (seed.includes('s')) {
+      variants.add(seed.replace(/s([eiy])/g, 'c$1'));
+      variants.add(seed.replace(/^s/, 'c'));
+      variants.add(seed.replace(/se$/, 'ce'));
+    }
+    // J <-> G / Z swaps (Serjel -> Sergel, Jimax -> Zimax)
+    if (seed.includes('j')) {
+      variants.add(seed.replace(/j/g, 'g'));
+      variants.add(seed.replace(/j/g, 'z'));
+    }
+    if (seed.includes('g')) {
+      variants.add(seed.replace(/g/g, 'j'));
+      variants.add(seed.replace(/g/g, 'z'));
+    }
+    if (seed.includes('z')) {
+      variants.add(seed.replace(/z/g, 'j'));
+    }
+    // KS / CS <-> X swaps (Makspro -> Maxpro, Fekso -> Fexo, Finiks -> Finix)
+    if (/ks|cs/.test(seed)) {
+      variants.add(seed.replace(/ks|cs/g, 'x'));
+    }
+    if (seed.includes('x')) {
+      variants.add(seed.replace(/x/g, 'ks'));
+    }
+    // PH <-> F swaps (Phexo -> Fexo, Fylopen -> Phylopen)
+    if (seed.includes('ph')) {
+      variants.add(seed.replace(/ph/g, 'f'));
+    } else if (seed.startsWith('f')) {
+      variants.add(seed.replace(/^f/, 'ph'));
+    }
+    // I <-> Y swaps (Triptin -> Tryptin, Amaril -> Amaryl)
+    if (seed.includes('i')) {
+      variants.add(seed.replace(/i/, 'y'));
+      variants.add(seed.replace(/i([a-z])$/, 'y$1'));
+    }
+    // First-syllable vowel swaps (Sargel -> Sergel, Munas -> Monas)
+    if (/^([bcdfghjklmnpqrstvwxyz])a/.test(seed)) {
+      variants.add(seed.replace(/^([bcdfghjklmnpqrstvwxyz])a/, '$1e'));
+      variants.add(seed.replace(/^([bcdfghjklmnpqrstvwxyz])a/, '$1o'));
+    }
+    if (/^([bcdfghjklmnpqrstvwxyz])u/.test(seed)) {
+      variants.add(seed.replace(/^([bcdfghjklmnpqrstvwxyz])u/, '$1o'));
+    }
+  }
+
+  return Array.from(variants)
+    .map((v) => v.replace(/[%_,()]/g, '').trim())
+    .filter((v) => v.length >= 2)
+    .slice(0, 6);
+}
+
+function scoreSingleFieldMatch(queryRaw: string, targetRaw: string): number {
+  const qForms = toPhoneticMedicineForms(queryRaw);
+  const tForms = toPhoneticMedicineForms(targetRaw);
+
+  if (!qForms.clean || !tForms.clean) return 0;
+
+  // 1. Exact alphanumeric match
+  if (tForms.clean === qForms.clean) return 1.0;
+
+  // 2. Exact prefix match
+  if (tForms.clean.startsWith(qForms.clean)) return 0.97;
+
+  // 3. Exact phonetic match (e.g. Seklo == Seclo, Komet == Comet, Serjel == Sergel, Makspro == Maxpro, Ase == Ace, Sef3 == Cef-3)
+  if (
+    tForms.hardK === qForms.hardK ||
+    tForms.softS === qForms.softS
+  ) {
+    return 0.95;
+  }
+
+  // 4. Phonetic prefix match (e.g. Koralkal -> Coralcal-D, Sef -> Cef-3, Kamlos -> Camlosart)
+  if (
+    (qForms.hardK.length >= 2 && tForms.hardK.startsWith(qForms.hardK)) ||
+    (qForms.softS.length >= 2 && tForms.softS.startsWith(qForms.softS))
+  ) {
+    return 0.91;
+  }
+
+  // 5. Vowel-neutral phonetic match (e.g. Sargel == Sergel, Munas == Monas, Amiril == Amaryl, Parasitamol == Paracetamol)
+  if (
+    qForms.vowelNeutral.length >= 4 &&
+    (tForms.vowelNeutral === qForms.vowelNeutral ||
+      tForms.vowelNeutral.startsWith(qForms.vowelNeutral))
+  ) {
+    return 0.89;
+  }
+
+  // 6. Direct substring match
+  if (qForms.clean.length >= 3 && tForms.clean.includes(qForms.clean)) {
+    return 0.85;
+  }
+
+  // 7. Phonetic substring match
+  if (
+    qForms.hardK.length >= 3 &&
+    (tForms.hardK.includes(qForms.hardK) || tForms.softS.includes(qForms.softS))
+  ) {
+    return 0.82;
+  }
+
+  // 8. Combined edit-distance & trigram similarity on raw + phonetic forms
+  const rawEdit = computeEditSimilarity(qForms.clean, tForms.clean);
+  const hardKEdit = computeEditSimilarity(qForms.hardK, tForms.hardK);
+  const softSEdit = computeEditSimilarity(qForms.softS, tForms.softS);
+  const vowelEdit = computeEditSimilarity(
+    qForms.vowelNeutral,
+    tForms.vowelNeutral
+  );
+  const trigram = computeTrigramSimilarity(queryRaw, targetRaw);
+
+  // Also compare against prefix of target when query is shorter than target (e.g. "Koralkal" vs "Coralcal-D")
+  let prefixPhoneticScore = 0;
+  if (qForms.hardK.length >= 3 && tForms.hardK.length > qForms.hardK.length) {
+    const targetPrefixHardK = tForms.hardK.slice(0, qForms.hardK.length);
+    const targetPrefixSoftS = tForms.softS.slice(0, qForms.softS.length);
+    prefixPhoneticScore =
+      Math.max(
+        computeEditSimilarity(qForms.hardK, targetPrefixHardK),
+        computeEditSimilarity(qForms.softS, targetPrefixSoftS)
+      ) * 0.92;
+  }
+
+  const bestFuzzy = Math.max(
+    rawEdit,
+    hardKEdit * 0.96,
+    softSEdit * 0.96,
+    vowelEdit * 0.88,
+    trigram,
+    prefixPhoneticScore
+  );
+
+  return Number(bestFuzzy.toFixed(4));
+}
+
+export interface SearchableMedicineCandidate {
+  brandName: string;
+  genericName?: string | null;
+  strength?: string | null;
+  manufacturer?: string | null;
+  indication?: string | null;
+  indicationBn?: string | null;
+  indicationEn?: string | null;
+}
+
+/**
+ * Computes a unified relevance score (0.0 to 1.0) for a medicine against a user's search query,
+ * handling spelling mistakes and pronunciation confusions (C/K, C/S, G/J/Z, X/KS, PH/F, Y/I, vowels).
+ */
+export function scoreMedicineSearchRelevance(
+  rawQuery: string,
+  med: SearchableMedicineCandidate
+): number {
+  const trimmedQuery = (rawQuery || '').trim();
+  if (!trimmedQuery) return 1;
+
+  // Separate optional strength token (e.g. "Seklo 20" -> nameQuery="Seklo", strengthToken="20")
+  const strengthMatch = trimmedQuery.match(/\b(\d+(?:\.\d+)?)\s*(?:mg|mcg|g|ml|iu)?\b/i);
+  const queryWithoutNumbers = trimmedQuery
+    .replace(/\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|iu)?\b/gi, '')
+    .trim();
+  const effectiveNameQuery =
+    queryWithoutNumbers.length >= 2 ? queryWithoutNumbers : trimmedQuery;
+
+  const brandName = (med.brandName || '').trim();
+  const genericName = (med.genericName || '').trim();
+
+  // Score against full brand name and individual words of brand name
+  let brandScore = Math.max(
+    scoreSingleFieldMatch(trimmedQuery, brandName),
+    scoreSingleFieldMatch(effectiveNameQuery, brandName)
+  );
+  const brandWords = brandName
+    .split(/[\s+/()-]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2);
+  for (const bw of brandWords) {
+    brandScore = Math.max(
+      brandScore,
+      scoreSingleFieldMatch(effectiveNameQuery, bw) * 0.96
+    );
+  }
+
+  // Score against full generic name and individual molecules of generic name
+  let genericScore = 0;
+  if (genericName) {
+    genericScore =
+      Math.max(
+        scoreSingleFieldMatch(trimmedQuery, genericName),
+        scoreSingleFieldMatch(effectiveNameQuery, genericName)
+      ) * 0.92;
+    const genericWords = genericName
+      .split(/[\s+/(),+-]+/)
+      .map((w) => w.trim())
+      .filter((w) => w.length >= 3);
+    for (const gw of genericWords) {
+      genericScore = Math.max(
+        genericScore,
+        scoreSingleFieldMatch(effectiveNameQuery, gw) * 0.9
+      );
+    }
+  }
+
+  // Exact substring check on manufacturer / indication (for symptom/company searches)
+  const qLower = trimmedQuery.toLowerCase();
+  const metaHaystack = [
+    med.manufacturer,
+    med.indication,
+    med.indicationBn,
+    med.indicationEn,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  const metaScore = qLower.length >= 3 && metaHaystack.includes(qLower) ? 0.68 : 0;
+
+  let bestScore = Math.max(brandScore, genericScore, metaScore);
+
+  // Small bonus if user also specified a strength (e.g. "20" or "500") that matches this item's strength
+  if (
+    bestScore >= 0.6 &&
+    strengthMatch &&
+    strengthMatch[1] &&
+    (med.strength || '').includes(strengthMatch[1])
+  ) {
+    bestScore = Math.min(1.0, bestScore + 0.03);
+  }
+
+  return Number(bestScore.toFixed(4));
+}
+
+/**
+ * Filters and sorts a list of medicines by phonetic + typo-tolerant relevance to `rawQuery`,
+ * using an adaptive threshold so exact/phonetic hits stay crisp while typo queries surface the best matches.
+ */
+export function rankAndFilterMedicinesByRelevance<
+  T extends SearchableMedicineCandidate,
+>(rawQuery: string, items: T[]): T[] {
+  const trimmed = (rawQuery || '').trim();
+  if (!trimmed) return items;
+
+  const scored = items.map((item) => ({
+    item,
+    score: scoreMedicineSearchRelevance(trimmed, item),
+  }));
+
+  let maxScore = 0;
+  for (const s of scored) {
+    if (s.score > maxScore) maxScore = s.score;
+  }
+
+  // Adaptive cutoff:
+  // - If we have an exact/phonetic/prefix hit (maxScore >= 0.88), keep strong matches (>= 0.68) so unrelated noise is excluded
+  // - Otherwise (user made a multi-character typo), keep the closest matches (>= Math.max(0.52, maxScore - 0.16))
+  const minThreshold =
+    maxScore >= 0.88
+      ? 0.68
+      : maxScore >= 0.65
+        ? Math.max(0.55, maxScore - 0.15)
+        : 0.54;
+
+  return scored
+    .filter((entry) => entry.score >= minThreshold)
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.item.brandName.localeCompare(b.item.brandName);
+    })
+    .map((entry) => entry.item);
 }
 
 /**

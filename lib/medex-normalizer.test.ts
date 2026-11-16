@@ -8,6 +8,9 @@ import {
   computeTrigramSimilarity,
   sanitizeClinicalText,
   formatBanglaClinicalText,
+  scoreMedicineSearchRelevance,
+  rankAndFilterMedicinesByRelevance,
+  generateMedicineSearchVariants,
 } from './medex-normalizer.ts';
 
 test('normalizeStrength standardizes spacing, casing, and compound dosages', () => {
@@ -105,6 +108,43 @@ test('computeTrigramSimilarity scores messy doctor OCR close to target Banglades
   assert.equal(exactScore, 1);
   assert.ok(typoScore >= 0.44, `Expected typo similarity >= 0.44, got ${typoScore}`);
   assert.ok(unrelatedScore < 0.15, `Expected unrelated similarity < 0.15, got ${unrelatedScore}`);
+});
+
+test('phonetic and typo-tolerant medicine search handles K/C, S/C, G/J/Z, X/KS, PH/F, and vowel confusions', () => {
+  const catalog = [
+    { brandName: 'Seclo', genericName: 'Omeprazole', strength: '20 mg' },
+    { brandName: 'Comet', genericName: 'Metformin Hydrochloride', strength: '500 mg' },
+    { brandName: 'Sergel', genericName: 'Esomeprazole', strength: '20 mg' },
+    { brandName: 'Maxpro', genericName: 'Esomeprazole', strength: '20 mg' },
+    { brandName: 'Cef-3', genericName: 'Cefixime Trihydrate', strength: '200 mg' },
+    { brandName: 'Zimax', genericName: 'Azithromycin', strength: '500 mg' },
+    { brandName: 'Ace', genericName: 'Paracetamol', strength: '500 mg' },
+    { brandName: 'Fexo', genericName: 'Fexofenadine Hydrochloride', strength: '120 mg' },
+  ];
+
+  // K and C confusion: "Seklo" -> "Seclo", "Komet" -> "Comet"
+  assert.equal(rankAndFilterMedicinesByRelevance('Seklo', catalog)[0]?.brandName, 'Seclo');
+  assert.equal(rankAndFilterMedicinesByRelevance('Komet', catalog)[0]?.brandName, 'Comet');
+
+  // C and S / C and K confusion: "Sef-3" and "Kef 3" -> "Cef-3", "Ase" -> "Ace"
+  assert.equal(rankAndFilterMedicinesByRelevance('Sef-3', catalog)[0]?.brandName, 'Cef-3');
+  assert.equal(rankAndFilterMedicinesByRelevance('Kef 3', catalog)[0]?.brandName, 'Cef-3');
+  assert.equal(rankAndFilterMedicinesByRelevance('Ase', catalog)[0]?.brandName, 'Ace');
+
+  // G/J/Z and vowel confusion: "Serjel" and "Sargel" -> "Sergel", "Jimax" -> "Zimax"
+  assert.equal(rankAndFilterMedicinesByRelevance('Serjel', catalog)[0]?.brandName, 'Sergel');
+  assert.equal(rankAndFilterMedicinesByRelevance('Sargel', catalog)[0]?.brandName, 'Sergel');
+  assert.equal(rankAndFilterMedicinesByRelevance('Jimax', catalog)[0]?.brandName, 'Zimax');
+
+  // X and KS / PH and F confusion: "Makspro" -> "Maxpro", "Phexo" -> "Fexo"
+  assert.equal(rankAndFilterMedicinesByRelevance('Makspro', catalog)[0]?.brandName, 'Maxpro');
+  assert.equal(rankAndFilterMedicinesByRelevance('Phexo', catalog)[0]?.brandName, 'Fexo');
+
+  // Generic spelling confusion: "Parasitamol" -> "Ace" (Paracetamol)
+  assert.equal(rankAndFilterMedicinesByRelevance('Parasitamol', catalog)[0]?.brandName, 'Ace');
+  assert.ok(scoreMedicineSearchRelevance('Seklo', catalog[0]) >= 0.9);
+  assert.ok(generateMedicineSearchVariants('Seklo').includes('seclo'));
+  assert.ok(generateMedicineSearchVariants('Komet').includes('comet'));
 });
 
 test('sanitizeClinicalText strips raw HTML, double-encoded entities, and broken attributes', () => {

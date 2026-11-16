@@ -4,6 +4,7 @@ import type {
   ClinicalCaseSheet,
   MemberProfile,
 } from '@/types/clinical-case-sheet';
+import { rankAndFilterMedicinesByRelevance } from '@/lib/medex-normalizer';
 
 export const OFFLINE_DB_NAME = 'nirnoydx_offline_db';
 export const LEGACY_OFFLINE_DB_NAME = 'kurenix_offline_db';
@@ -1439,36 +1440,12 @@ export async function searchOfflineMedicines(
     results = results.filter((med) => med.categoryKey === category);
   }
 
-  const trimmedQuery = (query || '').trim().toLowerCase();
+  const trimmedQuery = (query || '').trim();
   if (!trimmedQuery) {
     return results;
   }
 
-  return results
-    .filter((med) => {
-      const haystack = [
-        med.brandName,
-        med.genericName,
-        med.strength,
-        med.manufacturer,
-        med.indication,
-        med.indicationBn,
-        med.indicationEn,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(trimmedQuery);
-    })
-    .sort((a, b) => {
-      const aStarts = a.brandName.toLowerCase().startsWith(trimmedQuery)
-        ? 0
-        : 1;
-      const bStarts = b.brandName.toLowerCase().startsWith(trimmedQuery)
-        ? 0
-        : 1;
-      return aStarts - bStarts;
-    });
+  return rankAndFilterMedicinesByRelevance(trimmedQuery, results);
 }
 
 /**

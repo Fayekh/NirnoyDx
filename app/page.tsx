@@ -289,8 +289,8 @@ export default function VerifyMedicinePage() {
                     : 'Check before\nyou take.'}
                 </h1>
 
-                {/* Active Patient Safety Context Card (Visible on Tablet & Desktop) */}
-                <div className="hidden md:block glass-card p-5 space-y-3">
+                {/* Active Patient Safety Context & Medicine Check Card (Visible on Mobile, Tablet & Desktop) */}
+                <div className="block glass-card p-4 sm:p-5 space-y-3">
                   {hasConfiguredProfile ? (
                     <>
                       <div className="relative z-10 flex items-center justify-between">
@@ -352,13 +352,13 @@ export default function VerifyMedicinePage() {
                     </>
                   ) : (
                     <div className="relative z-10 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-[12px] font-semibold text-[#133829]">
-                          <UserCheck className="w-4 h-4" />
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-[13px] font-semibold text-[#133829]">
+                          <UserCheck className="w-4 h-4 shrink-0" />
                           <span>
                             {language === 'bn'
-                              ? 'প্রেসক্রিপশন ও ঔষধ যাচাই (প্রোফাইল ছাড়াই করা যাবে)'
-                              : 'Prescription & medicine check (no profile required)'}
+                              ? 'আপনার ঔষধ যাচাই করুন'
+                              : 'Verify your Medicines'}
                           </span>
                         </div>
                         <button
@@ -367,7 +367,7 @@ export default function VerifyMedicinePage() {
                             setPendingVerifyAfterProfile(false);
                             setIsQuickProfileOpen(true);
                           }}
-                          className="text-[12px] font-semibold text-[#133829] hover:underline cursor-pointer"
+                          className="text-[12px] font-semibold text-[#133829] hover:underline cursor-pointer shrink-0"
                         >
                           {language === 'bn'
                             ? '+ প্রোফাইল তৈরি করুন'
@@ -382,14 +382,14 @@ export default function VerifyMedicinePage() {
                     </div>
                   )}
 
-                  <div className="relative z-10 pt-2 border-t border-[#EFF3F0] flex items-center justify-between text-[12px] text-[#64706A]">
+                  <div className="relative z-10 pt-2 border-t border-[#EFF3F0] flex items-center justify-between gap-2 text-[12px] text-[#64706A]">
                     <span className="inline-flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#157F4B]" />
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#157F4B] shrink-0" />
                       {language === 'bn'
                         ? '২১,০০০+ বাংলাদেশি ব্র্যান্ড ও জেনেরিক ডাটাবেস সংযুক্ত'
                         : '21,000+ BD brand & generic cross-check ready'}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                       {flaggedImage && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#FBF0D1] px-2.5 py-0.5 text-[11px] font-semibold text-[#8A4D0B]">
                           <AlertTriangle className="w-3 h-3 text-[#B46914]" />
@@ -416,10 +416,10 @@ export default function VerifyMedicinePage() {
 
               {/* Bottom Controls: Voice/Text Input Bar + Primary Verify CTA in Crisp White Card on Mobile & Desktop */}
               <div className="space-y-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#E4EAE6] shadow-2xs">
-                <p className="block text-[12px] font-semibold uppercase tracking-wider text-[#64706A]">
+                <p className="block text-[13px] font-semibold tracking-tight text-[#111815]">
                   {language === 'bn'
-                    ? 'আপনার ঔষধ যাচাই করুন'
-                    : 'Verify your medicines'}
+                    ? 'আপনার লক্ষণ?'
+                    : 'Your Symptoms?'}
                 </p>
 
                 <VoiceSymptomBar
