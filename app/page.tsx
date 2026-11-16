@@ -289,17 +289,27 @@ export default function VerifyMedicinePage() {
                     : 'Check before\nyou take.'}
                 </h1>
 
-                {/* Active Patient Safety Context & Medicine Check Card (Visible on Mobile, Tablet & Desktop) */}
+                {/* Mobile-only Concentric Camera Upload Tray (Above the Verify your Medicines card on mobile) */}
+                <div className="md:hidden pt-1">
+                  <SmartUploadTray
+                    images={images}
+                    onImagesChange={setImages}
+                    language={language}
+                    maxImages={12}
+                  />
+                </div>
+
+                {/* Active Patient Profile & Medicine Check Card (Below upload logo on Mobile, Left column on Tablet & Desktop) */}
                 <div className="block glass-card p-4 sm:p-5 space-y-3">
                   {hasConfiguredProfile ? (
                     <>
                       <div className="relative z-10 flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-[12px] font-semibold text-[#133829]">
-                          <UserCheck className="w-4 h-4" />
+                        <div className="flex items-center gap-2 text-[13px] font-semibold text-[#133829]">
+                          <UserCheck className="w-4 h-4 shrink-0" />
                           <span>
                             {language === 'bn'
-                              ? 'রোগীর নিরাপত্তা প্রোফাইল সক্রিয়'
-                              : 'Active patient safety profile'}
+                              ? 'সক্রিয় রোগীর প্রোফাইল'
+                              : 'Active Patient Profile'}
                           </span>
                         </div>
                         <span className="text-[12px] text-[#64706A] font-medium tabular-nums">
@@ -386,8 +396,8 @@ export default function VerifyMedicinePage() {
                     <span className="inline-flex items-center gap-1.5">
                       <ShieldCheck className="w-3.5 h-3.5 text-[#157F4B] shrink-0" />
                       {language === 'bn'
-                        ? '২১,০০০+ বাংলাদেশি ব্র্যান্ড ও জেনেরিক ডাটাবেস সংযুক্ত'
-                        : '21,000+ BD brand & generic cross-check ready'}
+                        ? '২১,০০০+ ঔষধের সাথে যাচাই করুন'
+                        : 'Check across 21,000+ Medicines'}
                     </span>
                     <div className="flex items-center gap-2 shrink-0">
                       {flaggedImage && (
@@ -402,16 +412,6 @@ export default function VerifyMedicinePage() {
                     </div>
                   </div>
                 </div>
-              </div>
-
-              {/* Mobile-only Concentric Camera Upload Tray */}
-              <div className="md:hidden">
-                <SmartUploadTray
-                  images={images}
-                  onImagesChange={setImages}
-                  language={language}
-                  maxImages={12}
-                />
               </div>
 
               {/* Bottom Controls: Voice/Text Input Bar + Primary Verify CTA in Crisp White Card on Mobile & Desktop */}
