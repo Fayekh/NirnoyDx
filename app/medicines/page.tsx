@@ -1,6 +1,11 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, {
+  useEffect,
+  useState,
+  useCallback,
+  useSyncExternalStore,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   Search,
@@ -10,7 +15,6 @@ import {
   Building2,
   ShieldCheck,
   AlertCircle,
-  Sparkles,
   WifiOff,
   Store,
 } from 'lucide-react';
@@ -68,6 +72,11 @@ export default function MedicinesDatabasePage() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [isOfflineMode, setIsOfflineMode] = useState<boolean>(false);
+  const isMounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   const [selectedMed, setSelectedMed] = useState<MedicineExplorerItem | null>(
     null
   );
@@ -491,23 +500,26 @@ export default function MedicinesDatabasePage() {
       </div>
 
       {/* Medicine Detail Sheet / Modal (Portaled to document.body) */}
-      {typeof document !== 'undefined' &&
+      {isMounted &&
+        typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
             {selectedMed && (
               <motion.div
+                key="medicine-modal-backdrop"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
                 className="fixed inset-0 z-[100] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
                 onClick={() => setSelectedMed(null)}
               >
                 <motion.div
-                  initial={{ opacity: 0, y: 24, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 20, scale: 0.98 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  key={`medicine-modal-${selectedMed.brandId}`}
+                  initial={{ opacity: 0, y: 18 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 14 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                   onClick={(e) => e.stopPropagation()}
                   className="w-full max-w-[540px] lg:max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl p-6 lg:p-7 border border-[#E4EAE6] max-h-[88dvh] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden space-y-5 shadow-xl"
                 >
@@ -580,10 +592,10 @@ export default function MedicinesDatabasePage() {
                       setSelectedMed(null);
                       setRadarMedicine(medToCheck);
                     }}
-                    className="w-full py-3.5 px-4 rounded-xl bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white border border-[#133829]/15 text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full py-3.5 px-4 rounded-xl bg-[#EAF0EC] hover:bg-[#DCE7E0] active:bg-[#D0DED6] text-[#133829] border border-[#133829]/20 hover:border-[#133829]/35 text-[14px] font-semibold flex items-center justify-center gap-2 transition-[background-color,border-color] duration-150 ease-out cursor-pointer select-none"
                   >
-                    <Store className="w-4 h-4" />
-                    <span>
+                    <Store className="w-4 h-4 pointer-events-none shrink-0" />
+                    <span className="pointer-events-none">
                       {language === 'bn'
                         ? 'নিকটস্থ ফার্মেসিতে স্টক যাচাই করুন'
                         : 'Check Nearby Pharmacy'}
@@ -649,14 +661,12 @@ export default function MedicinesDatabasePage() {
                 </div>
               </div>
 
-              {/* Same-Generic Verified Alternatives */}
+              {/* Same-Generic Alternatives */}
               {selectedMed.sameGenericAlternatives?.length > 0 && (
                 <div className="space-y-2.5 pt-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#133829]" />
-                    {language === 'bn'
-                      ? 'একই জেনেরিকের অন্যান্য অনুমোদিত ব্র্যান্ড'
-                      : 'Verified same-generic alternatives'}
+                    <Pill className="w-3.5 h-3.5 text-[#133829]" />
+                    {language === 'bn' ? 'বিকল্প ঔষধ' : 'Alternatives'}
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {selectedMed.sameGenericAlternatives.slice(0, 4).map((alt) => (
