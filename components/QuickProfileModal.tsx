@@ -1,18 +1,28 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useSyncExternalStore,
+} from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
+  MapPin,
   Plus,
+  Search,
   UserCheck,
   UserPlus,
   X,
 } from 'lucide-react';
-import { DivisionSelector } from '@/components/ui/DivisionSelector';
 import { createDefaultBackgroundVault } from '@/lib/clinical-triage-engine';
 import {
+  DOCTOR_BANGLADESH_CITIES,
   getCityHubMetadata,
   normalizeDoctorBangladeshCitySlug,
 } from '@/lib/doctor-bangladesh-engine';
@@ -77,6 +87,11 @@ export function QuickProfileModal({
   onSaveNewProfile,
   language,
 }: QuickProfileModalProps) {
+  const isMounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   const [mode, setMode] = useState<'select' | 'create'>(
     profiles.length > 0 ? 'select' : 'create'
   );
@@ -85,6 +100,8 @@ export function QuickProfileModal({
   const [gender, setGender] = useState<'Female' | 'Male' | 'Other'>('Female');
   const [citySlug, setCitySlug] =
     useState<DoctorBangladeshCitySlug>('rajshahi');
+  const [isDistrictPickerOpen, setIsDistrictPickerOpen] = useState(false);
+  const [districtSearchQuery, setDistrictSearchQuery] = useState('');
   const [isPregnant, setIsPregnant] = useState(false);
   const [cycleRegularity, setCycleRegularity] = useState<string>('');
   const [conditions, setConditions] = useState<string[]>([]);
@@ -95,7 +112,39 @@ export function QuickProfileModal({
   const [customAllergyInput, setCustomAllergyInput] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  const handleClose = useCallback(() => {
+    setIsDistrictPickerOpen(false);
+    setDistrictSearchQuery('');
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, handleClose]);
+
+  const activeDistrictMeta = useMemo(
+    () => getCityHubMetadata(normalizeDoctorBangladeshCitySlug(citySlug)),
+    [citySlug]
+  );
+
+  const filteredDistricts = useMemo(() => {
+    const q = districtSearchQuery.trim().toLowerCase();
+    if (!q) return DOCTOR_BANGLADESH_CITIES;
+    return DOCTOR_BANGLADESH_CITIES.filter(
+      (item) =>
+        item.labelEn.toLowerCase().includes(q) ||
+        item.labelBn.includes(q) ||
+        item.slug.toLowerCase().includes(q) ||
+        item.division.toLowerCase().includes(q) ||
+        (item.aliases &&
+          item.aliases.some((alias) => alias.toLowerCase().includes(q)))
+    );
+  }, [districtSearchQuery]);
 
   const effectiveMode = profiles.length === 0 ? 'create' : mode;
   const trimmedAge = age.trim();
@@ -241,14 +290,26 @@ export function QuickProfileModal({
   );
 
   const modalBody = (
-    <div
-      className="fixed inset-0 z-[130] bg-black/55 flex items-center justify-center p-3 sm:p-5 overflow-hidden"
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg max-h-[90dvh] bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl flex flex-col overflow-hidden"
-      >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="quick-profile-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+          className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-3 sm:p-5 overflow-hidden"
+          onClick={handleClose}
+        >
+          <motion.div
+            key="quick-profile-card"
+            initial={{ opacity: 0, y: 14, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-lg max-h-[90dvh] bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl flex flex-col overflow-hidden"
+          >
         {/* Header */}
         <div className="px-5 py-4 bg-[#133829] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -274,7 +335,7 @@ export function QuickProfileModal({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close modal"
             className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
           >
@@ -458,17 +519,169 @@ export function QuickProfileModal({
                 </div>
               </div>
 
-              {/* District Selector (All 64 Districts with Search) */}
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
-                  {language === 'bn' ? 'জেলা (District)' : 'District'}
-                </span>
-                <DivisionSelector
-                  value={normalizeDoctorBangladeshCitySlug(citySlug)}
-                  onChange={(nextSlug) => setCitySlug(nextSlug)}
-                  language={language}
-                  variant="pill"
-                />
+              {/* Premium Scrollable & Searchable District Selector (All 64 Districts) */}
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                    {language === 'bn' ? 'জেলা' : 'District'}
+                  </label>
+                  <span className="text-[11px] font-medium text-[#64706A]">
+                    {language === 'bn'
+                      ? activeDistrictMeta.division
+                      : `${activeDistrictMeta.division} Division`}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDistrictPickerOpen((prev) => !prev);
+                    if (isDistrictPickerOpen) setDistrictSearchQuery('');
+                  }}
+                  aria-expanded={isDistrictPickerOpen}
+                  aria-label="Select district"
+                  className={cn(
+                    'w-full px-3.5 py-2.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2 cursor-pointer',
+                    isDistrictPickerOpen
+                      ? 'bg-white border-[#133829] shadow-2xs'
+                      : 'bg-[#F4F6F4] border-[#E4EAE6] hover:border-[#133829]/40'
+                  )}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-[#EAF0EC] text-[#133829] flex items-center justify-center shrink-0">
+                      <MapPin className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="min-w-0 truncate">
+                      <span className="text-[14px] font-bold text-[#111815]">
+                        {language === 'bn'
+                          ? activeDistrictMeta.labelBn
+                          : activeDistrictMeta.labelEn}
+                      </span>
+                      <span className="text-[12px] text-[#64706A] ml-1.5">
+                        {language === 'bn'
+                          ? activeDistrictMeta.labelEn
+                          : activeDistrictMeta.labelBn}
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      'w-4 h-4 text-[#64706A] shrink-0 transition-transform duration-200',
+                      isDistrictPickerOpen && 'rotate-180 text-[#133829]'
+                    )}
+                  />
+                </button>
+
+                <AnimatePresence initial={false}>
+                  {isDistrictPickerOpen && (
+                    <motion.div
+                      key="inline-district-picker"
+                      initial={{ opacity: 0, y: -6, scale: 0.99 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4, scale: 0.99 }}
+                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      className="rounded-2xl bg-white border border-[#DCE5DF] shadow-md overflow-hidden"
+                    >
+                      {/* Search Input */}
+                      <div className="p-2.5 border-b border-[#E4EAE6] bg-[#F4F6F4]/70">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-[#64706A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={districtSearchQuery}
+                            onChange={(e) =>
+                              setDistrictSearchQuery(e.target.value)
+                            }
+                            placeholder={
+                              language === 'bn'
+                                ? 'জেলার নাম লিখে খুঁজুন...'
+                                : 'Search district (e.g. Dhaka, Rajshahi, Sylhet)...'
+                            }
+                            className="w-full pl-8 pr-8 py-2 rounded-xl bg-white border border-[#E4EAE6] text-[13px] text-[#111815] placeholder:text-[#64706A] focus:outline-none focus:border-[#133829]"
+                          />
+                          {districtSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setDistrictSearchQuery('')}
+                              aria-label="Clear district search"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64706A] hover:text-[#111815] cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Scrollable District Rows */}
+                      <div className="max-h-52 overflow-y-auto divide-y divide-[#F0F3F1] p-1.5">
+                        {filteredDistricts.length === 0 ? (
+                          <div className="py-5 text-center text-[12px] text-[#64706A]">
+                            {language === 'bn'
+                              ? 'কোনো জেলা পাওয়া যায়নি'
+                              : 'No matching district found'}
+                          </div>
+                        ) : (
+                          filteredDistricts.map((item) => {
+                            const isSelected =
+                              activeDistrictMeta.slug === item.slug;
+                            return (
+                              <button
+                                key={item.slug}
+                                type="button"
+                                onClick={() => {
+                                  setCitySlug(item.slug);
+                                  setIsDistrictPickerOpen(false);
+                                  setDistrictSearchQuery('');
+                                }}
+                                className={cn(
+                                  'w-full px-3 py-2.5 rounded-xl text-left transition-colors flex items-center justify-between gap-2 cursor-pointer',
+                                  isSelected
+                                    ? 'bg-[#133829] text-white'
+                                    : 'hover:bg-[#EAF0EC]/75 text-[#111815]'
+                                )}
+                              >
+                                <div className="min-w-0 flex items-baseline gap-2">
+                                  <span className="text-[13px] font-bold truncate">
+                                    {language === 'bn'
+                                      ? item.labelBn
+                                      : item.labelEn}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      'text-[11px] truncate',
+                                      isSelected
+                                        ? 'text-white/75'
+                                        : 'text-[#64706A]'
+                                    )}
+                                  >
+                                    {language === 'bn'
+                                      ? item.labelEn
+                                      : item.labelBn}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span
+                                    className={cn(
+                                      'text-[10px] font-semibold px-2 py-0.5 rounded-full',
+                                      isSelected
+                                        ? 'bg-white/15 text-white'
+                                        : 'bg-[#F4F6F4] text-[#53645C]'
+                                    )}
+                                  >
+                                    {item.division}
+                                  </span>
+                                  {isSelected && (
+                                    <Check className="w-3.5 h-3.5 text-[#DFF5E8] shrink-0" />
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               {/* Female-specific quick toggle */}
@@ -746,12 +959,14 @@ export function QuickProfileModal({
             </form>
           )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 
-  if (typeof document !== 'undefined') {
+  if (isMounted && typeof document !== 'undefined') {
     return createPortal(modalBody, document.body);
   }
-  return modalBody;
+  return null;
 }

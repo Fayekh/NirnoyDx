@@ -106,7 +106,6 @@ const RESPONSE_BUTTONS: {
 
 export function PharmacyPartnerMode({
   language,
-  onClosePartnerMode,
 }: PharmacyPartnerModeProps) {
   const [session, setSession] = useState<PartnerSessionData | null>(null);
   const [hasHydrated, setHasHydrated] = useState(false);
@@ -574,13 +573,13 @@ export function PharmacyPartnerMode({
             {session
               ? `${session.partnerCode} · ${session.address || 'Verified Partner Counter'}`
               : language === 'bn'
-                ? 'NirnoyDx থেকে প্রদত্ত পার্টনার আইডি ও ৬-ডিজিট পিন দিয়ে কাউন্টার কিউ চালু করুন।'
-                : 'Sign in with your pre-issued NirnoyDx Partner ID and 6-Digit PIN to answer nearby patient stock pings in 1 tap.'}
+                ? 'NirnoyDx থেকে প্রদত্ত পার্টনার আইডি ও ৬-ডিজিট পিন দিয়ে লগইন করুন।'
+                : 'Sign in with your pre-issued NirnoyDx Partner ID and 6-Digit PIN'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {session && (
+        {session && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -592,32 +591,19 @@ export function PharmacyPartnerMode({
               <LogOut className="w-3.5 h-3.5" />
               <span>{language === 'bn' ? 'লগআউট' : 'Sign out'}</span>
             </button>
-          )}
-          {onClosePartnerMode && (
-            <button
-              type="button"
-              onClick={onClosePartnerMode}
-              className="px-3.5 py-2 rounded-xl bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold hover:bg-[#dce6e0] transition-colors cursor-pointer"
-            >
-              {language === 'bn'
-                ? 'রোগী প্রোফাইলে ফিরুন'
-                : 'Back to Family Profiles'}
-            </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* ====================================================================
-          STATE A: NOT LOGGED IN -> PRE-ISSUED PARTNER ID + 6-DIGIT PIN FORM
+          STATE A: NOT LOGGED IN -> PARTNER ID + PIN FORM
          ==================================================================== */}
       {!session ? (
         <form onSubmit={handleLoginSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1.5">
-                {language === 'bn'
-                  ? 'প্রি-ইস্যুড পার্টনার আইডি'
-                  : 'Pre-Issued Partner ID'}
+                {language === 'bn' ? 'পার্টনার আইডি' : 'Partner ID'}
               </label>
               <input
                 type="text"
@@ -631,7 +617,7 @@ export function PharmacyPartnerMode({
 
             <div>
               <label className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A] block mb-1.5">
-                {language === 'bn' ? '৬-ডিজিট সিক্রেট পিন' : '6-Digit Secret PIN'}
+                {language === 'bn' ? 'পিন' : 'PIN'}
               </label>
               <input
                 type="password"

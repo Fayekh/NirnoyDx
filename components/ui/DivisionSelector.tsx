@@ -1,7 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useSyncExternalStore,
+} from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
   ChevronDown,
@@ -50,10 +57,24 @@ export function DivisionSelector({
   className,
 }: DivisionSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const isMounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   const [isDetectingGps, setIsDetectingGps] = useState(false);
   const [detectedAreaText, setDetectedAreaText] = useState<string>('');
   const [gpsStatusMessage, setGpsStatusMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen]);
 
   const activeMeta = getCityHubMetadata(value);
 
@@ -235,36 +256,48 @@ export function DivisionSelector({
   }
 
   const modalPortal =
-    isOpen && typeof document !== 'undefined'
+    isMounted && typeof document !== 'undefined'
       ? createPortal(
-          <div
-            className="fixed inset-0 z-[120] bg-black/55 flex items-center justify-center p-3 sm:p-5 overflow-hidden"
-            onClick={() => setIsOpen(false)}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-lg max-h-[86dvh] bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl flex flex-col overflow-hidden"
-            >
-              {/* Modal Header */}
-              <div className="px-5 py-4 bg-[#133829] text-white flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
-                    <MapPin className="w-4 h-4 text-[#DFF5E8]" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-[15px] font-bold leading-tight truncate">
-                      {language === 'bn'
-                        ? 'জেলা নির্বাচন করুন (৬৪ জেলা)'
-                        : 'Select District (All 64 Districts)'}
-                    </h3>
-                    <p className="text-[11px] text-white/75 truncate">
-                      {detectedAreaText ||
-                        (language === 'bn'
-                          ? `বর্তমান জেলা: ${activeMeta.labelBn}`
-                          : `Current district: ${activeMeta.labelEn}`)}
-                    </p>
-                  </div>
-                </div>
+          <AnimatePresence>
+            {isOpen && (
+              <motion.div
+                key="district-selector-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
+                className="fixed inset-0 z-[150] bg-black/50 flex items-center justify-center p-3 sm:p-5 overflow-hidden"
+                onClick={() => setIsOpen(false)}
+              >
+                <motion.div
+                  key="district-selector-card"
+                  initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative w-full max-w-lg max-h-[86dvh] bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl flex flex-col overflow-hidden"
+                >
+                  {/* Modal Header */}
+                  <div className="px-5 py-4 bg-[#133829] text-white flex items-center justify-between gap-3 shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                        <MapPin className="w-4 h-4 text-[#DFF5E8]" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-[15px] font-bold leading-tight truncate">
+                          {language === 'bn'
+                            ? 'জেলা নির্বাচন করুন'
+                            : 'Select District'}
+                        </h3>
+                        <p className="text-[11px] text-white/75 truncate">
+                          {detectedAreaText ||
+                            (language === 'bn'
+                              ? `বর্তমান জেলা: ${activeMeta.labelBn}`
+                              : `Current district: ${activeMeta.labelEn}`)}
+                        </p>
+                      </div>
+                    </div>
 
                 <button
                   type="button"
@@ -397,8 +430,10 @@ export function DivisionSelector({
                   </div>
                 )}
               </div>
-            </div>
-          </div>,
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
           document.body
         )
       : null;
