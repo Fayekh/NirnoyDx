@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   CheckCircle2,
+  ClipboardList,
   Clock,
   KeyRound,
   LogOut,
@@ -12,6 +13,7 @@ import {
   Power,
   Radio,
   RefreshCw,
+  Send,
   ShieldCheck,
   Store,
 } from 'lucide-react';
@@ -22,6 +24,7 @@ import {
   computeRemainingMinutes,
   computeTtlExpiryIso,
   formatDistanceLabel,
+  groupIncomingPartnerRequests,
   type PharmacyStockStatusRow,
   type PharmacyStockStatusType,
 } from '@/lib/pharmacy-radar-engine';
@@ -125,6 +128,10 @@ export function PharmacyPartnerMode({
   const [counterNotice, setCounterNotice] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const seenPendingIdsRef = useRef<Set<string>>(new Set());
+  const [batchDraftStatuses, setBatchDraftStatuses] = useState<
+    Record<string, Record<string, Exclude<PharmacyStockStatusType, 'PENDING'>>>
+  >({});
+  const [submittingBatchIds, setSubmittingBatchIds] = useState<string[]>([]);
 
   // Hydrate saved Partner session from safeLocalStorage (`nirnoydx_pharmacy_partner_session`)
   useEffect(() => {
@@ -291,10 +298,18 @@ export function PharmacyPartnerMode({
       void fetchPartnerQueue(session.pharmacyId, true);
     }, 3500);
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchPartnerQueue(session.pharmacyId, true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       window.clearTimeout(initTimer);
       unsubLocal();
       window.clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (supabase && channel) {
         void supabase.removeChannel(channel);
       }
@@ -526,6 +541,114 @@ export function PharmacyPartnerMode({
     }
   };
 
+  // Batch Pharmacist Response Execution (1-Tap All Available or Custom Per-Medicine Reply)
+  const handlePharmacistRespondBatch = async (
+    batchId: string,
+    rows: PharmacyStockStatusRow[],
+    statusById: Record<string, Exclude<PharmacyStockStatusType, 'PENDING'>>
+  ) => {
+    if (!session) return;
+
+    const targetRows = rows.filter((r) => Boolean(statusById[r.id]));
+    if (targetRows.length === 0) return;
+
+    setSubmittingBatchIds((prev) =>
+      prev.includes(batchId) ? prev : [...prev, batchId]
+    );
+
+    const nowIso = new Date().toISOString();
+    const optimisticById = new Map<string, PharmacyStockStatusRow>();
+    for (const row of targetRows) {
+      const nextStatus = statusById[row.id];
+      const optimisticRow: PharmacyStockStatusRow = {
+        ...row,
+        status: nextStatus,
+        updated_at: nowIso,
+        expires_at: computeTtlExpiryIso(nextStatus),
+      };
+      optimisticById.set(row.id, optimisticRow);
+      emitLocalStockRealtimeEvent({
+        type: 'STATUS_UPDATED',
+        row: optimisticRow,
+      });
+    }
+
+    // 1. Optimistically update local counter queue
+    setAllRows((prev) =>
+      prev.map((item) => optimisticById.get(item.id) ?? item)
+    );
+
+    // 2. Persist via `POST /api/pharmacy-radar` (`action: "PARTNER_RESPOND_BATCH"`)
+    try {
+      const res = await fetch('/api/pharmacy-radar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'PARTNER_RESPOND_BATCH',
+          partnerCode: session.partnerCode,
+          secretPin: session.secretPin,
+          responses: targetRows.map((r) => ({
+            requestId: r.id,
+            newStatus: statusById[r.id],
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.rows)) {
+        const confirmedRows = data.rows as PharmacyStockStatusRow[];
+        const confirmedById = new Map<string, PharmacyStockStatusRow>();
+        for (const cr of confirmedRows) {
+          confirmedById.set(cr.id, cr);
+          emitLocalStockRealtimeEvent({
+            type: 'STATUS_UPDATED',
+            row: cr,
+          });
+        }
+        setAllRows((prev) =>
+          prev.map((item) => confirmedById.get(item.id) ?? item)
+        );
+      }
+    } catch {
+      // Keep optimistic state if offline
+    } finally {
+      setBatchDraftStatuses((prev) => {
+        const existing = prev[batchId];
+        if (!existing) return prev;
+        const remaining: Record<
+          string,
+          Exclude<PharmacyStockStatusType, 'PENDING'>
+        > = {};
+        for (const [reqId, st] of Object.entries(existing)) {
+          if (!optimisticById.has(reqId)) {
+            remaining[reqId] = st;
+          }
+        }
+        const next = { ...prev };
+        if (Object.keys(remaining).length === 0) {
+          delete next[batchId];
+        } else {
+          next[batchId] = remaining;
+        }
+        return next;
+      });
+      setSubmittingBatchIds((prev) => prev.filter((id) => id !== batchId));
+    }
+  };
+
+  const handleToggleBatchRowDraft = (
+    batchId: string,
+    requestId: string,
+    nextStatus: Exclude<PharmacyStockStatusType, 'PENDING'>
+  ) => {
+    setBatchDraftStatuses((prev) => ({
+      ...prev,
+      [batchId]: {
+        ...(prev[batchId] || {}),
+        [requestId]: nextStatus,
+      },
+    }));
+  };
+
   const incomingRequests = useMemo(
     () =>
       allRows.filter(
@@ -533,6 +656,11 @@ export function PharmacyPartnerMode({
           r.status === 'PENDING' && new Date(r.expires_at).getTime() > nowTick
       ),
     [allRows, nowTick]
+  );
+
+  const groupedIncomingRequests = useMemo(
+    () => groupIncomingPartnerRequests(incomingRequests),
+    [incomingRequests]
   );
 
   const cachedResponses = useMemo(
@@ -754,8 +882,8 @@ export function PharmacyPartnerMode({
                   <Radio className="w-4 h-4 text-[#133829]" />
                   <span>
                     {language === 'bn'
-                      ? `নতুন স্টক রিকোয়েস্ট (${incomingRequests.length})`
-                      : `Active Incoming Requests (${incomingRequests.length})`}
+                      ? `নতুন স্টক রিকোয়েস্ট (${groupedIncomingRequests.length})`
+                      : `Active Incoming Requests (${groupedIncomingRequests.length})`}
                   </span>
                 </h3>
                 <span className="text-[11px] text-[#64706A]">
@@ -766,7 +894,7 @@ export function PharmacyPartnerMode({
               </div>
 
               <AnimatePresence mode="popLayout">
-                {incomingRequests.length === 0 ? (
+                {groupedIncomingRequests.length === 0 ? (
                   <motion.div
                     key="empty-incoming"
                     initial={{ opacity: 0 }}
@@ -786,7 +914,214 @@ export function PharmacyPartnerMode({
                     </p>
                   </motion.div>
                 ) : (
-                  incomingRequests.map((req) => {
+                  groupedIncomingRequests.map((group) => {
+                    if (group.kind === 'BATCH') {
+                      const patientDist = computeHaversineDistanceMeters(
+                        session.lat,
+                        session.lng,
+                        group.patientLat ?? DEFAULT_PATIENT_COORDS.lat,
+                        group.patientLng ?? DEFAULT_PATIENT_COORDS.lng
+                      );
+                      const remMins = computeRemainingMinutes(
+                        group.earliestExpiresAt,
+                        nowTick
+                      );
+                      const draftMap = batchDraftStatuses[group.batchId] || {};
+                      const pickedCount = group.rows.filter((r) =>
+                        Boolean(draftMap[r.id])
+                      ).length;
+                      const isSubmittingBatch = submittingBatchIds.includes(
+                        group.batchId
+                      );
+
+                      const handleAllAvailableClick = () => {
+                        const allEnough: Record<
+                          string,
+                          Exclude<PharmacyStockStatusType, 'PENDING'>
+                        > = {};
+                        for (const r of group.rows) {
+                          allEnough[r.id] = 'ENOUGH';
+                        }
+                        void handlePharmacistRespondBatch(
+                          group.batchId,
+                          group.rows,
+                          allEnough
+                        );
+                      };
+
+                      return (
+                        <motion.div
+                          key={`batch-${group.batchId}`}
+                          layout
+                          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.96 }}
+                          transition={{ duration: 0.2 }}
+                          className="bg-[#F4F6F4] rounded-2xl p-4 border-2 border-[#133829]/35 space-y-3.5"
+                        >
+                          {/* Bundled Prescription Header */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#133829]">
+                                <ClipboardList className="w-3.5 h-3.5" />
+                                <span>
+                                  {language === 'bn'
+                                    ? `প্রেসক্রিপশন রিকোয়েস্ট · ${group.rows.length}টি ঔষধ`
+                                    : `Prescription Request · ${group.rows.length} medicines`}
+                                </span>
+                              </div>
+                              <p className="text-[12px] text-[#5C6862]">
+                                {language === 'bn'
+                                  ? 'রোগী একসাথে সবগুলো ঔষধ খুঁজছেন'
+                                  : 'Patient is checking all medicines together'}
+                              </p>
+                            </div>
+
+                            <div className="text-right shrink-0 space-y-1">
+                              <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#133829] tabular-nums">
+                                <MapPin className="w-3.5 h-3.5" />
+                                {formatDistanceLabel(patientDist, language)}{' '}
+                                {language === 'bn' ? 'দূরে' : 'away'}
+                              </span>
+                              <div className="text-[11px] text-[#B46914] font-medium flex items-center justify-end gap-1 tabular-nums">
+                                <Clock className="w-3 h-3" />
+                                <span>
+                                  {remMins}{' '}
+                                  {language === 'bn' ? 'মি. বাকি' : 'm left'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* 1-Tap Quick-Action: All Available */}
+                          <button
+                            type="button"
+                            disabled={isSubmittingBatch}
+                            onClick={handleAllAvailableClick}
+                            className="w-full py-2.5 px-4 rounded-xl bg-[#DFF5E8] hover:bg-[#ccecd9] text-[#157F4B] border border-[#B9E6CC] text-[13px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            <span>
+                              {language === 'bn'
+                                ? '🟢 সবগুলো পর্যাপ্ত আছে'
+                                : '🟢 All Available'}
+                            </span>
+                          </button>
+
+                          {/* Per-Medicine Compact 4-State Toggle Rows */}
+                          <div className="space-y-2">
+                            {group.rows.map((medRow) => {
+                              const pickedStatus = draftMap[medRow.id];
+                              return (
+                                <div
+                                  key={medRow.id}
+                                  className="bg-white rounded-xl p-3 border border-[#E4EAE6] space-y-2"
+                                >
+                                  <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-[14px] font-bold text-[#111815]">
+                                        {medRow.brand_name_snapshot}
+                                      </span>
+                                      {medRow.strength_snapshot && (
+                                        <span className="px-2 py-0.5 rounded-full bg-[#F4F6F4] text-[#133829] text-[11px] font-semibold border border-[#E4EAE6] tabular-nums">
+                                          {medRow.strength_snapshot}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {medRow.generic_name_snapshot && (
+                                      <span className="text-[11px] text-[#64706A]">
+                                        {medRow.generic_name_snapshot}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="grid grid-cols-4 gap-1.5">
+                                    {RESPONSE_BUTTONS.map((btn) => {
+                                      const isSelected =
+                                        pickedStatus === btn.status;
+                                      const shortLabel =
+                                        btn.status === 'ENOUGH'
+                                          ? language === 'bn'
+                                            ? '🟢 পর্যাপ্ত'
+                                            : '🟢 Stock'
+                                          : btn.status === 'LOW'
+                                            ? language === 'bn'
+                                              ? '🟡 অল্প'
+                                              : '🟡 Low'
+                                            : btn.status === 'OUT'
+                                              ? language === 'bn'
+                                                ? '🔴 নেই'
+                                                : '🔴 Out'
+                                              : language === 'bn'
+                                                ? '🔄 বিকল্প'
+                                                : '🔄 Alt';
+                                      return (
+                                        <button
+                                          key={btn.status}
+                                          type="button"
+                                          disabled={isSubmittingBatch}
+                                          onClick={() =>
+                                            handleToggleBatchRowDraft(
+                                              group.batchId,
+                                              medRow.id,
+                                              btn.status
+                                            )
+                                          }
+                                          aria-pressed={isSelected}
+                                          className={cn(
+                                            'py-1.5 px-1.5 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap',
+                                            isSelected
+                                              ? 'bg-[#133829] text-white border-[#133829] shadow-2xs'
+                                              : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6] hover:bg-[#EAF0EC] hover:text-[#111815]'
+                                          )}
+                                        >
+                                          {shortLabel}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Send Reply Footer */}
+                          <div className="flex items-center justify-between gap-3 pt-1">
+                            <span className="text-[11px] font-medium text-[#5C6862] tabular-nums">
+                              {language === 'bn'
+                                ? `${pickedCount}/${group.rows.length}টি বাছাই করা হয়েছে`
+                                : `${pickedCount}/${group.rows.length} selected`}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={pickedCount === 0 || isSubmittingBatch}
+                              onClick={() =>
+                                void handlePharmacistRespondBatch(
+                                  group.batchId,
+                                  group.rows,
+                                  draftMap
+                                )
+                              }
+                              className={cn(
+                                'px-4 py-2 rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 transition-colors',
+                                pickedCount > 0 && !isSubmittingBatch
+                                  ? 'bg-[#133829] text-white hover:bg-[#0e2a1f] cursor-pointer'
+                                  : 'bg-[#DCE2DF] text-[#53645C] cursor-not-allowed'
+                              )}
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>
+                                {language === 'bn'
+                                  ? 'উত্তর পাঠান'
+                                  : 'Send Reply'}
+                              </span>
+                            </button>
+                          </div>
+                        </motion.div>
+                      );
+                    }
+
+                    const req = group.row;
                     const patientDist = computeHaversineDistanceMeters(
                       session.lat,
                       session.lng,

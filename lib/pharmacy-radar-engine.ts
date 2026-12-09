@@ -29,10 +29,29 @@ export interface PharmacyStockStatusRow {
   strength_snapshot: string;
   dosage_form_snapshot: string | null;
   status: PharmacyStockStatusType;
+  batch_id?: string | null;
   patient_lat: number | null;
   patient_lng: number | null;
   updated_at: string;
   expires_at: string;
+}
+
+export interface BatchMedicineInput {
+  brandId?: number | null;
+  brandName: string;
+  genericName?: string;
+  strength?: string;
+  dosageForm?: string;
+}
+
+export type BatchMedicineStatusValue = PharmacyStockStatusType | 'UNKNOWN';
+
+export interface BatchMedicineStatusEntry {
+  status: BatchMedicineStatusValue;
+  requestId: string | null;
+  updatedAt: string | null;
+  expiresAt: string | null;
+  batchId?: string | null;
 }
 
 export interface RadarPharmacyItem extends PublicPharmacy {
@@ -43,7 +62,55 @@ export interface RadarPharmacyItem extends PublicPharmacy {
     updated_at: string;
     expires_at: string;
   } | null;
+  medicineStatuses?: Record<string, BatchMedicineStatusEntry>;
 }
+
+export interface BatchRadarPharmacyItem extends PublicPharmacy {
+  distance_meters: number;
+  stock_status?: RadarPharmacyItem['stock_status'];
+  medicineStatuses: Record<string, BatchMedicineStatusEntry>;
+}
+
+export interface PharmacyBatchSummary {
+  exactAvailableCount: number;
+  altAvailableCount: number;
+  coveredCount: number;
+  outCount: number;
+  pendingCount: number;
+  unknownCount: number;
+  totalCount: number;
+}
+
+export interface SplitTripHint {
+  primaryPharmacy: {
+    id: string;
+    name: string;
+    count: number;
+    distanceMeters: number;
+  };
+  secondaryPharmacy: {
+    id: string;
+    name: string;
+    count: number;
+    distanceMeters: number;
+  };
+  totalCovered: number;
+}
+
+export type PartnerIncomingGroup =
+  | {
+      kind: 'BATCH';
+      batchId: string;
+      rows: PharmacyStockStatusRow[];
+      earliestExpiresAt: string;
+      latestUpdatedAt: string;
+      patientLat: number | null;
+      patientLng: number | null;
+    }
+  | {
+      kind: 'SINGLE';
+      row: PharmacyStockStatusRow;
+    };
 
 export const DEFAULT_PATIENT_COORDS = {
   lat: 24.3636,
@@ -443,6 +510,7 @@ export function evaluateAntiSpamPing(
     dosageForm?: string | null;
     patientLat: number;
     patientLng: number;
+    batchId?: string | null;
   },
   nowMs: number = Date.now()
 ): { row: PharmacyStockStatusRow; cacheHit: boolean } {
@@ -477,6 +545,7 @@ export function evaluateAntiSpamPing(
     dosage_form_snapshot:
       params.dosageForm?.trim() || existingRow?.dosage_form_snapshot || null,
     status: 'PENDING',
+    batch_id: params.batchId ?? existingRow?.batch_id ?? null,
     patient_lat: params.patientLat,
     patient_lng: params.patientLng,
     updated_at: nowIso,
@@ -487,6 +556,340 @@ export function evaluateAntiSpamPing(
     row: nextRow,
     cacheHit: false,
   };
+}
+
+/**
+ * Normalizes a brand + strength pair into a deterministic lookup key for
+ * per-pharmacy `medicineStatuses` maps.
+ */
+export function buildMedicineBasketKey(
+  brandName: string,
+  strength?: string | null
+): string {
+  const b = (brandName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const s = (strength || '').trim().toLowerCase().replace(/\s+/g, '');
+  return `${b}::${s}`;
+}
+
+/**
+ * Case-insensitive match between a `pharmacy_stock_status` row and a target medicine.
+ */
+export function matchStockRowToMedicine(
+  row: Pick<PharmacyStockStatusRow, 'brand_name_snapshot' | 'strength_snapshot'>,
+  med: Pick<BatchMedicineInput, 'brandName' | 'strength'>
+): boolean {
+  const rowBrand = (row.brand_name_snapshot || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  const targetBrand = (med.brandName || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!rowBrand || !targetBrand || rowBrand !== targetBrand) {
+    return false;
+  }
+
+  const rowStrength = (row.strength_snapshot || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '');
+  const targetStrength = (med.strength || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '');
+
+  if (!targetStrength || !rowStrength) {
+    return true;
+  }
+  return rowStrength === targetStrength;
+}
+
+/**
+ * Builds the `medicineStatuses` map for a single pharmacy from active stock rows.
+ */
+export function buildPharmacyMedicineStatuses(
+  pharmacyId: string,
+  medicines: BatchMedicineInput[],
+  activeRows: PharmacyStockStatusRow[],
+  nowMs: number = Date.now()
+): Record<string, BatchMedicineStatusEntry> {
+  const result: Record<string, BatchMedicineStatusEntry> = {};
+  const pharmRows = activeRows.filter(
+    (r) =>
+      r.pharmacy_id === pharmacyId && new Date(r.expires_at).getTime() > nowMs
+  );
+
+  for (const med of medicines) {
+    const key = buildMedicineBasketKey(med.brandName, med.strength);
+    let bestRow: PharmacyStockStatusRow | null = null;
+    for (const row of pharmRows) {
+      if (!matchStockRowToMedicine(row, med)) continue;
+      if (
+        !bestRow ||
+        new Date(row.updated_at).getTime() >=
+          new Date(bestRow.updated_at).getTime()
+      ) {
+        bestRow = row;
+      }
+    }
+
+    if (bestRow) {
+      result[key] = {
+        status: bestRow.status,
+        requestId: bestRow.id,
+        updatedAt: bestRow.updated_at,
+        expiresAt: bestRow.expires_at,
+        batchId: bestRow.batch_id ?? null,
+      };
+    } else {
+      result[key] = {
+        status: 'UNKNOWN',
+        requestId: null,
+        updatedAt: null,
+        expiresAt: null,
+        batchId: null,
+      };
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Summarizes availability counts for a pharmacy across the currently selected basket medicines.
+ */
+export function summarizePharmacyBatchMatch(
+  pharmacy: Pick<BatchRadarPharmacyItem, 'medicineStatuses'>,
+  selectedMedicines: BatchMedicineInput[]
+): PharmacyBatchSummary {
+  let exactAvailableCount = 0;
+  let altAvailableCount = 0;
+  let outCount = 0;
+  let pendingCount = 0;
+  let unknownCount = 0;
+
+  for (const med of selectedMedicines) {
+    const key = buildMedicineBasketKey(med.brandName, med.strength);
+    const entry = pharmacy.medicineStatuses?.[key];
+    const status = entry?.status ?? 'UNKNOWN';
+    if (status === 'ENOUGH' || status === 'LOW') {
+      exactAvailableCount += 1;
+    } else if (status === 'ALT_AVAILABLE') {
+      altAvailableCount += 1;
+    } else if (status === 'OUT') {
+      outCount += 1;
+    } else if (status === 'PENDING') {
+      pendingCount += 1;
+    } else {
+      unknownCount += 1;
+    }
+  }
+
+  return {
+    exactAvailableCount,
+    altAvailableCount,
+    coveredCount: exactAvailableCount + altAvailableCount,
+    outCount,
+    pendingCount,
+    unknownCount,
+    totalCount: selectedMedicines.length,
+  };
+}
+
+/**
+ * Smart Pharmacy Ranking for multi-medicine prescription mode:
+ * 1. Highest count of exact available medicines (`ENOUGH` + `LOW`)
+ * 2. Highest count of alternative available (`ALT_AVAILABLE`)
+ * 3. Closest distance (`distance_meters ASC`)
+ */
+export function rankBatchPharmacies<T extends BatchRadarPharmacyItem>(
+  pharmacies: T[],
+  selectedMedicines: BatchMedicineInput[]
+): T[] {
+  return [...pharmacies].sort((a, b) => {
+    const sumA = summarizePharmacyBatchMatch(a, selectedMedicines);
+    const sumB = summarizePharmacyBatchMatch(b, selectedMedicines);
+
+    if (sumB.exactAvailableCount !== sumA.exactAvailableCount) {
+      return sumB.exactAvailableCount - sumA.exactAvailableCount;
+    }
+    if (sumB.altAvailableCount !== sumA.altAvailableCount) {
+      return sumB.altAvailableCount - sumA.altAvailableCount;
+    }
+    return (a.distance_meters ?? 999999) - (b.distance_meters ?? 999999);
+  });
+}
+
+/**
+ * Computes a 2-pharmacy split-trip recommendation when no single pharmacy
+ * carries all selected medicines, but two nearby pharmacies together cover 100%
+ * of the prescription basket (counting ENOUGH, LOW, or ALT_AVAILABLE).
+ */
+export function computeSplitTripHint(
+  pharmacies: BatchRadarPharmacyItem[],
+  selectedMedicines: BatchMedicineInput[]
+): SplitTripHint | null {
+  const total = selectedMedicines.length;
+  if (total < 2 || pharmacies.length < 2) return null;
+
+  const medKeys = selectedMedicines.map((m) =>
+    buildMedicineBasketKey(m.brandName, m.strength)
+  );
+
+  const isAvailableAt = (
+    pharm: BatchRadarPharmacyItem,
+    key: string
+  ): boolean => {
+    const status = pharm.medicineStatuses?.[key]?.status;
+    return status === 'ENOUGH' || status === 'LOW' || status === 'ALT_AVAILABLE';
+  };
+
+  // If any single pharmacy already covers every selected medicine, no split trip is needed
+  for (const p of pharmacies) {
+    if (medKeys.every((k) => isAvailableAt(p, k))) {
+      return null;
+    }
+  }
+
+  let bestPair: {
+    primary: BatchRadarPharmacyItem;
+    secondary: BatchRadarPharmacyItem;
+    primaryCount: number;
+    secondaryOnlyCount: number;
+    scoreDistance: number;
+  } | null = null;
+
+  for (let i = 0; i < pharmacies.length; i++) {
+    for (let j = i + 1; j < pharmacies.length; j++) {
+      const p1 = pharmacies[i];
+      const p2 = pharmacies[j];
+
+      const p1Covered = medKeys.filter((k) => isAvailableAt(p1, k));
+      const p2Covered = medKeys.filter((k) => isAvailableAt(p2, k));
+
+      if (p1Covered.length === 0 || p2Covered.length === 0) continue;
+
+      const unionSet = new Set([...p1Covered, ...p2Covered]);
+      if (unionSet.size < total) continue;
+
+      // Choose the pharmacy with more items (or closer on tie) as primary
+      const p1First =
+        p1Covered.length > p2Covered.length ||
+        (p1Covered.length === p2Covered.length &&
+          p1.distance_meters <= p2.distance_meters);
+
+      const primary = p1First ? p1 : p2;
+      const secondary = p1First ? p2 : p1;
+      const primaryKeys = new Set(p1First ? p1Covered : p2Covered);
+      const secondaryOnlyCount = (p1First ? p2Covered : p1Covered).filter(
+        (k) => !primaryKeys.has(k)
+      ).length;
+
+      if (secondaryOnlyCount === 0) continue;
+
+      const primaryCount = primaryKeys.size;
+      const scoreDistance = primary.distance_meters + secondary.distance_meters;
+
+      if (
+        !bestPair ||
+        primaryCount > bestPair.primaryCount ||
+        (primaryCount === bestPair.primaryCount &&
+          scoreDistance < bestPair.scoreDistance)
+      ) {
+        bestPair = {
+          primary,
+          secondary,
+          primaryCount,
+          secondaryOnlyCount,
+          scoreDistance,
+        };
+      }
+    }
+  }
+
+  if (!bestPair) return null;
+
+  return {
+    primaryPharmacy: {
+      id: bestPair.primary.id,
+      name: bestPair.primary.name,
+      count: bestPair.primaryCount,
+      distanceMeters: bestPair.primary.distance_meters,
+    },
+    secondaryPharmacy: {
+      id: bestPair.secondary.id,
+      name: bestPair.secondary.name,
+      count: bestPair.secondaryOnlyCount,
+      distanceMeters: bestPair.secondary.distance_meters,
+    },
+    totalCovered: total,
+  };
+}
+
+/**
+ * Groups incoming `PENDING` rows for Pharmacy Partner Mode:
+ * - Rows sharing a non-null `batch_id` with 2+ items become one `BATCH` Prescription Request card.
+ * - Rows with null `batch_id` or only 1 pending item in that batch remain `SINGLE` cards.
+ */
+export function groupIncomingPartnerRequests(
+  pendingRows: PharmacyStockStatusRow[]
+): PartnerIncomingGroup[] {
+  const byBatch = new Map<string, PharmacyStockStatusRow[]>();
+  for (const row of pendingRows) {
+    const bid = row.batch_id ? String(row.batch_id).trim() : '';
+    if (bid) {
+      const list = byBatch.get(bid) || [];
+      list.push(row);
+      byBatch.set(bid, list);
+    }
+  }
+
+  const emittedBatchIds = new Set<string>();
+  const groups: PartnerIncomingGroup[] = [];
+
+  for (const row of pendingRows) {
+    const bid = row.batch_id ? String(row.batch_id).trim() : '';
+    if (bid) {
+      const batchRows = byBatch.get(bid) || [];
+      if (batchRows.length >= 2) {
+        if (emittedBatchIds.has(bid)) continue;
+        emittedBatchIds.add(bid);
+
+        let earliestExpiresAt = batchRows[0].expires_at;
+        let latestUpdatedAt = batchRows[0].updated_at;
+        for (const br of batchRows) {
+          if (
+            new Date(br.expires_at).getTime() <
+            new Date(earliestExpiresAt).getTime()
+          ) {
+            earliestExpiresAt = br.expires_at;
+          }
+          if (
+            new Date(br.updated_at).getTime() >
+            new Date(latestUpdatedAt).getTime()
+          ) {
+            latestUpdatedAt = br.updated_at;
+          }
+        }
+
+        groups.push({
+          kind: 'BATCH',
+          batchId: bid,
+          rows: batchRows,
+          earliestExpiresAt,
+          latestUpdatedAt,
+          patientLat: batchRows[0].patient_lat,
+          patientLng: batchRows[0].patient_lng,
+        });
+        continue;
+      }
+    }
+
+    groups.push({ kind: 'SINGLE', row });
+  }
+
+  return groups;
 }
 
 /* ============================================================================

@@ -1,6 +1,8 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   DEFAULT_PATIENT_COORDS,
+  buildPharmacyMedicineStatuses,
   computeTtlExpiryIso,
   ensureDynamicRadiusPharmaciesAroundCoords,
   evaluateAntiSpamPing,
@@ -8,8 +10,12 @@ import {
   getInMemoryPharmaciesMap,
   getInMemoryStockStatusMap,
   getRadarSupabaseServerClient,
+  matchStockRowToMedicine,
+  rankBatchPharmacies,
   resolveAreaNameFromCoords,
   sanitizePatientPharmacyRow,
+  type BatchMedicineInput,
+  type BatchRadarPharmacyItem,
   type PharmacyStockStatusRow,
   type PharmacyStockStatusType,
   type PublicPharmacy,
@@ -25,6 +31,49 @@ const VALID_STOCK_STATUSES: PharmacyStockStatusType[] = [
   'OUT',
   'ALT_AVAILABLE',
 ];
+
+const VALID_PARTNER_RESPONSE_STATUSES: Exclude<
+  PharmacyStockStatusType,
+  'PENDING'
+>[] = ['ENOUGH', 'LOW', 'OUT', 'ALT_AVAILABLE'];
+
+const PUBLIC_PHARMACY_COLUMNS =
+  'id, partner_code, name, owner_name, phone, address, lat, lng, is_claimed, is_open';
+
+const STOCK_STATUS_COLUMNS =
+  'id, pharmacy_id, brand_id, brand_name_snapshot, generic_name_snapshot, strength_snapshot, dosage_form_snapshot, status, batch_id, patient_lat, patient_lng, updated_at, expires_at';
+
+function sanitizeBatchMedicinesInput(raw: unknown): BatchMedicineInput[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: BatchMedicineInput[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const brandName = String(rec.brandName || '').trim();
+    if (!brandName) continue;
+    const brandIdRaw = Number(rec.brandId);
+    cleaned.push({
+      brandId:
+        rec.brandId !== null &&
+        rec.brandId !== undefined &&
+        Number.isFinite(brandIdRaw)
+          ? brandIdRaw
+          : null,
+      brandName: brandName.slice(0, 100),
+      genericName: rec.genericName
+        ? String(rec.genericName).trim().slice(0, 120)
+        : undefined,
+      strength: rec.strength
+        ? String(rec.strength).trim().slice(0, 50)
+        : '',
+      dosageForm: rec.dosageForm
+        ? String(rec.dosageForm).trim().slice(0, 50)
+        : undefined,
+    });
+    if (cleaned.length >= 15) break;
+  }
+  return cleaned;
+}
 
 /**
  * GET /api/pharmacy-radar
@@ -55,9 +104,7 @@ export async function GET(req: NextRequest) {
       try {
         const { data, error } = await supabase
           .from('pharmacy_stock_status')
-          .select(
-            'id, pharmacy_id, brand_id, brand_name_snapshot, generic_name_snapshot, strength_snapshot, dosage_form_snapshot, status, patient_lat, patient_lng, updated_at, expires_at'
-          )
+          .select(STOCK_STATUS_COLUMNS)
           .eq('pharmacy_id', partnerPharmacyId)
           .gt('expires_at', nowIso)
           .order('updated_at', { ascending: false });
@@ -189,9 +236,7 @@ export async function GET(req: NextRequest) {
       try {
         const { data: statusRows, error: statusErr } = await supabase
           .from('pharmacy_stock_status')
-          .select(
-            'id, pharmacy_id, brand_id, brand_name_snapshot, generic_name_snapshot, strength_snapshot, dosage_form_snapshot, status, patient_lat, patient_lng, updated_at, expires_at'
-          )
+          .select(STOCK_STATUS_COLUMNS)
           .in('pharmacy_id', pharmacyIds)
           .ilike('brand_name_snapshot', brandName)
           .gt('expires_at', nowIso);
@@ -282,6 +327,422 @@ export async function POST(req: NextRequest) {
     const pharmaciesStore = getInMemoryPharmaciesMap();
     const stockStore = getInMemoryStockStatusMap();
     const nowMs = Date.now();
+
+    // =========================================================================
+    // 0A. action: "LOOKUP_BATCH" (Prescription-Wide Multi-Medicine Stock Lookup)
+    // =========================================================================
+    if (action === 'LOOKUP_BATCH') {
+      const medicines = sanitizeBatchMedicinesInput(body?.medicines);
+      if (medicines.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              'অনুগ্রহ করে অন্তত একটি ঔষধ নির্বাচন করুন (Please provide at least one medicine).',
+          },
+          { status: 400 }
+        );
+      }
+
+      const rawLat = Number(body?.lat);
+      const rawLng = Number(body?.lng);
+      const rawRadius = Number(body?.radiusKm ?? 1);
+      const lat = Number.isFinite(rawLat) ? rawLat : DEFAULT_PATIENT_COORDS.lat;
+      const lng = Number.isFinite(rawLng) ? rawLng : DEFAULT_PATIENT_COORDS.lng;
+      const radiusKm =
+        Number.isFinite(rawRadius) && rawRadius > 0 ? rawRadius : 1;
+      const nowIso = new Date(nowMs).toISOString();
+
+      let dbPharmacies: PublicPharmacy[] = [];
+      if (supabase) {
+        try {
+          // Security rule: NEVER select secret_pin
+          const { data, error } = await supabase
+            .from('pharmacies')
+            .select(PUBLIC_PHARMACY_COLUMNS)
+            .eq('is_open', true);
+
+          if (!error && Array.isArray(data) && data.length > 0) {
+            dbPharmacies = data.map((row) => sanitizePatientPharmacyRow(row));
+            for (const p of dbPharmacies) {
+              const existing = pharmaciesStore.get(p.id);
+              pharmaciesStore.set(p.id, {
+                ...p,
+                secret_pin: existing?.secret_pin || '111222',
+                created_at: existing?.created_at || nowIso,
+              });
+            }
+          }
+        } catch {
+          // Fall back to in-memory partner pharmacies
+        }
+      }
+
+      const mergedPharmaciesById = new Map<string, PublicPharmacy>();
+      for (const p of dbPharmacies) {
+        mergedPharmaciesById.set(p.id, p);
+      }
+      for (const p of pharmaciesStore.values()) {
+        if (p.is_open && !mergedPharmaciesById.has(p.id)) {
+          mergedPharmaciesById.set(p.id, sanitizePatientPharmacyRow(p));
+        }
+      }
+
+      const candidatePharmacies = ensureDynamicRadiusPharmaciesAroundCoords(
+        Array.from(mergedPharmaciesById.values()),
+        lat,
+        lng
+      );
+
+      const {
+        pharmacies: rawNearby,
+        outsideRadiusFallback,
+        effectiveRadiusKm,
+        autoExpandedRadius,
+      } = filterNearbyPharmaciesWithFallback(
+        candidatePharmacies,
+        lat,
+        lng,
+        radiusKm
+      );
+
+      // Cap batch lookup at 10 pharmacies
+      const nearbyPharmacies = rawNearby.slice(0, 10);
+      const pharmacyIds = nearbyPharmacies.map((p) => p.id);
+
+      const activeRowsById = new Map<string, PharmacyStockStatusRow>();
+
+      if (supabase && pharmacyIds.length > 0) {
+        try {
+          const { data: statusRows, error: statusErr } = await supabase
+            .from('pharmacy_stock_status')
+            .select(STOCK_STATUS_COLUMNS)
+            .in('pharmacy_id', pharmacyIds)
+            .gt('expires_at', nowIso);
+
+          if (!statusErr && Array.isArray(statusRows)) {
+            for (const row of statusRows as PharmacyStockStatusRow[]) {
+              stockStore.set(row.id, row);
+              activeRowsById.set(row.id, row);
+            }
+          }
+        } catch {
+          // Fall through to in-memory active rows
+        }
+      }
+
+      for (const row of stockStore.values()) {
+        if (!pharmacyIds.includes(row.pharmacy_id)) continue;
+        if (new Date(row.expires_at).getTime() <= nowMs) continue;
+        const existing = activeRowsById.get(row.id);
+        if (
+          !existing ||
+          new Date(row.updated_at).getTime() >=
+            new Date(existing.updated_at).getTime()
+        ) {
+          activeRowsById.set(row.id, row);
+        }
+      }
+
+      const activeRows = Array.from(activeRowsById.values());
+
+      const enrichedBatchPharmacies: BatchRadarPharmacyItem[] =
+        nearbyPharmacies.map((p) => {
+          const medicineStatuses = buildPharmacyMedicineStatuses(
+            p.id,
+            medicines,
+            activeRows,
+            nowMs
+          );
+          return {
+            ...sanitizePatientPharmacyRow(p),
+            distance_meters: p.distance_meters,
+            medicineStatuses,
+          };
+        });
+
+      const rankedPharmacies = rankBatchPharmacies(
+        enrichedBatchPharmacies,
+        medicines
+      );
+      const areaNames = resolveAreaNameFromCoords(lat, lng);
+
+      return NextResponse.json({
+        pharmacies: rankedPharmacies,
+        outsideRadiusFallback,
+        effectiveRadiusKm,
+        autoExpandedRadius,
+        patientCoords: { lat, lng },
+        locationNameEn: areaNames.nameEn,
+        locationNameBn: areaNames.nameBn,
+        radiusKm: effectiveRadiusKm,
+      });
+    }
+
+    // =========================================================================
+    // 0B. action: "PING_BATCH" (Prescription-Wide Multi-Medicine Stock Ping)
+    // =========================================================================
+    if (action === 'PING_BATCH') {
+      const pharmacyIds: string[] = Array.isArray(body?.pharmacyIds)
+        ? Array.from(
+            new Set<string>(
+              body.pharmacyIds
+                .map((id: unknown) => String(id || '').trim())
+                .filter((id: string): id is string => id.length > 0)
+            )
+          ).slice(0, 10)
+        : [];
+      const medicines = sanitizeBatchMedicinesInput(body?.medicines);
+      const patientLat = Number.isFinite(Number(body?.patientLat))
+        ? Number(body.patientLat)
+        : DEFAULT_PATIENT_COORDS.lat;
+      const patientLng = Number.isFinite(Number(body?.patientLng))
+        ? Number(body.patientLng)
+        : DEFAULT_PATIENT_COORDS.lng;
+      const UUID_RE =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const rawBatchId =
+        typeof body?.batchId === 'string' ? body.batchId.trim() : '';
+      const batchId = UUID_RE.test(rawBatchId)
+        ? rawBatchId
+        : crypto.randomUUID();
+
+      if (pharmacyIds.length === 0 || medicines.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              'অনুগ্রহ করে অন্তত একটি ঔষধ ও ফার্মেসি নির্বাচন করুন (pharmacyIds and medicines are required).',
+          },
+          { status: 400 }
+        );
+      }
+
+      let returnedRows: PharmacyStockStatusRow[] = [];
+
+      // 1. Try live Supabase RPC `ping_pharmacy_stock_batch`
+      if (supabase) {
+        try {
+          const rpcMedicinesPayload = medicines.map((m) => ({
+            brand_id: m.brandId ?? null,
+            brand_name: m.brandName,
+            generic_name: m.genericName || null,
+            strength: m.strength || '',
+            dosage_form: m.dosageForm || 'Tablet',
+          }));
+
+          const { data: rpcData, error: rpcErr } = await supabase.rpc(
+            'ping_pharmacy_stock_batch',
+            {
+              p_pharmacy_ids: pharmacyIds,
+              p_medicines: rpcMedicinesPayload,
+              p_patient_lat: patientLat,
+              p_patient_lng: patientLng,
+              p_batch_id: batchId,
+            }
+          );
+
+          if (!rpcErr && Array.isArray(rpcData) && rpcData.length > 0) {
+            returnedRows = (rpcData as PharmacyStockStatusRow[]).map((row) => ({
+              ...row,
+              batch_id: row.batch_id ?? batchId,
+            }));
+            for (const row of returnedRows) {
+              stockStore.set(row.id, row);
+            }
+          }
+        } catch {
+          // Fall through to deterministic anti-spam batch evaluation
+        }
+      }
+
+      // 2. Fallback / ensure every requested (pharmacy, medicine) pair is covered
+      if (returnedRows.length === 0) {
+        const computed: PharmacyStockStatusRow[] = [];
+        for (const pharmacyId of pharmacyIds) {
+          for (const med of medicines) {
+            const existingLocal = Array.from(stockStore.values()).find(
+              (r) =>
+                r.pharmacy_id === pharmacyId &&
+                matchStockRowToMedicine(r, med)
+            );
+            const evaluated = evaluateAntiSpamPing(
+              existingLocal,
+              {
+                pharmacyId,
+                brandId: med.brandId ?? null,
+                brandName: med.brandName,
+                genericName: med.genericName ?? null,
+                strength: med.strength ?? '',
+                dosageForm: med.dosageForm ?? 'Tablet',
+                patientLat,
+                patientLng,
+                batchId,
+              },
+              nowMs
+            );
+            stockStore.set(evaluated.row.id, evaluated.row);
+            computed.push(evaluated.row);
+          }
+        }
+        returnedRows = computed;
+      }
+
+      const cacheHits = returnedRows.filter((r) => r.status !== 'PENDING');
+      const livePings = returnedRows.filter((r) => r.status === 'PENDING');
+
+      return NextResponse.json({
+        results: returnedRows,
+        cacheHits,
+        livePings,
+        batchId,
+      });
+    }
+
+    // =========================================================================
+    // 0C. action: "PARTNER_RESPOND_BATCH" (Shopkeeper 1-Tap Batch Reply)
+    // =========================================================================
+    if (action === 'PARTNER_RESPOND_BATCH') {
+      const partnerCode = String(body?.partnerCode || '')
+        .trim()
+        .toUpperCase();
+      const secretPin = String(body?.secretPin || '').trim();
+      const rawResponses = Array.isArray(body?.responses)
+        ? body.responses.slice(0, 50)
+        : [];
+
+      const validResponses: Array<{
+        requestId: string;
+        newStatus: Exclude<PharmacyStockStatusType, 'PENDING'>;
+      }> = [];
+
+      for (const item of rawResponses) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        const requestId = String(rec.requestId || '').trim();
+        const newStatus = String(rec.newStatus || '').trim() as Exclude<
+          PharmacyStockStatusType,
+          'PENDING'
+        >;
+        if (
+          requestId &&
+          VALID_PARTNER_RESPONSE_STATUSES.includes(newStatus)
+        ) {
+          validResponses.push({ requestId, newStatus });
+        }
+      }
+
+      if (!partnerCode || !secretPin || validResponses.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              'অবৈধ রিকোয়েস্ট তথ্য (Missing responses, partnerCode, or secretPin).',
+          },
+          { status: 400 }
+        );
+      }
+
+      let updatedRows: PharmacyStockStatusRow[] = [];
+
+      if (supabase) {
+        try {
+          const { data: rpcData, error: rpcErr } = await supabase.rpc(
+            'respond_pharmacy_stock_batch',
+            {
+              p_responses: validResponses.map((r) => ({
+                request_id: r.requestId,
+                new_status: r.newStatus,
+              })),
+              p_partner_code: partnerCode,
+              p_secret_pin: secretPin,
+            }
+          );
+
+          if (!rpcErr && Array.isArray(rpcData) && rpcData.length > 0) {
+            updatedRows = rpcData as PharmacyStockStatusRow[];
+            for (const row of updatedRows) {
+              stockStore.set(row.id, row);
+            }
+          }
+        } catch {
+          // Fall through to local verified partner update
+        }
+      }
+
+      if (updatedRows.length === 0) {
+        // Verify partner credentials server-side
+        let verifiedPharmacyId: string | null = null;
+        const matchedPartner = Array.from(pharmaciesStore.values()).find(
+          (p) =>
+            p.partner_code.toUpperCase() === partnerCode &&
+            p.secret_pin === secretPin
+        );
+
+        if (matchedPartner) {
+          verifiedPharmacyId = matchedPartner.id;
+        } else if (supabase) {
+          try {
+            const { data: verifiedRow } = await supabase
+              .from('pharmacies')
+              .select('id')
+              .ilike('partner_code', partnerCode)
+              .eq('secret_pin', secretPin)
+              .maybeSingle();
+            if (verifiedRow?.id) {
+              verifiedPharmacyId = String(verifiedRow.id);
+            }
+          } catch {
+            // Keep null
+          }
+        }
+
+        if (!verifiedPharmacyId) {
+          return NextResponse.json(
+            {
+              error:
+                'অননুমোদিত পার্টনার পিন বা আইডি (Unauthorized partner credentials).',
+            },
+            { status: 401 }
+          );
+        }
+
+        const nowIso = new Date(nowMs).toISOString();
+        for (const item of validResponses) {
+          const existingReq = stockStore.get(item.requestId);
+          if (existingReq && existingReq.pharmacy_id !== verifiedPharmacyId) {
+            continue;
+          }
+          const expiresIso = computeTtlExpiryIso(item.newStatus, nowMs);
+          const nextRow: PharmacyStockStatusRow = existingReq
+            ? {
+                ...existingReq,
+                status: item.newStatus,
+                updated_at: nowIso,
+                expires_at: expiresIso,
+              }
+            : {
+                id: item.requestId,
+                pharmacy_id: verifiedPharmacyId,
+                brand_id: null,
+                brand_name_snapshot: 'Medicine',
+                generic_name_snapshot: null,
+                strength_snapshot: '',
+                dosage_form_snapshot: null,
+                status: item.newStatus,
+                batch_id: null,
+                patient_lat: DEFAULT_PATIENT_COORDS.lat,
+                patient_lng: DEFAULT_PATIENT_COORDS.lng,
+                updated_at: nowIso,
+                expires_at: expiresIso,
+              };
+          stockStore.set(nextRow.id, nextRow);
+          updatedRows.push(nextRow);
+        }
+      }
+
+      return NextResponse.json({
+        rows: updatedRows,
+        stockStatuses: updatedRows,
+      });
+    }
 
     // =========================================================================
     // 1. action: "PING_STOCK"

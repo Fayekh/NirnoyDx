@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import {
@@ -10,18 +10,30 @@ import {
   RefreshCw,
   Store,
   X,
+  Check,
   CheckCircle2,
   AlertTriangle,
   XCircle,
   Clock,
   ArrowLeftRight,
+  Route,
+  ClipboardList,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   DEFAULT_PATIENT_COORDS,
+  buildMedicineBasketKey,
   computeMinutesAgo,
+  computeSplitTripHint,
   formatDistanceLabel,
+  matchStockRowToMedicine,
+  rankBatchPharmacies,
   resolveAreaNameFromCoords,
+  summarizePharmacyBatchMatch,
+  type BatchMedicineInput,
+  type BatchMedicineStatusEntry,
+  type BatchMedicineStatusValue,
+  type BatchRadarPharmacyItem,
   type PharmacyStockStatusRow,
   type PharmacyStockStatusType,
   type RadarPharmacyItem,
@@ -57,7 +69,8 @@ export interface RadarTargetMedicine {
 export interface PharmacyRadarDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  medicine: RadarTargetMedicine | null;
+  medicine?: RadarTargetMedicine | null;
+  medicines?: RadarTargetMedicine[] | null;
   language: 'bn' | 'en';
   onOpenPartnerMode?: () => void;
 }
@@ -83,7 +96,10 @@ function getStatusPresentation(
       };
     case 'ALT_AVAILABLE':
       return {
-        label: language === 'bn' ? 'বিকল্প ব্র্যান্ড আছে' : 'Same-generic alt available',
+        label:
+          language === 'bn'
+            ? 'বিকল্প ব্র্যান্ড আছে'
+            : 'Same-generic alt available',
         bgClass: 'bg-[#E0F2FE]',
         textClass: 'text-[#0369A1]',
         borderClass: 'border-[#BAE6FD]',
@@ -125,6 +141,89 @@ function getStatusPresentation(
         Icon: Store,
       };
   }
+}
+
+function getCompactItemStatusBadge(
+  status: BatchMedicineStatusValue,
+  language: 'bn' | 'en'
+): {
+  label: string;
+  badgeClass: string;
+} {
+  switch (status) {
+    case 'ENOUGH':
+      return {
+        label: language === 'bn' ? 'আছে' : 'Available',
+        badgeClass: 'bg-[#DFF5E8] text-[#157F4B] border-[#B9E6CC]',
+      };
+    case 'LOW':
+      return {
+        label: language === 'bn' ? 'অল্প' : 'Low',
+        badgeClass: 'bg-[#FBF0D1] text-[#B46914] border-[#EDD096]',
+      };
+    case 'ALT_AVAILABLE':
+      return {
+        label: language === 'bn' ? 'বিকল্প আছে' : 'Alternative',
+        badgeClass: 'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
+      };
+    case 'OUT':
+      return {
+        label: language === 'bn' ? 'নেই' : 'Not Available',
+        badgeClass: 'bg-[#FDE2E2] text-[#C53030] border-[#F5B7B7]',
+      };
+    case 'PENDING':
+      return {
+        label: language === 'bn' ? 'খোঁজ নিচ্ছে...' : 'Checking...',
+        badgeClass: 'bg-[#EAF0EC] text-[#133829] border-[#C8D4CE]',
+      };
+    default:
+      return {
+        label: language === 'bn' ? 'যাচাই হয়নি' : 'Not Checked',
+        badgeClass: 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6]',
+      };
+  }
+}
+
+function deriveMapStockStatusForBatch(
+  pharm: BatchRadarPharmacyItem,
+  selectedMedicines: BatchMedicineInput[]
+): RadarPharmacyItem['stock_status'] {
+  if (selectedMedicines.length === 0) return null;
+  const summary = summarizePharmacyBatchMatch(pharm, selectedMedicines);
+  const nowIso = new Date().toISOString();
+  if (summary.coveredCount === summary.totalCount && summary.totalCount > 0) {
+    return {
+      id: pharm.id,
+      status: summary.exactAvailableCount === summary.totalCount ? 'ENOUGH' : 'ALT_AVAILABLE',
+      updated_at: nowIso,
+      expires_at: nowIso,
+    };
+  }
+  if (summary.coveredCount > 0) {
+    return {
+      id: pharm.id,
+      status: 'LOW',
+      updated_at: nowIso,
+      expires_at: nowIso,
+    };
+  }
+  if (summary.pendingCount > 0) {
+    return {
+      id: pharm.id,
+      status: 'PENDING',
+      updated_at: nowIso,
+      expires_at: nowIso,
+    };
+  }
+  if (summary.outCount === summary.totalCount && summary.totalCount > 0) {
+    return {
+      id: pharm.id,
+      status: 'OUT',
+      updated_at: nowIso,
+      expires_at: nowIso,
+    };
+  }
+  return null;
 }
 
 async function reverseGeocodeAreaName(
@@ -175,9 +274,46 @@ async function reverseGeocodeAreaName(
 export function PharmacyRadarDrawer({
   isOpen,
   onClose,
-  medicine,
+  medicine = null,
+  medicines = null,
   language,
 }: PharmacyRadarDrawerProps) {
+  const normalizedBatchMedicines = useMemo<BatchMedicineInput[]>(() => {
+    if (!Array.isArray(medicines) || medicines.length === 0) return [];
+    const seen = new Set<string>();
+    const out: BatchMedicineInput[] = [];
+    for (const m of medicines) {
+      if (!m?.brandName?.trim()) continue;
+      const key = buildMedicineBasketKey(m.brandName, m.strength);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        brandId: m.brandId ?? null,
+        brandName: m.brandName.trim(),
+        genericName: m.genericName?.trim() || undefined,
+        strength: m.strength?.trim() || '',
+        dosageForm: m.dosageForm?.trim() || 'Tablet',
+      });
+      if (out.length >= 15) break;
+    }
+    return out;
+  }, [medicines]);
+
+  const isMultiMode = normalizedBatchMedicines.length > 0;
+  const hasTarget = isMultiMode || Boolean(medicine?.brandName);
+
+  const basketSignature = useMemo(
+    () =>
+      normalizedBatchMedicines
+        .map((m) => buildMedicineBasketKey(m.brandName, m.strength))
+        .join('|'),
+    [normalizedBatchMedicines]
+  );
+
+  const [deselectedState, setDeselectedState] = useState<{
+    signature: string;
+    keys: string[];
+  }>({ signature: '', keys: [] });
   const [coords, setCoords] = useState<{ lat: number; lng: number }>(
     DEFAULT_PATIENT_COORDS
   );
@@ -190,6 +326,9 @@ export function PharmacyRadarDrawer({
   const [isLocatingGps, setIsLocatingGps] = useState<boolean>(false);
   const [radiusKm, setRadiusKm] = useState<number>(1);
   const [pharmacies, setPharmacies] = useState<RadarPharmacyItem[]>([]);
+  const [batchPharmacies, setBatchPharmacies] = useState<
+    BatchRadarPharmacyItem[]
+  >([]);
   const [selectedPharmacyId, setSelectedPharmacyId] = useState<string | null>(
     null
   );
@@ -198,6 +337,33 @@ export function PharmacyRadarDrawer({
   const [pingingPharmacyIds, setPingingPharmacyIds] = useState<string[]>([]);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const activeBatchIdRef = useRef<string | null>(null);
+
+  const selectedMedKeys = useMemo<string[]>(() => {
+    if (!isMultiMode) return [];
+    const allKeys = normalizedBatchMedicines.map((m) =>
+      buildMedicineBasketKey(m.brandName, m.strength)
+    );
+    if (deselectedState.signature !== basketSignature) {
+      return allKeys;
+    }
+    const deselectedSet = new Set(deselectedState.keys);
+    return allKeys.filter((k) => !deselectedSet.has(k));
+  }, [isMultiMode, normalizedBatchMedicines, deselectedState, basketSignature]);
+
+  // Reset active batch ID ref whenever the prescription basket changes or drawer opens
+  useEffect(() => {
+    if (!isOpen || !isMultiMode) return;
+    activeBatchIdRef.current = null;
+  }, [isOpen, isMultiMode, basketSignature]);
+
+  const activeSelectedMedicines = useMemo<BatchMedicineInput[]>(() => {
+    if (!isMultiMode) return [];
+    const selectedSet = new Set(selectedMedKeys);
+    return normalizedBatchMedicines.filter((m) =>
+      selectedSet.has(buildMedicineBasketKey(m.brandName, m.strength))
+    );
+  }, [isMultiMode, normalizedBatchMedicines, selectedMedKeys]);
 
   const cleanBrandName = useMemo(
     () => sanitizeClinicalText(medicine?.brandName || '', 80),
@@ -229,12 +395,53 @@ export function PharmacyRadarDrawer({
       targetRadius: number,
       silent = false
     ) => {
-      if (!medicine?.brandName) return;
+      if (!hasTarget) return;
       if (!silent) {
         setIsLoadingRadar(true);
       }
 
       try {
+        if (isMultiMode) {
+          const res = await fetch('/api/pharmacy-radar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'LOOKUP_BATCH',
+              lat: targetLat,
+              lng: targetLng,
+              radiusKm: targetRadius,
+              medicines: normalizedBatchMedicines,
+            }),
+          });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data.pharmacies)) {
+            setBatchPharmacies(data.pharmacies as BatchRadarPharmacyItem[]);
+          }
+          if (
+            typeof data.effectiveRadiusKm === 'number' &&
+            data.autoExpandedRadius &&
+            data.effectiveRadiusKm > targetRadius
+          ) {
+            setRadiusKm(data.effectiveRadiusKm);
+            if (!silent) {
+              setStatusFeedback(
+                language === 'bn'
+                  ? `${targetRadius} কি.মি.-এর মধ্যে কোনো খোলা ফার্মেসি না থাকায় স্বয়ংক্রিয়ভাবে ${data.effectiveRadiusKm} কি.মি. পর্যন্ত অনুসন্ধান বাড়ানো হয়েছে।`
+                  : `No open pharmacies within ${targetRadius} km — expanded search to ${data.effectiveRadiusKm} km.`
+              );
+            }
+          }
+          if (data.locationNameEn && !silent) {
+            setLocationLabelEn(data.locationNameEn);
+          }
+          if (data.locationNameBn && !silent) {
+            setLocationLabelBn(data.locationNameBn);
+          }
+          return;
+        }
+
+        if (!medicine?.brandName) return;
         const params = new URLSearchParams({
           lat: String(targetLat),
           lng: String(targetLng),
@@ -261,7 +468,7 @@ export function PharmacyRadarDrawer({
           if (!silent) {
             setStatusFeedback(
               language === 'bn'
-                ? `১ কি.মি.-এর মধ্যে কোনো খোলা ফার্মেসি না থাকায় স্বয়ংক্রিয়ভাবে ${data.effectiveRadiusKm} কি.মি. পর্যন্ত অনুসন্ধান বাড়ানো হয়েছে।`
+                ? `${targetRadius} কি.মি.-এর মধ্যে কোনো খোলা ফার্মেসি না থাকায় স্বয়ংক্রিয়ভাবে ${data.effectiveRadiusKm} কি.মি. পর্যন্ত অনুসন্ধান বাড়ানো হয়েছে।`
                 : `No open pharmacies within ${targetRadius} km — expanded search to ${data.effectiveRadiusKm} km.`
             );
           }
@@ -280,7 +487,7 @@ export function PharmacyRadarDrawer({
         }
       }
     },
-    [medicine, language]
+    [hasTarget, isMultiMode, normalizedBatchMedicines, medicine, language]
   );
 
   const requestUserGps = useCallback(
@@ -310,7 +517,6 @@ export function PharmacyRadarDrawer({
         setIsLocatingGps(false);
       };
 
-      // 1) Try Browser Geolocation API
       const browserPosition = await new Promise<{
         lat: number;
         lng: number;
@@ -343,7 +549,6 @@ export function PharmacyRadarDrawer({
         return;
       }
 
-      // 2) Fallback: Try IP Geolocation if inside Bangladesh, otherwise use active coordinates
       try {
         const controller = new AbortController();
         const t = window.setTimeout(() => controller.abort(), 2000);
@@ -356,7 +561,6 @@ export function PharmacyRadarDrawer({
           const ipLat = Number.parseFloat(ipData?.latitude);
           const ipLng = Number.parseFloat(ipData?.longitude);
           const countryCode = String(ipData?.country_code || '').toUpperCase();
-          // Use IP coords if inside Bangladesh bounding box
           if (
             countryCode === 'BD' &&
             Number.isFinite(ipLat) &&
@@ -377,7 +581,7 @@ export function PharmacyRadarDrawer({
 
   // Run initial fetch + location check on open
   useEffect(() => {
-    if (!isOpen || !medicine?.brandName) return;
+    if (!isOpen || !hasTarget) return;
     const timer = window.setTimeout(() => {
       setStatusFeedback(null);
       setSelectedPharmacyId(null);
@@ -386,16 +590,47 @@ export function PharmacyRadarDrawer({
     }, 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, medicine?.brandName, medicine?.strength]);
+  }, [isOpen, medicine?.brandName, medicine?.strength, basketSignature]);
 
-  // Apply incoming Realtime row update to our local pharmacy list
+  // Apply incoming Realtime row update to either single-medicine or batch pharmacy state
   const applyRealtimeRowToState = useCallback(
     (row: PharmacyStockStatusRow) => {
-      if (!row || !medicine?.brandName) return;
-      const matchesMedicine =
-        row.brand_name_snapshot.trim().toLowerCase() ===
-        medicine.brandName.trim().toLowerCase();
-      if (!matchesMedicine) return;
+      if (!row) return;
+
+      if (isMultiMode) {
+        const matchedMed = normalizedBatchMedicines.find((m) =>
+          matchStockRowToMedicine(row, m)
+        );
+        if (!matchedMed) return;
+        const key = buildMedicineBasketKey(
+          matchedMed.brandName,
+          matchedMed.strength
+        );
+
+        setBatchPharmacies((prev) =>
+          prev.map((p) => {
+            if (p.id !== row.pharmacy_id) return p;
+            const nextEntry: BatchMedicineStatusEntry = {
+              status: row.status,
+              requestId: row.id,
+              updatedAt: row.updated_at,
+              expiresAt: row.expires_at,
+              batchId: row.batch_id ?? null,
+            };
+            return {
+              ...p,
+              medicineStatuses: {
+                ...p.medicineStatuses,
+                [key]: nextEntry,
+              },
+            };
+          })
+        );
+        return;
+      }
+
+      if (!medicine?.brandName) return;
+      if (!matchStockRowToMedicine(row, medicine)) return;
 
       setPharmacies((prev) =>
         prev.map((p) => {
@@ -412,27 +647,39 @@ export function PharmacyRadarDrawer({
         })
       );
     },
-    [medicine]
+    [isMultiMode, normalizedBatchMedicines, medicine]
   );
 
   // Live Supabase Realtime Subscription + Cross-Tab BroadcastChannel + 15s Fallback Poll + Tab Focus Re-Sync + 1s Timer Tick
   useEffect(() => {
-    if (!isOpen || !medicine?.brandName) return;
+    if (!isOpen || !hasTarget) return;
 
     const unsubLocal = subscribeLocalStockRealtimeEvents((payload) => {
       applyRealtimeRowToState(payload.row);
     });
 
     const supabase = getBrowserSupabaseClient();
+    const channelName = isMultiMode
+      ? `patient-radar-batch-${basketSignature.slice(0, 32)}`
+      : `patient-radar-${(medicine?.brandName || 'single').toLowerCase()}`;
+
+    const realtimeFilterConfig = {
+      event: '*' as const,
+      schema: 'public',
+      table: 'pharmacy_stock_status',
+      select:
+        'id,pharmacy_id,brand_name_snapshot,strength_snapshot,status,batch_id,updated_at,expires_at',
+    };
+
     const channel = supabase
       ? supabase
-          .channel(`patient-radar-${medicine.brandName.toLowerCase()}`)
+          .channel(channelName)
           .on(
             'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'pharmacy_stock_status',
+            realtimeFilterConfig as unknown as {
+              event: '*';
+              schema: string;
+              table: string;
             },
             (payload) => {
               const newRow = payload.new as PharmacyStockStatusRow | undefined;
@@ -471,6 +718,9 @@ export function PharmacyRadarDrawer({
     };
   }, [
     isOpen,
+    hasTarget,
+    isMultiMode,
+    basketSignature,
     medicine?.brandName,
     coords.lat,
     coords.lng,
@@ -479,7 +729,29 @@ export function PharmacyRadarDrawer({
     fetchRadarPharmacies,
   ]);
 
-  const handlePingPharmacies = async (targetIds: string[]) => {
+  const handleToggleBasketChip = (medKey: string) => {
+    setDeselectedState((prev) => {
+      const currentDeselected =
+        prev.signature === basketSignature ? prev.keys : [];
+      if (currentDeselected.includes(medKey)) {
+        return {
+          signature: basketSignature,
+          keys: currentDeselected.filter((k) => k !== medKey),
+        };
+      }
+      // Keep at least 1 medicine selected
+      if (normalizedBatchMedicines.length - currentDeselected.length <= 1) {
+        return { signature: basketSignature, keys: currentDeselected };
+      }
+      return {
+        signature: basketSignature,
+        keys: [...currentDeselected, medKey],
+      };
+    });
+  };
+
+  // Single-medicine ping handler
+  const handlePingSinglePharmacies = async (targetIds: string[]) => {
     if (!medicine?.brandName || targetIds.length === 0) return;
 
     const isBroadcast = targetIds.length > 1;
@@ -509,7 +781,7 @@ export function PharmacyRadarDrawer({
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to ping pharmacies');
+        throw new Error(data.error || 'Could not check pharmacy stock');
       }
 
       const returnedRows: PharmacyStockStatusRow[] = Array.isArray(data.results)
@@ -553,7 +825,7 @@ export function PharmacyRadarDrawer({
       }
     } catch (err: unknown) {
       setStatusFeedback(
-        err instanceof Error ? err.message : 'Could not ping pharmacy stock'
+        err instanceof Error ? err.message : 'Could not check pharmacy stock'
       );
     } finally {
       setIsPingingAll(false);
@@ -563,34 +835,169 @@ export function PharmacyRadarDrawer({
     }
   };
 
-  // Pharmacies that do not yet have a non-pending cached response
-  const uncachedPharmacyIds = useMemo(
+  // Multi-medicine prescription batch ping handler
+  const handlePingBatchPharmacies = async (targetIds: string[]) => {
+    if (activeSelectedMedicines.length === 0 || targetIds.length === 0) return;
+
+    const isBroadcast = targetIds.length > 1;
+    if (isBroadcast) {
+      setIsPingingAll(true);
+    } else {
+      setPingingPharmacyIds((prev) => [...prev, ...targetIds]);
+    }
+    setStatusFeedback(null);
+
+    try {
+      const batchId =
+        activeBatchIdRef.current ||
+        (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : undefined);
+      if (batchId) {
+        activeBatchIdRef.current = batchId;
+      }
+
+      const res = await fetch('/api/pharmacy-radar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'PING_BATCH',
+          pharmacyIds: targetIds.slice(0, 10),
+          medicines: activeSelectedMedicines,
+          patientLat: coords.lat,
+          patientLng: coords.lng,
+          ...(batchId ? { batchId } : {}),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not check nearby pharmacies');
+      }
+
+      if (data.batchId) {
+        activeBatchIdRef.current = String(data.batchId);
+      }
+
+      const returnedRows: PharmacyStockStatusRow[] = Array.isArray(data.results)
+        ? data.results
+        : [];
+      for (const r of returnedRows) {
+        applyRealtimeRowToState(r);
+        emitLocalStockRealtimeEvent({
+          type: r.status === 'PENDING' ? 'PING_CREATED' : 'STATUS_UPDATED',
+          row: r,
+        });
+      }
+
+      const liveShopCount = new Set(
+        (Array.isArray(data.livePings) ? data.livePings : []).map(
+          (r: PharmacyStockStatusRow) => r.pharmacy_id
+        )
+      ).size;
+      const cacheItemCount = Array.isArray(data.cacheHits)
+        ? data.cacheHits.length
+        : 0;
+
+      if (liveShopCount > 0 && cacheItemCount > 0) {
+        setStatusFeedback(
+          language === 'bn'
+            ? `${liveShopCount}টি ফার্মেসিতে বাকি ঔষধের খোঁজ পাঠানো হয়েছে (${cacheItemCount}টি ঔষধের তথ্য আগে থেকেই পাওয়া গেছে)।`
+            : `Asked ${liveShopCount} ${
+                liveShopCount === 1 ? 'pharmacy' : 'pharmacies'
+              } for remaining items (${cacheItemCount} already up to date).`
+        );
+      } else if (liveShopCount > 0) {
+        setStatusFeedback(
+          language === 'bn'
+            ? `${liveShopCount}টি ফার্মেসিতে সবগুলো ঔষধের খোঁজ পাঠানো হয়েছে। উত্তর এলেই এখানে আপডেট হবে।`
+            : `Asked ${liveShopCount} nearby ${
+                liveShopCount === 1 ? 'pharmacy' : 'pharmacies'
+              }. Replies appear here live.`
+        );
+      } else {
+        setStatusFeedback(
+          language === 'bn'
+            ? 'নির্বাচিত সব ঔষধের সর্বশেষ তথ্য ইতিমধ্যে দেখানো হচ্ছে।'
+            : 'All selected medicines already have recent stock updates.'
+        );
+      }
+    } catch (err: unknown) {
+      setStatusFeedback(
+        err instanceof Error ? err.message : 'Could not check nearby pharmacies'
+      );
+    } finally {
+      setIsPingingAll(false);
+      setPingingPharmacyIds((prev) =>
+        prev.filter((id) => !targetIds.includes(id))
+      );
+    }
+  };
+
+  // Ranked pharmacies for multi-medicine mode
+  const rankedBatchPharmacies = useMemo(() => {
+    if (!isMultiMode) return [];
+    return rankBatchPharmacies(batchPharmacies, activeSelectedMedicines);
+  }, [isMultiMode, batchPharmacies, activeSelectedMedicines]);
+
+  // Split-Trip Hint when no single pharmacy has all selected medicines
+  const splitTripHint = useMemo(() => {
+    if (!isMultiMode) return null;
+    return computeSplitTripHint(rankedBatchPharmacies, activeSelectedMedicines);
+  }, [isMultiMode, rankedBatchPharmacies, activeSelectedMedicines]);
+
+  // Unified map pin array for PharmacyRadarMap
+  const mapPharmacies = useMemo<RadarPharmacyItem[]>(() => {
+    if (!isMultiMode) return pharmacies;
+    return rankedBatchPharmacies.map((p) => ({
+      ...p,
+      stock_status: deriveMapStockStatusForBatch(p, activeSelectedMedicines),
+    }));
+  }, [isMultiMode, pharmacies, rankedBatchPharmacies, activeSelectedMedicines]);
+
+  const displayedPharmacyCount = isMultiMode
+    ? rankedBatchPharmacies.length
+    : pharmacies.length;
+
+  const uncachedSinglePharmacyIds = useMemo(
     () =>
       pharmacies
-        .filter(
-          (p) => !p.stock_status || p.stock_status.status === 'PENDING'
-        )
+        .filter((p) => !p.stock_status || p.stock_status.status === 'PENDING')
         .map((p) => p.id),
     [pharmacies]
   );
 
-  const verifiedStockCount = useMemo(
-    () =>
-      pharmacies.filter(
-        (p) =>
-          p.stock_status &&
-          (p.stock_status.status === 'ENOUGH' ||
-            p.stock_status.status === 'ALT_AVAILABLE' ||
-            p.stock_status.status === 'LOW')
-      ).length,
-    [pharmacies]
-  );
+  const uncachedBatchPharmacyIds = useMemo(() => {
+    if (!isMultiMode) return [];
+    return rankedBatchPharmacies
+      .filter((p) => {
+        const sum = summarizePharmacyBatchMatch(p, activeSelectedMedicines);
+        return sum.unknownCount > 0;
+      })
+      .map((p) => p.id);
+  }, [isMultiMode, rankedBatchPharmacies, activeSelectedMedicines]);
+
+  const verifiedStockCount = useMemo(() => {
+    if (isMultiMode) {
+      return rankedBatchPharmacies.filter((p) => {
+        const sum = summarizePharmacyBatchMatch(p, activeSelectedMedicines);
+        return sum.coveredCount > 0;
+      }).length;
+    }
+    return pharmacies.filter(
+      (p) =>
+        p.stock_status &&
+        (p.stock_status.status === 'ENOUGH' ||
+          p.stock_status.status === 'ALT_AVAILABLE' ||
+          p.stock_status.status === 'LOW')
+    ).length;
+  }, [isMultiMode, rankedBatchPharmacies, activeSelectedMedicines, pharmacies]);
 
   if (typeof document === 'undefined') return null;
 
   return createPortal(
     <AnimatePresence>
-      {isOpen && medicine && (
+      {isOpen && hasTarget && (
         <motion.div
           key="pharmacy-radar-backdrop"
           initial={{ opacity: 0 }}
@@ -607,30 +1014,61 @@ export function PharmacyRadarDrawer({
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[560px] lg:max-w-4xl bg-[#F4F6F4] rounded-t-3xl sm:rounded-3xl border border-[#E4EAE6] max-h-[90dvh] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-5 sm:p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-[580px] lg:max-w-5xl bg-[#F4F6F4] rounded-t-3xl sm:rounded-3xl border border-[#E4EAE6] max-h-[92dvh] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-5 sm:p-6 space-y-4 shadow-2xl"
           >
             {/* Header Row */}
             <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#133829]">
-                  <Store className="w-4 h-4" />
+                  {isMultiMode ? (
+                    <ClipboardList className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Store className="w-4 h-4 shrink-0" />
+                  )}
                   <span>
-                    {language === 'bn' ? 'নিকটস্থ ফার্মেসি' : 'Nearby Pharmacy'}
+                    {isMultiMode
+                      ? language === 'bn'
+                        ? 'প্রেসক্রিপশন অনুযায়ী কাছের ফার্মেসি'
+                        : 'Prescription Stock Finder'
+                      : language === 'bn'
+                        ? 'নিকটস্থ ফার্মেসি'
+                        : 'Nearby Pharmacy'}
                   </span>
                 </div>
-                <h2 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[#111815] leading-tight">
-                  {cleanBrandName}{' '}
-                  {cleanStrength && (
-                    <span className="text-[#133829] font-semibold tabular-nums">
-                      {cleanStrength}
-                    </span>
-                  )}
-                </h2>
-                {cleanGeneric && (
-                  <p className="text-[13px] text-[#5C6862]">
-                    {cleanGeneric}
-                    {medicine.dosageForm ? ` · ${medicine.dosageForm}` : ''}
-                  </p>
+                {isMultiMode ? (
+                  <>
+                    <h2 className="text-[21px] sm:text-[25px] font-bold tracking-tight text-[#111815] leading-tight">
+                      {language === 'bn'
+                        ? `${activeSelectedMedicines.length}টি ঔষধ একসাথে খুঁজুন`
+                        : `Check ${activeSelectedMedicines.length} ${
+                            activeSelectedMedicines.length === 1
+                              ? 'medicine'
+                              : 'medicines'
+                          } nearby`}
+                    </h2>
+                    <p className="text-[12px] sm:text-[13px] text-[#5C6862]">
+                      {language === 'bn'
+                        ? 'বাড়িতে যেসব ঔষধ আছে সেগুলো বাদ দিতে ট্যাপ করুন।'
+                        : 'Tap any medicine chip below to include or skip it before checking.'}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[#111815] leading-tight">
+                      {cleanBrandName}{' '}
+                      {cleanStrength && (
+                        <span className="text-[#133829] font-semibold tabular-nums">
+                          {cleanStrength}
+                        </span>
+                      )}
+                    </h2>
+                    {cleanGeneric && (
+                      <p className="text-[13px] text-[#5C6862]">
+                        {cleanGeneric}
+                        {medicine?.dosageForm ? ` · ${medicine.dosageForm}` : ''}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -644,6 +1082,82 @@ export function PharmacyRadarDrawer({
               </button>
             </div>
 
+            {/* Pre-Ping Checklist Strip (Multi-Medicine Mode) */}
+            {isMultiMode && (
+              <div className="bg-white rounded-2xl p-3.5 border border-[#E4EAE6] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
+                    {language === 'bn'
+                      ? `নির্বাচিত ঔষধ (${activeSelectedMedicines.length}/${normalizedBatchMedicines.length})`
+                      : `Selected medicines (${activeSelectedMedicines.length}/${normalizedBatchMedicines.length})`}
+                  </span>
+                  {selectedMedKeys.length < normalizedBatchMedicines.length && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeselectedState({
+                          signature: basketSignature,
+                          keys: [],
+                        })
+                      }
+                      className="text-[11px] font-semibold text-[#133829] hover:underline cursor-pointer"
+                    >
+                      {language === 'bn' ? 'সবগুলো নির্বাচন করুন' : 'Select all'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {normalizedBatchMedicines.map((med) => {
+                    const key = buildMedicineBasketKey(
+                      med.brandName,
+                      med.strength
+                    );
+                    const isChecked = selectedMedKeys.includes(key);
+                    return (
+                      <motion.button
+                        key={key}
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        aria-pressed={isChecked}
+                        onClick={() => handleToggleBasketChip(key)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer select-none',
+                          isChecked
+                            ? 'bg-[#133829] text-white border-[#133829]'
+                            : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6] hover:border-[#133829]/40'
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-colors',
+                            isChecked
+                              ? 'bg-white/20 text-white'
+                              : 'bg-white border border-[#C8D4CE] text-transparent'
+                          )}
+                        >
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                        <span className="truncate max-w-[160px]">
+                          {sanitizeClinicalText(med.brandName, 50)}
+                        </span>
+                        {med.strength && (
+                          <span
+                            className={cn(
+                              'text-[11px] tabular-nums',
+                              isChecked ? 'text-white/80' : 'text-[#64706A]'
+                            )}
+                          >
+                            {sanitizeClinicalText(med.strength, 24)}
+                          </span>
+                        )}
+                      </motion.button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Location & Radius Toolbar Card */}
             <div className="bg-white rounded-2xl p-3.5 border border-[#E4EAE6] flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-[12px] text-[#53645C]">
@@ -656,8 +1170,8 @@ export function PharmacyRadarDrawer({
                   </span>
                   <span className="text-[11px] text-[#64706A] tabular-nums">
                     {language === 'bn'
-                      ? `${radiusKm} কি.মি. এর মধ্যে ${pharmacies.length}টি খোলা ফার্মেসি · ${verifiedStockCount}টিতে স্টক নিশ্চিত`
-                      : `${pharmacies.length} open pharmacies within ${radiusKm} km · ${verifiedStockCount} confirmed in stock`}
+                      ? `${radiusKm} কি.মি. এর মধ্যে ${displayedPharmacyCount}টি খোলা ফার্মেসি · ${verifiedStockCount}টিতে পাওয়া গেছে`
+                      : `${displayedPharmacyCount} open pharmacies within ${radiusKm} km · ${verifiedStockCount} with stock`}
                   </span>
                 </div>
               </div>
@@ -711,31 +1225,66 @@ export function PharmacyRadarDrawer({
               </div>
             </div>
 
+            {/* Split-Trip Hint Banner (Multi-Medicine Mode) */}
+            <AnimatePresence>
+              {isMultiMode && splitTripHint && (
+                <motion.div
+                  key="split-trip-hint"
+                  initial={{ opacity: 0, y: -6, height: 0 }}
+                  animate={{ opacity: 1, y: 0, height: 'auto' }}
+                  exit={{ opacity: 0, y: -6, height: 0 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="rounded-2xl bg-[#FBF0D1]/80 border border-[#EDD096] px-4 py-3 flex items-start gap-2.5 text-[12.5px] text-[#6E3B04] font-medium leading-snug">
+                    <Route className="w-4 h-4 text-[#B46914] shrink-0 mt-0.5" />
+                    <span>
+                      {language === 'bn'
+                        ? `${splitTripHint.primaryPharmacy.name} (${splitTripHint.primaryPharmacy.count}টি) এবং ${splitTripHint.secondaryPharmacy.name} (${splitTripHint.secondaryPharmacy.count}টি, ${formatDistanceLabel(splitTripHint.secondaryPharmacy.distanceMeters, 'bn')} দূরে) থেকে একসাথে সব ${splitTripHint.totalCovered}টি ঔষধ সংগ্রহ করতে পারবেন।`
+                        : `You can get all ${splitTripHint.totalCovered} medicines by visiting ${splitTripHint.primaryPharmacy.name} (${splitTripHint.primaryPharmacy.count}) and ${splitTripHint.secondaryPharmacy.name} (${splitTripHint.secondaryPharmacy.count}, ${formatDistanceLabel(splitTripHint.secondaryPharmacy.distanceMeters, 'en')} away).`}
+                    </span>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             {/* Interactive Map + Broadcast Action Split on Desktop */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              {/* Left 5 cols: Map + Check Nearby Pharmacies CTA */}
+              {/* Left 5 cols: Map + Check All Nearby Pharmacies CTA */}
               <div className="lg:col-span-5 space-y-3">
                 <PharmacyRadarMap
                   patientLat={coords.lat}
                   patientLng={coords.lng}
                   radiusKm={radiusKm}
-                  pharmacies={pharmacies}
+                  pharmacies={mapPharmacies}
                   selectedPharmacyId={selectedPharmacyId}
                   onSelectPharmacy={setSelectedPharmacyId}
                   language={language}
                 />
 
-                {/* Check Nearby Pharmacies Button */}
+                {/* Primary Broadcast Check Button */}
                 <button
                   type="button"
-                  disabled={isPingingAll || pharmacies.length === 0}
-                  onClick={() =>
-                    handlePingPharmacies(
-                      uncachedPharmacyIds.length > 0
-                        ? uncachedPharmacyIds
-                        : pharmacies.map((p) => p.id)
-                    )
+                  disabled={
+                    isPingingAll ||
+                    displayedPharmacyCount === 0 ||
+                    (isMultiMode && activeSelectedMedicines.length === 0)
                   }
+                  onClick={() => {
+                    if (isMultiMode) {
+                      const idsToPing =
+                        uncachedBatchPharmacyIds.length > 0
+                          ? uncachedBatchPharmacyIds
+                          : rankedBatchPharmacies.map((p) => p.id);
+                      void handlePingBatchPharmacies(idsToPing);
+                    } else {
+                      void handlePingSinglePharmacies(
+                        uncachedSinglePharmacyIds.length > 0
+                          ? uncachedSinglePharmacyIds
+                          : pharmacies.map((p) => p.id)
+                      );
+                    }
+                  }}
                   className={cn(
                     'w-full py-3.5 px-4 rounded-2xl text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer',
                     isPingingAll
@@ -749,30 +1298,281 @@ export function PharmacyRadarDrawer({
                   <span>
                     {isPingingAll
                       ? language === 'bn'
-                        ? 'নিকটস্থ ফার্মেসিতে জিজ্ঞাসা পাঠানো হচ্ছে...'
+                        ? 'নিকটস্থ ফার্মেসিতে খোঁজ নেওয়া হচ্ছে...'
                         : 'Checking nearby pharmacies...'
-                      : language === 'bn'
-                        ? 'সব নিকটস্থ ফার্মেসিতে স্টক যাচাই করুন'
-                        : 'Check Nearby Pharmacies'}
+                      : isMultiMode
+                        ? language === 'bn'
+                          ? 'কাছের সব ফার্মেসিতে খোঁজ নিন'
+                          : 'Check All Nearby Pharmacies'
+                        : language === 'bn'
+                          ? 'সব নিকটস্থ ফার্মেসিতে স্টক যাচাই করুন'
+                          : 'Check Nearby Pharmacies'}
                   </span>
                 </button>
 
                 {statusFeedback && (
-                  <div className="rounded-xl bg-white border border-[#E4EAE6] px-3.5 py-2.5 text-[12px] text-[#133829] font-medium leading-snug">
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="rounded-xl bg-white border border-[#E4EAE6] px-3.5 py-2.5 text-[12px] text-[#133829] font-medium leading-snug"
+                  >
                     {statusFeedback}
-                  </div>
+                  </motion.div>
                 )}
               </div>
 
               {/* Right 7 cols: Pharmacy Cards List */}
-              <div className="lg:col-span-7 space-y-2.5 max-h-[52vh] lg:max-h-[420px] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                {isLoadingRadar && pharmacies.length === 0 ? (
+              <div className="lg:col-span-7 space-y-2.5 max-h-[54vh] lg:max-h-[450px] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                {isLoadingRadar && displayedPharmacyCount === 0 ? (
                   <div className="bg-white rounded-2xl p-8 border border-[#E4EAE6] text-center text-[13px] text-[#53645C]">
                     {language === 'bn'
-                      ? 'নিকটস্থ পার্টনার ফার্মেসি খোঁজা হচ্ছে...'
-                      : 'Scanning nearby partner pharmacies...'}
+                      ? 'নিকটস্থ ফার্মেসি খোঁজা হচ্ছে...'
+                      : 'Finding nearby pharmacies...'}
                   </div>
+                ) : isMultiMode ? (
+                  /* ==========================================================
+                     MULTI-MEDICINE PRESCRIPTION BREAKDOWN CARDS
+                     ========================================================== */
+                  rankedBatchPharmacies.map((pharm) => {
+                    const summary = summarizePharmacyBatchMatch(
+                      pharm,
+                      activeSelectedMedicines
+                    );
+                    const isPingingThis = pingingPharmacyIds.includes(pharm.id);
+                    const allCovered =
+                      summary.totalCount > 0 &&
+                      summary.coveredCount === summary.totalCount;
+                    const isPartial =
+                      summary.coveredCount > 0 &&
+                      summary.coveredCount < summary.totalCount;
+                    const isWaiting =
+                      summary.pendingCount > 0 && summary.coveredCount === 0;
+                    const isAllOut =
+                      summary.totalCount > 0 &&
+                      summary.outCount === summary.totalCount;
+
+                    const summaryBadge = allCovered
+                      ? {
+                          label:
+                            language === 'bn'
+                              ? `সবগুলো আছে (${summary.totalCount}/${summary.totalCount})`
+                              : `All ${summary.totalCount}/${summary.totalCount} Available`,
+                          cls: 'bg-[#DFF5E8] text-[#157F4B] border-[#B9E6CC]',
+                          Icon: CheckCircle2,
+                        }
+                      : isPartial
+                        ? {
+                            label:
+                              language === 'bn'
+                                ? `${summary.coveredCount}টি আছে, ${
+                                    summary.totalCount - summary.coveredCount
+                                  }টি নেই`
+                                : `${summary.coveredCount}/${summary.totalCount} Available`,
+                            cls: 'bg-[#FBF0D1] text-[#B46914] border-[#EDD096]',
+                            Icon: AlertTriangle,
+                          }
+                        : isWaiting
+                          ? {
+                              label:
+                                language === 'bn'
+                                  ? 'অপেক্ষা করছে...'
+                                  : 'Waiting for reply...',
+                              cls: 'bg-[#EAF0EC] text-[#133829] border-[#C8D4CE]',
+                              Icon: Clock,
+                            }
+                          : isAllOut
+                            ? {
+                                label:
+                                  language === 'bn'
+                                    ? 'স্টক নেই'
+                                    : 'Not Available',
+                                cls: 'bg-[#FDE2E2] text-[#C53030] border-[#F5B7B7]',
+                                Icon: XCircle,
+                              }
+                            : {
+                                label:
+                                  language === 'bn'
+                                    ? 'যাচাই করা হয়নি'
+                                    : 'Not Checked',
+                                cls: 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6]',
+                                Icon: Store,
+                              };
+
+                    const SummaryIcon = summaryBadge.Icon;
+                    const canAskShop =
+                      !isPingingThis && summary.unknownCount > 0;
+
+                    return (
+                      <motion.div
+                        key={pharm.id}
+                        layout
+                        transition={{
+                          duration: 0.25,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                        onClick={() => setSelectedPharmacyId(pharm.id)}
+                        className={cn(
+                          'bg-white rounded-2xl p-4 border transition-colors cursor-pointer space-y-3',
+                          selectedPharmacyId === pharm.id
+                            ? 'border-[#133829]'
+                            : allCovered
+                              ? 'border-[#B9E6CC]'
+                              : 'border-[#E4EAE6]'
+                        )}
+                      >
+                        {/* Shop Header + Top Summary Badge */}
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <h3 className="text-[15px] font-bold text-[#111815] truncate">
+                                {pharm.name}
+                              </h3>
+                              <span className="text-[12px] font-semibold text-[#133829] tabular-nums">
+                                ·{' '}
+                                {formatDistanceLabel(
+                                  pharm.distance_meters,
+                                  language
+                                )}
+                              </span>
+                            </div>
+                            <p className="text-[12px] text-[#64706A] truncate">
+                              {pharm.address || 'Partner Pharmacy'}
+                            </p>
+                          </div>
+
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-semibold border shrink-0 tabular-nums',
+                              summaryBadge.cls
+                            )}
+                          >
+                            <SummaryIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{summaryBadge.label}</span>
+                          </span>
+                        </div>
+
+                        {/* Per-Medicine Compact Status List */}
+                        <div className="rounded-xl bg-[#F4F6F4] border border-[#EAEFEA] divide-y divide-[#E6ECE8] px-3 py-1">
+                          {activeSelectedMedicines.map((med) => {
+                            const key = buildMedicineBasketKey(
+                              med.brandName,
+                              med.strength
+                            );
+                            const entry = pharm.medicineStatuses?.[key];
+                            const itemStatus: BatchMedicineStatusValue =
+                              entry?.status ?? 'UNKNOWN';
+                            const itemBadge = getCompactItemStatusBadge(
+                              itemStatus,
+                              language
+                            );
+
+                            return (
+                              <div
+                                key={key}
+                                className="py-2 flex items-center justify-between gap-2 text-[12.5px]"
+                              >
+                                <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-semibold text-[#111815] truncate">
+                                    {sanitizeClinicalText(med.brandName, 50)}
+                                  </span>
+                                  {med.strength && (
+                                    <span className="text-[11.5px] text-[#64706A] tabular-nums">
+                                      {sanitizeClinicalText(med.strength, 24)}
+                                    </span>
+                                  )}
+                                </div>
+                                <span
+                                  className={cn(
+                                    'px-2 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 whitespace-nowrap',
+                                    itemBadge.badgeClass
+                                  )}
+                                >
+                                  {itemBadge.label}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Bottom Action Row: Ask This Shop & Call */}
+                        <div className="flex items-center justify-between gap-2 pt-1 text-[12px]">
+                          <span className="text-[11.5px] text-[#64706A]">
+                            {summary.pendingCount > 0
+                              ? language === 'bn'
+                                ? `${summary.pendingCount}টি ঔষধের উত্তরের অপেক্ষায়...`
+                                : `Waiting on ${summary.pendingCount} ${
+                                    summary.pendingCount === 1
+                                      ? 'item'
+                                      : 'items'
+                                  }...`
+                              : summary.unknownCount > 0
+                                ? language === 'bn'
+                                  ? 'এই দোকানে সব ঔষধের স্টক জানুন'
+                                  : 'Tap Ask This Shop to check stock'
+                                : language === 'bn'
+                                  ? 'সর্বশেষ স্টক তথ্য দেখানো হচ্ছে'
+                                  : 'Latest stock reply shown'}
+                          </span>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {pharm.phone && (
+                              <a
+                                href={`tel:${pharm.phone}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F4F6F4] text-[#111815] hover:bg-[#EAF0EC] font-medium transition-colors"
+                              >
+                                <Phone className="w-3 h-3 text-[#133829]" />
+                                <span>
+                                  {language === 'bn' ? 'কল' : 'Call'}
+                                </span>
+                              </a>
+                            )}
+
+                            <button
+                              type="button"
+                              disabled={!canAskShop}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handlePingBatchPharmacies([pharm.id]);
+                              }}
+                              className={cn(
+                                'px-3 py-1.5 rounded-xl font-semibold transition-colors whitespace-nowrap',
+                                isPingingThis
+                                  ? 'bg-[#DCE2DF] text-[#53645C] cursor-default'
+                                  : summary.unknownCount === 0 &&
+                                      summary.pendingCount === 0
+                                    ? 'bg-[#EAF0EC] text-[#133829] cursor-default'
+                                    : summary.unknownCount === 0
+                                      ? 'bg-[#DCE2DF] text-[#53645C] cursor-default'
+                                      : 'bg-[#133829] text-white hover:bg-[#0e2a1f] cursor-pointer'
+                              )}
+                            >
+                              {isPingingThis
+                                ? language === 'bn'
+                                  ? 'পাঠানো হচ্ছে...'
+                                  : 'Asking...'
+                                : summary.unknownCount === 0 &&
+                                    summary.pendingCount === 0
+                                  ? language === 'bn'
+                                    ? 'আপডেটকৃত'
+                                    : 'Updated'
+                                  : summary.unknownCount === 0
+                                    ? language === 'bn'
+                                      ? 'অপেক্ষায়...'
+                                      : 'Waiting...'
+                                    : language === 'bn'
+                                      ? 'এই দোকানে জিজ্ঞাসা করুন'
+                                      : 'Ask This Shop'}
+                            </button>
+                          </div>
+                        </div>
+                      </motion.div>
+                    );
+                  })
                 ) : (
+                  /* ==========================================================
+                     CLASSIC SINGLE-MEDICINE PHARMACY CARDS
+                     ========================================================== */
                   pharmacies.map((pharm) => {
                     const statusObj = pharm.stock_status;
                     const presentation = getStatusPresentation(
@@ -834,7 +1634,7 @@ export function PharmacyRadarDrawer({
                           </span>
                         </div>
 
-                        {/* Bottom Action Row: Live Timer / Verified Timestamp + Ask Stock / Call */}
+                        {/* Bottom Action Row */}
                         <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#EFF3F0] text-[12px]">
                           <div className="text-[#64706A] tabular-nums">
                             {statusObj ? (
@@ -930,7 +1730,7 @@ export function PharmacyRadarDrawer({
                               }
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void handlePingPharmacies([pharm.id]);
+                                void handlePingSinglePharmacies([pharm.id]);
                               }}
                               className={cn(
                                 'px-3 py-1.5 rounded-xl font-semibold transition-colors cursor-pointer whitespace-nowrap',
@@ -947,8 +1747,8 @@ export function PharmacyRadarDrawer({
                                   : 'Pinging...'
                                 : isCachedHit
                                   ? language === 'bn'
-                                    ? 'ক্যাশে সংরক্ষিত'
-                                    : 'Cached'
+                                    ? 'আপডেটকৃত'
+                                    : 'Updated'
                                   : statusObj?.status === 'PENDING'
                                     ? language === 'bn'
                                       ? 'অপেক্ষমাণ...'

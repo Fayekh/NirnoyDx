@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { extractMultimodalMedicalData } from '@/lib/gemini-extractor';
 import { runDeterministicClinicalAudit } from '@/lib/clinical-audit-engine';
+import { resolveBangladeshiMedicine } from '@/lib/supabase-medicine-resolver';
 import { sanitizeClinicalText } from '@/lib/medex-normalizer';
 import {
   validateCombinedPayloadSize,
   FILE_TOO_LARGE_MESSAGE_EN,
 } from '@/lib/media-preprocessor';
+import { PRE_SEEDED_BD_MEDICINES } from '@/lib/offline-cache';
 import type { VerificationRequestPayload } from '@/types/kurenix';
 import type {
   ClinicalAuditResponse,
@@ -105,6 +108,215 @@ export async function POST(req: NextRequest) {
     };
 
     const extraction = await extractMultimodalMedicalData(payload, 'medium');
+
+    // Lightweight Prescription-to-Medicine-List extraction mode (reused by Medicines tab)
+    if (body?.extractOnly === true) {
+      const rawPrescribed = extraction.prescribedDrugs || [];
+      const rawStrips = extraction.dispensedStrips || [];
+
+      const candidates: Array<{
+        brandNameRaw: string;
+        genericHint?: string;
+        strengthRaw: string;
+        dosageForm: string;
+        isCutOrUnclear: boolean;
+      }> = [];
+
+      for (const d of rawPrescribed) {
+        if (d.brandNameRaw && !d.isCutOrUnclear) {
+          candidates.push({
+            brandNameRaw: d.brandNameRaw,
+            genericHint: d.genericHint,
+            strengthRaw: d.strengthRaw || '',
+            dosageForm: d.dosageForm || 'Tablet',
+            isCutOrUnclear: Boolean(d.isCutOrUnclear),
+          });
+        }
+      }
+      for (const s of rawStrips) {
+        if (s.brandNameOnStrip && !s.isCutOrUnclear) {
+          candidates.push({
+            brandNameRaw: s.brandNameOnStrip,
+            genericHint: s.genericNamePrintedOnStrip,
+            strengthRaw: s.strengthOnStrip || '',
+            dosageForm: s.dosageFormOnStrip || 'Tablet',
+            isCutOrUnclear: Boolean(s.isCutOrUnclear),
+          });
+        }
+      }
+
+      if (extraction.isIrrelevantPhoto || candidates.length === 0) {
+        return NextResponse.json(
+          {
+            extractOnly: true,
+            isIrrelevantPhoto: true,
+            extractedMedicines: [],
+            messageEn:
+              "We couldn't find any readable medicines in this photo. Please upload a clear photo of your prescription or medicine strips.",
+            messageBn:
+              'এই ছবিতে কোনো পাঠযোগ্য ঔষধ পাওয়া যায়নি। অনুগ্রহ করে আপনার প্রেসক্রিপশন বা ঔষধের পাতার স্পষ্ট ছবি আপলোড করুন।',
+          },
+          { status: 200 }
+        );
+      }
+
+      // Deduplicate extracted items by normalized brand + strength
+      const seenKeys = new Set<string>();
+      const deduped = candidates.filter((c) => {
+        const k = `${c.brandNameRaw.trim().toLowerCase()}::${c.strengthRaw
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, '')}`;
+        if (seenKeys.has(k)) return false;
+        seenKeys.add(k);
+        return true;
+      });
+
+      const supabaseUrl =
+        process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+      const supabaseKey =
+        process.env.SUPABASE_SERVICE_ROLE_KEY ||
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+        '';
+      const sbClient =
+        supabaseUrl &&
+        supabaseKey &&
+        !supabaseUrl.includes('your-project.supabase.co')
+          ? createClient(supabaseUrl, supabaseKey, {
+              auth: { persistSession: false, autoRefreshToken: false },
+            })
+          : null;
+
+      const resolvedItems = await Promise.all(
+        deduped.slice(0, 15).map(async (item, idx) => {
+          const matched = await resolveBangladeshiMedicine(
+            item.brandNameRaw,
+            item.strengthRaw,
+            item.genericHint
+          );
+
+          const brandId = matched?.brandId ?? null;
+          const brandName = sanitizeClinicalText(
+            matched?.brandName || item.brandNameRaw,
+            80
+          );
+          const genericName = sanitizeClinicalText(
+            matched?.genericName || item.genericHint || 'Verified Generic',
+            100
+          );
+          const strength = sanitizeClinicalText(
+            matched?.strength || item.strengthRaw || '',
+            40
+          );
+          const dosageForm = sanitizeClinicalText(
+            matched?.dosageForm || item.dosageForm || 'Tablet',
+            40
+          );
+          const manufacturer = sanitizeClinicalText(
+            matched?.manufacturer || 'Bangladesh Pharma',
+            80
+          );
+          const parsedUnitPrice = matched?.unitPrice
+            ? Number.parseFloat(
+                String(matched.unitPrice).replace(/[^0-9.]/g, '')
+              )
+            : Number.NaN;
+          const unitPrice = Number.isFinite(parsedUnitPrice)
+            ? parsedUnitPrice
+            : null;
+
+          // Fetch same-generic alternatives (Supabase first, local catalog fallback)
+          let alternatives: Array<{
+            brandId: number;
+            brandName: string;
+            strength: string;
+            dosageForm: string;
+            manufacturer: string;
+            unitPrice: number;
+          }> = [];
+
+          if (sbClient && matched?.genericId && matched.genericId < 900000) {
+            try {
+              const { data: altRows } = await sbClient
+                .from('brands')
+                .select(
+                  'id, brand_name, strength, dosage_form, manufacturer, package_container'
+                )
+                .eq('generic_id', matched.genericId)
+                .neq('brand_name', brandName)
+                .limit(6);
+
+              if (Array.isArray(altRows) && altRows.length > 0) {
+                alternatives = altRows.slice(0, 4).map((row) => {
+                  const p = Number.parseFloat(
+                    String(row.package_container || '').replace(/[^0-9.]/g, '')
+                  );
+                  return {
+                    brandId: Number(row.id),
+                    brandName: sanitizeClinicalText(row.brand_name, 70),
+                    strength: sanitizeClinicalText(row.strength || '', 40),
+                    dosageForm: sanitizeClinicalText(
+                      row.dosage_form || dosageForm,
+                      40
+                    ),
+                    manufacturer: sanitizeClinicalText(
+                      row.manufacturer || 'Bangladesh Pharma',
+                      70
+                    ),
+                    unitPrice: Number.isFinite(p) ? p : unitPrice ?? 5.0,
+                  };
+                });
+              }
+            } catch {
+              // Fall back to local catalog alternatives
+            }
+          }
+
+          if (alternatives.length === 0 && genericName) {
+            const lowerGen = genericName.toLowerCase();
+            alternatives = PRE_SEEDED_BD_MEDICINES.filter(
+              (m) =>
+                m.genericName.toLowerCase() === lowerGen &&
+                m.brandName.toLowerCase() !== brandName.toLowerCase()
+            )
+              .slice(0, 4)
+              .map((m) => ({
+                brandId: m.brandId,
+                brandName: m.brandName,
+                strength: m.strength,
+                dosageForm: m.dosageForm,
+                manufacturer: m.manufacturer,
+                unitPrice: m.unitPrice,
+              }));
+          }
+
+          return {
+            id: `rx-med-${idx}-${brandId ?? idx}`,
+            brandId,
+            brandName,
+            genericId: matched?.genericId ?? null,
+            genericName,
+            strength,
+            dosageForm,
+            manufacturer,
+            unitPrice,
+            alternatives,
+          };
+        })
+      );
+
+      return NextResponse.json(
+        {
+          extractOnly: true,
+          isIrrelevantPhoto: false,
+          extractedMedicines: resolvedItems,
+          modelUsed: extraction.modelUsed,
+          processingTimeMs: Date.now() - requestStart,
+        },
+        { status: 200 }
+      );
+    }
+
     const auditResponse = await runDeterministicClinicalAudit(
       extraction,
       payload.profile

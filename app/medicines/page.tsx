@@ -4,12 +4,14 @@ import React, {
   useEffect,
   useState,
   useCallback,
+  useRef,
   useSyncExternalStore,
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Search,
   ChevronRight,
+  ChevronDown,
   Pill,
   X,
   Building2,
@@ -17,6 +19,10 @@ import {
   AlertCircle,
   WifiOff,
   Store,
+  Camera,
+  Check,
+  ClipboardList,
+  RefreshCw,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -32,9 +38,33 @@ import {
   cacheMedicinesBatch,
   searchOfflineMedicines,
 } from '@/lib/offline-cache';
+import {
+  compressMedicalImage,
+  ensureJsonPayloadUnderLimit,
+} from '@/lib/media-preprocessor';
 import { sanitizeClinicalText } from '@/lib/medex-normalizer';
 import { cn } from '@/lib/utils';
 import type { MedicineExplorerItem } from '@/app/api/medicines/route';
+
+interface ExtractedPrescriptionMedicine {
+  id: string;
+  brandId: number | null;
+  brandName: string;
+  genericId: number | null;
+  genericName: string;
+  strength: string;
+  dosageForm: string;
+  manufacturer: string;
+  unitPrice: number | null;
+  alternatives: Array<{
+    brandId: number;
+    brandName: string;
+    strength: string;
+    dosageForm: string;
+    manufacturer: string;
+    unitPrice: number;
+  }>;
+}
 
 const CATEGORIES: {
   id: 'ALL' | MedicineExplorerItem['categoryKey'];
@@ -82,6 +112,21 @@ export default function MedicinesDatabasePage() {
   );
   const [radarMedicine, setRadarMedicine] =
     useState<RadarTargetMedicine | null>(null);
+  const [radarBatchMedicines, setRadarBatchMedicines] = useState<
+    RadarTargetMedicine[] | null
+  >(null);
+
+  // Search by Prescription state
+  const rxFileInputRef = useRef<HTMLInputElement | null>(null);
+  const isExtractingRxRef = useRef<boolean>(false);
+  const [isExtractingRx, setIsExtractingRx] = useState<boolean>(false);
+  const [rxQualityNote, setRxQualityNote] = useState<string | null>(null);
+  const [rxError, setRxError] = useState<string | null>(null);
+  const [rxMedicines, setRxMedicines] = useState<
+    ExtractedPrescriptionMedicine[]
+  >([]);
+  const [rxCheckedIds, setRxCheckedIds] = useState<string[]>([]);
+  const [expandedAltIds, setExpandedAltIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!selectedMed || typeof document === 'undefined') return;
@@ -186,6 +231,159 @@ export default function MedicinesDatabasePage() {
     fetchMedicines(nextPage, searchQuery, selectedCategory, true);
   };
 
+  const handlePrescriptionUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || isExtractingRxRef.current) return;
+
+    if (!file.type.startsWith('image/')) {
+      setRxError(
+        language === 'bn'
+          ? 'অনুগ্রহ করে প্রেসক্রিপশনের একটি স্পষ্ট ছবি (JPG, PNG বা WebP) নির্বাচন করুন।'
+          : 'Please upload a clear photo of your prescription (JPG, PNG, or WebP).'
+      );
+      return;
+    }
+
+    isExtractingRxRef.current = true;
+    setIsExtractingRx(true);
+    setRxError(null);
+    setRxQualityNote(null);
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 60000);
+
+    try {
+      // Reuse existing 5ms Canvas blur/glare check + WebP compression
+      const processed = await compressMedicalImage(file, 0);
+      if (processed.previewUrl) {
+        URL.revokeObjectURL(processed.previewUrl);
+      }
+      if (processed.qualityCheck && processed.qualityCheck.status !== 'GOOD') {
+        setRxQualityNote(
+          language === 'bn'
+            ? processed.qualityCheck.warningBn || null
+            : processed.qualityCheck.warningEn || null
+        );
+      }
+
+      const payloadCheck = await ensureJsonPayloadUnderLimit({
+        photos: [
+          {
+            base64Data: processed.base64Data,
+            mimeType: processed.mimeType,
+          },
+        ],
+        buildBody: (photos) => ({
+          extractOnly: true,
+          images: photos,
+          language,
+        }),
+      });
+
+      if (!payloadCheck.ok) {
+        setRxError(
+          language === 'bn'
+            ? payloadCheck.errorBn ||
+                'ছবির আকার অনেক বড়। অনুগ্রহ করে ছোট ছবি আপলোড করুন।'
+            : payloadCheck.errorEn ||
+                'Image is too large. Please upload a clearer, smaller photo.'
+        );
+        return;
+      }
+
+      const res = await fetch('/api/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payloadCheck.jsonBody,
+        signal: controller.signal,
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data.error ||
+            (language === 'bn'
+              ? 'প্রেসক্রিপশন পড়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
+              : 'Could not read the prescription. Please try again.')
+        );
+      }
+
+      const items: ExtractedPrescriptionMedicine[] = Array.isArray(
+        data.extractedMedicines
+      )
+        ? data.extractedMedicines
+        : [];
+
+      if (data.isIrrelevantPhoto || items.length === 0) {
+        setRxMedicines([]);
+        setRxCheckedIds([]);
+        setRxError(
+          language === 'bn'
+            ? data.messageBn ||
+                'এই ছবিতে কোনো প্রেসক্রিপশন বা ঔষধ পাওয়া যায়নি। অনুগ্রহ করে স্পষ্ট ছবি আপলোড করুন।'
+            : data.messageEn ||
+                "We couldn't find any readable medicines in this photo. Please upload a clear photo of your prescription."
+        );
+        return;
+      }
+
+      setRxMedicines(items);
+      setRxCheckedIds(items.map((item) => item.id));
+      setExpandedAltIds([]);
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setRxError(
+          language === 'bn'
+            ? 'প্রেসক্রিপশন পড়তে বেশি সময় লাগছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
+            : 'Reading the prescription took too long. Please try again.'
+        );
+      } else {
+        setRxError(
+          err instanceof Error
+            ? err.message
+            : language === 'bn'
+              ? 'প্রেসক্রিপশন পড়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
+              : 'Could not read this photo. Please try again with a clear prescription image.'
+        );
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      isExtractingRxRef.current = false;
+      setIsExtractingRx(false);
+    }
+  };
+
+  const toggleRxChecked = (id: string) => {
+    setRxCheckedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleExpandedAlts = (id: string) => {
+    setExpandedAltIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleSearchSelectedRxNearby = () => {
+    const selectedSet = new Set(rxCheckedIds);
+    const chosen: RadarTargetMedicine[] = rxMedicines
+      .filter((m) => selectedSet.has(m.id))
+      .map((m) => ({
+        brandId: m.brandId,
+        brandName: m.brandName,
+        genericName: m.genericName,
+        strength: m.strength,
+        dosageForm: m.dosageForm,
+      }));
+    if (chosen.length === 0) return;
+    setRadarMedicine(null);
+    setRadarBatchMedicines(chosen);
+  };
+
   return (
     <GlassContainer>
       <div className="space-y-5 sm:space-y-6 pb-8">
@@ -229,40 +427,90 @@ export default function MedicinesDatabasePage() {
             </h1>
           </div>
 
-          {/* Right Column (7 cols): Crisp White Card Container with Search Input + Category Pills */}
+          {/* Right Column (7 cols): Crisp White Card Container with Search Input + Prescription Upload + Category Pills */}
           <div className="md:col-span-7 bg-white p-3.5 sm:p-4 rounded-2xl border border-[#E4EAE6] shadow-2xs space-y-3">
-            <div className="flex items-center gap-2.5 bg-[#F6F8F7] rounded-xl px-3.5 sm:px-4 py-2.5 border border-[#E4EAE6] focus-within:bg-white focus-within:border-[#133829]/45 transition-colors duration-150">
-              <Search className="w-4 h-4 text-[#75827B] shrink-0" />
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="flex-1 min-w-0 flex items-center gap-2.5 bg-[#F6F8F7] rounded-xl px-3.5 sm:px-4 py-2.5 border border-[#E4EAE6] focus-within:bg-white focus-within:border-[#133829]/45 transition-colors duration-150">
+                <Search className="w-4 h-4 text-[#75827B] shrink-0" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    language === 'bn'
+                      ? 'ঔষধ খুঁজুন (যেমন: Sergel, Napa)...'
+                      : 'Search medicine (e.g. Sergel, Napa)...'
+                  }
+                  className="flex-1 min-w-0 bg-transparent text-[13px] sm:text-[14px] text-[#111815] placeholder:text-[#75827B] focus:outline-none"
+                />
+                {isLoading && (
+                  <motion.span
+                    animate={{
+                      rotate: [-15, 15, -15],
+                      scale: [0.95, 1.08, 0.95],
+                    }}
+                    transition={{
+                      duration: 1.1,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }}
+                    className="text-[#133829] shrink-0"
+                    aria-hidden="true"
+                  >
+                    <Pill className="w-4 h-4" />
+                  </motion.span>
+                )}
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery('')}
+                    className="text-[#75827B] hover:text-[#111815] p-1 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {/* Search by Prescription Upload Button */}
               <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={
+                ref={rxFileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePrescriptionUpload}
+                className="hidden"
+                aria-label={
                   language === 'bn'
-                    ? 'ঔষধ খুঁজুন (যেমন: Sergel, Napa)...'
-                    : 'Search medicine (e.g. Sergel, Napa)...'
+                    ? 'প্রেসক্রিপশন ছবি আপলোড করুন'
+                    : 'Upload prescription photo'
                 }
-                className="flex-1 min-w-0 bg-transparent text-[13px] sm:text-[14px] text-[#111815] placeholder:text-[#75827B] focus:outline-none"
               />
-              {isLoading && (
-                <motion.span
-                  animate={{ rotate: [-15, 15, -15], scale: [0.95, 1.08, 0.95] }}
-                  transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
-                  className="text-[#133829] shrink-0"
-                  aria-hidden="true"
-                >
-                  <Pill className="w-4 h-4" />
-                </motion.span>
-              )}
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="text-[#75827B] hover:text-[#111815] p-1 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={isExtractingRx}
+                onClick={() => rxFileInputRef.current?.click()}
+                className={cn(
+                  'inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-[12.5px] sm:text-[13px] font-semibold border transition-colors cursor-pointer shrink-0 whitespace-nowrap',
+                  isExtractingRx
+                    ? 'bg-[#DCE2DF] text-[#53645C] border-[#DCE2DF]'
+                    : 'bg-[#133829] hover:bg-[#0e2a1f] text-white border-[#133829]'
+                )}
+              >
+                {isExtractingRx ? (
+                  <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Camera className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {isExtractingRx
+                    ? language === 'bn'
+                      ? 'প্রেসক্রিপশন পড়া হচ্ছে...'
+                      : 'Reading prescription...'
+                    : language === 'bn'
+                      ? 'প্রেসক্রিপশন থেকে খুঁজুন'
+                      : 'Search by Prescription'}
+                </span>
+              </button>
             </div>
 
             {/* Category Chip Strip (Wrapped so all categories are selectable on both mobile and desktop) */}
@@ -288,6 +536,289 @@ export default function MedicinesDatabasePage() {
             </div>
           </div>
         </div>
+
+        {/* Prescription Extraction Feedback & Interactive Checklist */}
+        <AnimatePresence>
+          {(isExtractingRx || rxError || rxMedicines.length > 0) && (
+            <motion.div
+              key="prescription-checklist-container"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="bg-white rounded-3xl p-5 border border-[#133829]/20 shadow-2xs space-y-4"
+            >
+              {isExtractingRx ? (
+                <div className="flex items-center gap-3.5 py-2">
+                  <div className="w-10 h-10 rounded-2xl bg-[#EAF0EC] text-[#133829] flex items-center justify-center shrink-0">
+                    <RefreshCw className="w-5 h-5 animate-spin" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-[14.5px] font-bold text-[#111815]">
+                      {language === 'bn'
+                        ? 'প্রেসক্রিপশন থেকে ঔষধের তালিকা তৈরি হচ্ছে...'
+                        : 'Reading medicines from your prescription...'}
+                    </p>
+                    <p className="text-[12.5px] text-[#5C6862]">
+                      {language === 'bn'
+                        ? 'নাম, মাত্রা ও বিকল্প ঔষধ মিলিয়ে দেখা হচ্ছে...'
+                        : 'Matching names, strengths, and alternatives...'}
+                    </p>
+                  </div>
+                </div>
+              ) : rxError ? (
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-full bg-[#FBF0D1] text-[#B46914] flex items-center justify-center shrink-0 mt-0.5">
+                      <AlertCircle className="w-4 h-4" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[14px] font-bold text-[#111815]">
+                        {language === 'bn'
+                          ? 'প্রেসক্রিপশন পাওয়া যায়নি'
+                          : 'Could not read prescription'}
+                      </p>
+                      <p className="text-[13px] text-[#5C6862] leading-relaxed">
+                        {rxError}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => rxFileInputRef.current?.click()}
+                        className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EAF0EC] hover:bg-[#dce6e0] text-[#133829] text-[12px] font-semibold transition-colors cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>
+                          {language === 'bn'
+                            ? 'আবার ছবি তুলুন'
+                            : 'Try another photo'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Dismiss prescription message"
+                    onClick={() => setRxError(null)}
+                    className="w-8 h-8 rounded-full bg-[#F4F6F4] text-[#53645C] hover:text-[#111815] flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Checklist Header */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#133829]">
+                        <ClipboardList className="w-3.5 h-3.5" />
+                        <span>
+                          {language === 'bn'
+                            ? 'প্রেসক্রিপশনের ঔষধের তালিকা'
+                            : 'Prescription Medicine Checklist'}
+                        </span>
+                      </div>
+                      <h2 className="text-[17px] sm:text-[18px] font-bold text-[#111815]">
+                        {language === 'bn'
+                          ? `${rxMedicines.length}টি ঔষধ শনাক্ত হয়েছে`
+                          : `${rxMedicines.length} ${
+                              rxMedicines.length === 1
+                                ? 'medicine found'
+                                : 'medicines found'
+                            }`}
+                      </h2>
+                      <p className="text-[12px] text-[#64706A]">
+                        {language === 'bn'
+                          ? 'যেসব ঔষধ বাড়িতে আছে সেগুলোর টিক তুলে দিন, তারপর কাছের ফার্মেসিতে খুঁজুন।'
+                          : 'Uncheck any medicines you already have at home, then check nearby pharmacy stock.'}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-label="Close prescription checklist"
+                      onClick={() => {
+                        setRxMedicines([]);
+                        setRxCheckedIds([]);
+                        setRxQualityNote(null);
+                      }}
+                      className="w-8 h-8 rounded-full bg-[#F4F6F4] text-[#53645C] hover:text-[#111815] flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {rxQualityNote && (
+                    <div className="rounded-xl bg-[#FBF0D1]/70 border border-[#EDD096] px-3.5 py-2 text-[12px] text-[#6E3B04] font-medium">
+                      {rxQualityNote}
+                    </div>
+                  )}
+
+                  {/* Checklist Rows */}
+                  <div className="divide-y divide-[#EFF3F0] border border-[#E4EAE6] rounded-2xl overflow-hidden bg-[#FAFBFA]">
+                    {rxMedicines.map((item) => {
+                      const isChecked = rxCheckedIds.includes(item.id);
+                      const isAltsOpen = expandedAltIds.includes(item.id);
+                      return (
+                        <div
+                          key={item.id}
+                          className="p-3.5 sm:p-4 bg-white space-y-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-start gap-3 min-w-0">
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={isChecked}
+                                aria-label={`Select ${item.brandName}`}
+                                onClick={() => toggleRxChecked(item.id)}
+                                className={cn(
+                                  'mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center transition-colors shrink-0 cursor-pointer',
+                                  isChecked
+                                    ? 'bg-[#133829] border-[#133829] text-white'
+                                    : 'bg-white border-[#C8D4CE] text-transparent hover:border-[#133829]'
+                                )}
+                              >
+                                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              </button>
+
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span
+                                    className={cn(
+                                      'text-[15px] font-bold transition-colors',
+                                      isChecked
+                                        ? 'text-[#111815]'
+                                        : 'text-[#75827B] line-through'
+                                    )}
+                                  >
+                                    {item.brandName}
+                                  </span>
+                                  {item.strength && (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#EAF0EC] text-[#133829] text-[11px] font-semibold tabular-nums">
+                                      {item.strength}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[12.5px] text-[#5C6862] truncate">
+                                  {item.genericName}
+                                  {item.dosageForm
+                                    ? ` · ${item.dosageForm}`
+                                    : ''}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              {typeof item.unitPrice === 'number' &&
+                              item.unitPrice > 0 ? (
+                                <div className="text-right">
+                                  <span className="text-[14px] font-bold text-[#133829] tabular-nums block">
+                                    ৳{item.unitPrice.toFixed(2)}
+                                  </span>
+                                  <span className="text-[10.5px] text-[#64706A]">
+                                    {language === 'bn'
+                                      ? 'প্রতি ইউনিট'
+                                      : 'per unit'}
+                                  </span>
+                                </div>
+                              ) : null}
+
+                              {item.alternatives.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpandedAlts(item.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F4F6F4] hover:bg-[#EAF0EC] text-[#133829] text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                                >
+                                  <Pill className="w-3 h-3" />
+                                  <span>
+                                    {language === 'bn'
+                                      ? 'বিকল্প'
+                                      : 'Alternatives'}
+                                  </span>
+                                  <ChevronDown
+                                    className={cn(
+                                      'w-3 h-3 transition-transform duration-150',
+                                      isAltsOpen && 'rotate-180'
+                                    )}
+                                  />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Expandable Same-Generic Alternatives */}
+                          <AnimatePresence>
+                            {isAltsOpen && item.alternatives.length > 0 && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{ duration: 0.18 }}
+                                className="overflow-hidden pl-8"
+                              >
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                  {item.alternatives.map((alt) => (
+                                    <div
+                                      key={alt.brandId}
+                                      className="rounded-xl bg-[#F4F6F4] px-3 py-2 border border-[#E4EAE6] flex items-center justify-between gap-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="text-[12.5px] font-bold text-[#111815] truncate">
+                                          {alt.brandName}{' '}
+                                          <span className="font-normal text-[#64706A] tabular-nums">
+                                            {alt.strength}
+                                          </span>
+                                        </p>
+                                        <p className="text-[11px] text-[#75827B] truncate">
+                                          {alt.manufacturer}
+                                        </p>
+                                      </div>
+                                      <span className="text-[12.5px] font-bold text-[#133829] tabular-nums shrink-0">
+                                        ৳{alt.unitPrice.toFixed(2)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Checklist Primary Action */}
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-1">
+                    <span className="text-[12px] text-[#64706A] tabular-nums">
+                      {language === 'bn'
+                        ? `${rxCheckedIds.length} / ${rxMedicines.length}টি ঔষধ নির্বাচিত`
+                        : `${rxCheckedIds.length} of ${rxMedicines.length} selected`}
+                    </span>
+
+                    <button
+                      type="button"
+                      disabled={rxCheckedIds.length === 0}
+                      onClick={handleSearchSelectedRxNearby}
+                      className={cn(
+                        'px-5 py-3 rounded-2xl text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors',
+                        rxCheckedIds.length === 0
+                          ? 'bg-[#DCE2DF] text-[#53645C] cursor-not-allowed'
+                          : 'bg-[#133829] hover:bg-[#0e2a1f] text-white cursor-pointer'
+                      )}
+                    >
+                      <Store className="w-4 h-4 shrink-0" />
+                      <span>
+                        {language === 'bn'
+                          ? 'নির্বাচিত ওষুধ কাছের ফার্মেসিতে খুঁজুন'
+                          : 'Look for Selected Medicines Nearby'}
+                      </span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Medicine List / Multi-Column Desktop Grid with Simple Slick Medical Icon Loader & Staggered Card Reveal */}
         <AnimatePresence mode="wait">
@@ -700,11 +1231,15 @@ export default function MedicinesDatabasePage() {
           document.body
         )}
 
-      {/* Nearby Pharmacy Drawer */}
+      {/* Nearby Pharmacy Drawer (Single or Prescription Multi-Medicine Mode) */}
       <PharmacyRadarDrawer
-        isOpen={Boolean(radarMedicine)}
-        onClose={() => setRadarMedicine(null)}
+        isOpen={Boolean(radarMedicine) || Boolean(radarBatchMedicines?.length)}
+        onClose={() => {
+          setRadarMedicine(null);
+          setRadarBatchMedicines(null);
+        }}
         medicine={radarMedicine}
+        medicines={radarBatchMedicines}
         language={language}
       />
     </GlassContainer>

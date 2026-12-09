@@ -45,6 +45,9 @@ export function VerdictDashboard({
   const [binaryAnswer, setBinaryAnswer] = useState<'YES' | 'NO' | null>(null);
   const [radarMedicine, setRadarMedicine] =
     useState<RadarTargetMedicine | null>(null);
+  const [radarBatchMedicines, setRadarBatchMedicines] = useState<
+    RadarTargetMedicine[] | null
+  >(null);
   const [showSpecialistFinder, setShowSpecialistFinder] = useState(false);
 
   const activeCitySlug = normalizeDoctorBangladeshCitySlug(
@@ -68,6 +71,49 @@ export function VerdictDashboard({
       : '#157F4B';
 
   const medicinesList = result.auditedMedicines || result.auditItems || [];
+
+  // Readable verified medicines for prescription-wide pharmacy stock lookup (exclude unclear/unreadable items)
+  const readableMedicinesForRadar: RadarTargetMedicine[] = medicinesList
+    .filter((item) => {
+      const isUnclear =
+        Boolean(item.needsConfirmation) ||
+        item.status === 'UNCLEAR_NEED_CONFIRMATION' ||
+        item.verdict === 'NEEDS_CONFIRMATION';
+      if (isUnclear) return false;
+      const candidateBrand = (
+        item.prescribed?.brandName ||
+        item.dispensed?.brandName ||
+        item.resolvedGeneric?.matchedBrandName ||
+        ''
+      ).trim();
+      return candidateBrand.length > 0;
+    })
+    .map((item) => ({
+      brandName: sanitizeClinicalText(
+        item.prescribed?.brandName ||
+          item.dispensed?.brandName ||
+          item.resolvedGeneric?.matchedBrandName ||
+          '',
+        80
+      ),
+      genericName: sanitizeClinicalText(
+        item.resolvedGeneric?.genericName ||
+          item.canonicalGenericName ||
+          item.prescribed?.genericName ||
+          item.dispensed?.genericName ||
+          '',
+        100
+      ),
+      strength: sanitizeClinicalText(
+        item.prescribed?.strength ||
+          item.dispensed?.strength ||
+          item.resolvedGeneric?.matchedStrength ||
+          '',
+        40
+      ),
+      dosageForm:
+        item.prescribed?.dosageForm || item.dispensed?.dosageForm || 'Tablet',
+    }));
 
   const heroTitle =
     medicinesList.length === 0 &&
@@ -445,24 +491,68 @@ export function VerdictDashboard({
         {/* Right Column: Audited Medicine Comparison Cards OR Symptom Check-Up / Photo Guidance */}
         <div className="md:col-span-7 space-y-3.5">
           {medicinesList.length > 0 ? (
-            medicinesList.map((item, idx) => (
-              <motion.div
-                key={item.id || idx}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: 0.32,
-                  delay: Math.min(idx * 0.06, 0.36),
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-              >
-                <AuditedMedicineCard
-                  item={item}
-                  language={language}
-                  onCheckNearbyStock={(med) => setRadarMedicine(med)}
-                />
-              </motion.div>
-            ))
+            <>
+              {readableMedicinesForRadar.length > 0 && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.99 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={() => {
+                    setRadarMedicine(null);
+                    setRadarBatchMedicines(readableMedicinesForRadar);
+                  }}
+                  className="w-full bg-[#133829] hover:bg-[#0e2a1f] text-white rounded-2xl px-5 py-4 flex items-center justify-between gap-3 shadow-xs transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0 text-left">
+                    <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                      <Store className="w-5 h-5 text-white" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[14.5px] sm:text-[15px] font-bold block leading-snug">
+                        {language === 'bn'
+                          ? 'কাছের ফার্মেসিতে সব ওষুধ খুঁজুন'
+                          : 'Look for these medicines nearby'}
+                      </span>
+                      <span className="text-[12px] text-white/75 block tabular-nums">
+                        {language === 'bn'
+                          ? `${readableMedicinesForRadar.length}টি ঔষধ একসাথে নিকটস্থ ফার্মেসিতে যাচাই করুন`
+                          : `Check stock for ${readableMedicinesForRadar.length} ${
+                              readableMedicinesForRadar.length === 1
+                                ? 'medicine'
+                                : 'medicines'
+                            } at nearby pharmacies`}
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-white/85 shrink-0" />
+                </motion.button>
+              )}
+
+              {medicinesList.map((item, idx) => (
+                <motion.div
+                  key={item.id || idx}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.32,
+                    delay: Math.min(idx * 0.06, 0.36),
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                >
+                  <AuditedMedicineCard
+                    item={item}
+                    language={language}
+                    onCheckNearbyStock={(med) => {
+                      setRadarBatchMedicines(null);
+                      setRadarMedicine(med);
+                    }}
+                  />
+                </motion.div>
+              ))}
+            </>
           ) : triageCategories.length > 0 ? (
             <div className="space-y-4">
               {/* Problems / Symptoms */}
@@ -665,11 +755,15 @@ export function VerdictDashboard({
         </div>
       </div>
 
-      {/* Nearby Pharmacy Stock Radar Drawer */}
+      {/* Nearby Pharmacy Stock Radar Drawer (Single or Prescription Batch Mode) */}
       <PharmacyRadarDrawer
-        isOpen={Boolean(radarMedicine)}
-        onClose={() => setRadarMedicine(null)}
+        isOpen={Boolean(radarMedicine) || Boolean(radarBatchMedicines?.length)}
+        onClose={() => {
+          setRadarMedicine(null);
+          setRadarBatchMedicines(null);
+        }}
         medicine={radarMedicine}
+        medicines={radarBatchMedicines}
         language={language}
         onOpenPartnerMode={() => router.push('/profiles?mode=partner')}
       />
