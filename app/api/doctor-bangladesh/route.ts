@@ -29,12 +29,25 @@ import {
   parseLiveWebSpecialistsJson,
 } from '@/lib/clinical-triage-engine';
 import {
+  SpecialistDoctorListZodSchema,
   generateWithFallback,
   getModelRotationQueue,
-} from '@/lib/gemini-client';
+  safeParseGeminiJson,
+} from '@/lib/ai-client';
+
+export const dynamic = 'force-dynamic';
 
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+const DOCTOR_BANGLADESH_TIMEOUT_MS = 6000;
+const OVERPASS_TIMEOUT_MS = 4000;
+
+const CLINICS_DIRECTORY_COLUMNS =
+  'id, name, city_slug, clinic_url, address, contact_phone, lat, lng, doctors_roster, updated_at';
+
+const SPECIALIST_DIRECTORY_COLUMNS =
+  'id, doctor_name, bmdc_reg_no, qualifications, experience_years, specialty_summary, designation, institute, rating, review_count, profile_url, photo_url, chamber_name, chamber_address, visiting_hours, appointment_phone, chambers, source_url, city_slug, division, city, specialty_key, updated_at';
 
 function getSupabaseServerClient() {
   const url =
@@ -51,10 +64,8 @@ function getSupabaseServerClient() {
 
 async function fetchHtmlWithTimeout(
   url: string,
-  timeoutMs = 7500
+  timeoutMs = DOCTOR_BANGLADESH_TIMEOUT_MS
 ): Promise<string | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       headers: {
@@ -63,7 +74,7 @@ async function fetchHtmlWithTimeout(
           'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
       redirect: 'follow',
-      signal: controller.signal,
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return null;
     // Verify it didn't redirect back to homepage `https://www.doctorbangladesh.com/`
@@ -76,8 +87,6 @@ async function fetchHtmlWithTimeout(
     return await res.text();
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -86,8 +95,6 @@ async function fetchOverpassNodes(
   lng: number,
   radiusMeters = 5000
 ): Promise<OsmAmenityNode[]> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3800);
   try {
     const query = buildOverpassAmenityQuery(lat, lng, radiusMeters);
     const res = await fetch('https://overpass-api.de/api/interpreter', {
@@ -97,15 +104,13 @@ async function fetchOverpassNodes(
         'User-Agent': 'NirnoyDx-Medical-Platform/1.0',
       },
       body: `data=${encodeURIComponent(query)}`,
-      signal: controller.signal,
+      signal: AbortSignal.timeout(OVERPASS_TIMEOUT_MS),
     });
     if (!res.ok) return [];
     const json = await res.json();
     return parseOverpassResponseNodes(json);
   } catch {
     return [];
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -272,6 +277,46 @@ function mapCachedDoctorRow(
 }
 
 export async function GET(req: NextRequest) {
+  try {
+    return await handleDoctorBangladeshGet(req);
+  } catch {
+    const { searchParams } = new URL(req.url);
+    const mode = (searchParams.get('mode') || 'doctors').trim().toLowerCase();
+    const rawCity =
+      searchParams.get('citySlug') ||
+      searchParams.get('division') ||
+      searchParams.get('city') ||
+      'dhaka';
+    const citySlug = normalizeDoctorBangladeshCitySlug(rawCity);
+    const cityMeta = getCityHubMetadata(citySlug);
+    if (mode === 'clinics') {
+      return NextResponse.json({
+        clinics: [],
+        citySlug,
+        cityLabelEn: cityMeta.labelEn,
+        source: 'fallback_empty',
+      });
+    }
+    const specialtyKey = normalizeSpecialtyKey(
+      searchParams.get('specialtyKey')
+    );
+    const fallbackDoctors = filterSpecialistsByKeyAndCity(
+      specialtyKey,
+      cityMeta.division
+    );
+    return NextResponse.json({
+      doctors: fallbackDoctors,
+      specialists: fallbackDoctors,
+      citySlug,
+      cityLabelEn: cityMeta.labelEn,
+      division: cityMeta.division,
+      specialtyKey,
+      source: 'verified_bd_directory',
+    });
+  }
+}
+
+async function handleDoctorBangladeshGet(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const mode = (searchParams.get('mode') || 'doctors').trim().toLowerCase();
   const rawCity =
@@ -303,15 +348,18 @@ export async function GET(req: NextRequest) {
       clinicUrlParam &&
       clinicUrlParam.startsWith('https://www.doctorbangladesh.com/')
     ) {
-      if (supabase && !forceRefresh) {
+      let cachedClinicRow: Record<string, any> | null = null;
+      if (supabase) {
         try {
           const { data: existingClinic } = await supabase
             .from('clinics_directory')
-            .select('*')
+            .select(CLINICS_DIRECTORY_COLUMNS)
             .eq('clinic_url', clinicUrlParam)
             .maybeSingle();
 
+          cachedClinicRow = existingClinic || null;
           if (
+            !forceRefresh &&
             existingClinic &&
             Array.isArray(existingClinic.doctors_roster) &&
             existingClinic.doctors_roster.length > 0
@@ -326,7 +374,10 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const clinicHtml = await fetchHtmlWithTimeout(clinicUrlParam, 7500);
+      const clinicHtml = await fetchHtmlWithTimeout(
+        clinicUrlParam,
+        DOCTOR_BANGLADESH_TIMEOUT_MS
+      );
       if (clinicHtml) {
         const parsed = parseDoctorBangladeshSingleClinicHtml(
           clinicHtml,
@@ -384,26 +435,34 @@ export async function GET(req: NextRequest) {
         });
       }
 
-      return NextResponse.json(
-        { error: 'Unable to load clinic details from doctorbangladesh.com' },
-        { status: 404 }
-      );
+      if (cachedClinicRow) {
+        return NextResponse.json({
+          clinic: cachedClinicRow,
+          source: 'supabase_cache_fallback',
+        });
+      }
+
+      return NextResponse.json({
+        clinic: null,
+        source: 'fallback_unavailable',
+      });
     }
 
     // Sub-mode B2: City Hospital & Diagnostic Center List (`/hospitals-${citySlug}/`)
     const searchCenterLat = patientLat ?? cityMeta.centerLat;
     const searchCenterLng = patientLng ?? cityMeta.centerLng;
 
-    // 1. Check Supabase cache (`public.clinics_directory`) if not forceRefresh
-    if (supabase && !forceRefresh) {
+    // 1. Check Supabase cache (`public.clinics_directory`)
+    let cachedCityClinicItems: ClinicDirectoryItem[] = [];
+    if (supabase) {
       try {
         const { data: cachedClinics, error } = await supabase
           .from('clinics_directory')
-          .select('*')
+          .select(CLINICS_DIRECTORY_COLUMNS)
           .eq('city_slug', citySlug)
           .limit(30);
 
-        if (!error && Array.isArray(cachedClinics) && cachedClinics.length >= 4) {
+        if (!error && Array.isArray(cachedClinics) && cachedClinics.length > 0) {
           const enriched = cachedClinics
             .map((row: any, idx: number) => {
               const loc = resolveLocationCoordinatesAndDistance(
@@ -436,23 +495,28 @@ export async function GET(req: NextRequest) {
                 (a.distance_meters ?? 999999) - (b.distance_meters ?? 999999)
             );
 
-          return NextResponse.json({
-            clinics: enriched,
-            citySlug,
-            cityLabelEn: cityMeta.labelEn,
-            source: 'supabase_cache',
-          });
+          cachedCityClinicItems = enriched;
+          if (!forceRefresh && enriched.length >= 4) {
+            return NextResponse.json({
+              clinics: enriched,
+              citySlug,
+              cityLabelEn: cityMeta.labelEn,
+              source: 'supabase_cache',
+            });
+          }
         }
       } catch {
         // Proceed to live fetch
       }
     }
 
-    // 2. Fetch `https://www.doctorbangladesh.com/hospitals-${citySlug}/` and Overpass OSM in parallel
+    // 2. Fetch `https://www.doctorbangladesh.com/hospitals-${citySlug}/` (6s timeout) and Overpass OSM (4s timeout) in parallel
     const hospitalUrls = buildDoctorBangladeshHospitalsUrls(citySlug);
     const [osmNodes, ...htmlCandidates] = await Promise.all([
       fetchOverpassNodes(searchCenterLat, searchCenterLng, 5000),
-      ...hospitalUrls.map((u) => fetchHtmlWithTimeout(u, 7500)),
+      ...hospitalUrls.map((u) =>
+        fetchHtmlWithTimeout(u, DOCTOR_BANGLADESH_TIMEOUT_MS)
+      ),
     ]);
 
     const listingHtml = htmlCandidates.find((h) => Boolean(h)) || '';
@@ -462,7 +526,9 @@ export async function GET(req: NextRequest) {
     if (clinics.length > 0) {
       const topClinicsToEnrich = clinics.slice(0, 5);
       const detailResults = await Promise.allSettled(
-        topClinicsToEnrich.map((c) => fetchHtmlWithTimeout(c.clinic_url, 5500))
+        topClinicsToEnrich.map((c) =>
+          fetchHtmlWithTimeout(c.clinic_url, DOCTOR_BANGLADESH_TIMEOUT_MS)
+        )
       );
 
       for (let i = 0; i < topClinicsToEnrich.length; i++) {
@@ -533,6 +599,15 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    if (clinics.length === 0 && cachedCityClinicItems.length > 0) {
+      return NextResponse.json({
+        clinics: cachedCityClinicItems,
+        citySlug,
+        cityLabelEn: cityMeta.labelEn,
+        source: 'supabase_cache_fallback',
+      });
+    }
+
     return NextResponse.json({
       clinics,
       citySlug,
@@ -551,11 +626,11 @@ export async function GET(req: NextRequest) {
 
   // Step 1: Check Supabase Cache (`public.specialist_directory`)
   let cachedFallbackRows: Record<string, any>[] = [];
-  if (supabase && !forceRefresh) {
+  if (supabase) {
     try {
       const { data: cachedRows, error } = await supabase
         .from('specialist_directory')
-        .select('*')
+        .select(SPECIALIST_DIRECTORY_COLUMNS)
         .eq('specialty_key', specialtyKey)
         .eq('city_slug', citySlug)
         .limit(12);
@@ -564,7 +639,7 @@ export async function GET(req: NextRequest) {
       if (rows.length < 4) {
         const { data: divRows, error: divErr } = await supabase
           .from('specialist_directory')
-          .select('*')
+          .select(SPECIALIST_DIRECTORY_COLUMNS)
           .eq('specialty_key', specialtyKey)
           .ilike('city', `%${cityMeta.labelEn}%`)
           .limit(12);
@@ -575,7 +650,7 @@ export async function GET(req: NextRequest) {
 
       cachedFallbackRows = rows;
 
-      if (rows.length >= 4) {
+      if (!forceRefresh && rows.length >= 4) {
         const mapped = rows.map((r: Record<string, any>) =>
           mapCachedDoctorRow(r, citySlug, specialtyKey, [], refLat, refLng)
         );
@@ -604,7 +679,7 @@ export async function GET(req: NextRequest) {
   let resolvedListingUrl = candidateUrls[0];
 
   for (const url of candidateUrls) {
-    const html = await fetchHtmlWithTimeout(url, 7500);
+    const html = await fetchHtmlWithTimeout(url, DOCTOR_BANGLADESH_TIMEOUT_MS);
     if (html && html.includes('class="doctor"')) {
       listingHtml = html;
       resolvedListingUrl = url;
@@ -628,10 +703,15 @@ export async function GET(req: NextRequest) {
 
     const [parentHtmlResults, dhakaHtml] = await Promise.all([
       Promise.all(
-        fallbackChain.parentCityUrls.map((u) => fetchHtmlWithTimeout(u, 6500))
+        fallbackChain.parentCityUrls.map((u) =>
+          fetchHtmlWithTimeout(u, DOCTOR_BANGLADESH_TIMEOUT_MS)
+        )
       ),
       citySlug !== 'dhaka'
-        ? fetchHtmlWithTimeout(fallbackChain.dhakaSpecialtyUrl, 6500)
+        ? fetchHtmlWithTimeout(
+            fallbackChain.dhakaSpecialtyUrl,
+            DOCTOR_BANGLADESH_TIMEOUT_MS
+          )
         : Promise.resolve(null),
     ]);
 
@@ -700,7 +780,7 @@ export async function GET(req: NextRequest) {
         : Promise.resolve([] as OsmAmenityNode[]),
       ...topForDeepFetch.map((doc) =>
         doc.profile_url
-          ? fetchHtmlWithTimeout(doc.profile_url, 6000)
+          ? fetchHtmlWithTimeout(doc.profile_url, DOCTOR_BANGLADESH_TIMEOUT_MS)
           : Promise.resolve(null)
       ),
     ]);
@@ -881,7 +961,7 @@ export async function GET(req: NextRequest) {
         apiKey,
         contents: searchPrompt,
         thinkingLevel: 'low',
-        timeoutMs: 9000,
+        timeoutMs: 25000,
         config: {
           tools: [{ googleSearch: {} }],
         },
@@ -892,8 +972,14 @@ export async function GET(req: NextRequest) {
           (c: any) => c?.web?.uri
         )?.web?.uri || resolvedListingUrl;
 
+      const parsedRaw = safeParseGeminiJson<unknown>(rawText, []);
+      const zodChecked = SpecialistDoctorListZodSchema.safeParse(parsedRaw);
+      const normalizedJsonText = zodChecked.success
+        ? JSON.stringify(zodChecked.data)
+        : rawText;
+
       const aiDoctors = parseLiveWebSpecialistsJson(
-        rawText,
+        normalizedJsonText,
         cityMeta.division,
         specialtyKey,
         specMeta.titleEn,

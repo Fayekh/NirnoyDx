@@ -13,6 +13,9 @@ import type {
   VerificationStatus,
 } from '@/types/medical';
 
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
+
 function mapAuditedStatus(status: string): VerificationStatus {
   switch (status) {
     case 'MATCH_EXACT':
@@ -101,7 +104,7 @@ export async function POST(req: NextRequest) {
       language: body.language === 'en' ? 'en' : 'bn',
     };
 
-    const extraction = await extractMultimodalMedicalData(payload);
+    const extraction = await extractMultimodalMedicalData(payload, 'medium');
     const auditResponse = await runDeterministicClinicalAudit(
       extraction,
       payload.profile

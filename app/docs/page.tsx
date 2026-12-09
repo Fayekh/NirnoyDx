@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { safeSessionStorage } from '@/lib/safe-storage';
 import {
   ShieldCheck,
   Search,
@@ -173,10 +174,7 @@ export default function NirnoyDocsPortalPage() {
   // Load initial `/api/docs` state
   useEffect(() => {
     let mounted = true;
-    const savedPin =
-      typeof window !== 'undefined'
-        ? sessionStorage.getItem('nirnoydx_docs_admin_pin') || ''
-        : '';
+    const savedPin = safeSessionStorage.getItem('nirnoydx_docs_admin_pin') || '';
 
     async function fetchDocsState() {
       try {
@@ -418,9 +416,7 @@ export default function NirnoyDocsPortalPage() {
     if (ok) {
       setAdminPin(trimmed);
       setIsAdminAuthenticated(true);
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem('nirnoydx_docs_admin_pin', trimmed);
-      }
+      safeSessionStorage.setItem('nirnoydx_docs_admin_pin', trimmed);
       setShowPinModal(false);
       setShowAdminDrawer(true);
       setPinInput('');

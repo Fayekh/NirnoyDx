@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import L from 'leaflet';
+import React, { useEffect, useRef, useState } from 'react';
+import type * as LeafletNamespace from 'leaflet';
 import {
   formatDistanceLabel,
   type PharmacyStockStatusType,
@@ -100,47 +100,82 @@ export default function PharmacyRadarMap({
   language,
 }: PharmacyRadarMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const leafletRef = useRef<typeof LeafletNamespace | null>(null);
+  const mapRef = useRef<LeafletNamespace.Map | null>(null);
+  const markersLayerRef = useRef<LeafletNamespace.LayerGroup | null>(null);
+  const [mapReady, setMapReady] = useState(false);
 
+  // Dynamically import & initialize Leaflet strictly inside client useEffect
+  // with double-init protection and clean map.remove() teardown for React 19
   useEffect(() => {
-    ensureLeafletStylesheet();
+    let cancelled = false;
+    let resizeTimer: number | null = null;
     const el = containerRef.current;
-    if (!el || mapRef.current) return;
+    if (!el) return;
 
-    const map = L.map(el, {
-      center: [patientLat, patientLng],
-      zoom: 14,
-      zoomControl: true,
-      attributionControl: false,
-    });
+    ensureLeafletStylesheet();
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-    }).addTo(map);
+    void import('leaflet')
+      .then((mod) => {
+        if (cancelled || !containerRef.current || mapRef.current) return;
+        const L = (mod.default || mod) as typeof LeafletNamespace;
+        leafletRef.current = L;
 
-    const layerGroup = L.layerGroup().addTo(map);
-    mapRef.current = map;
-    markersLayerRef.current = layerGroup;
+        const host = containerRef.current as HTMLDivElement & {
+          _leaflet_id?: number;
+        };
+        // Guard against React 19 Strict Mode re-mount on an existing container
+        if (host._leaflet_id) {
+          delete host._leaflet_id;
+          host.innerHTML = '';
+        }
 
-    // Ensure proper tile sizing after modal open animation
-    const resizeTimer = window.setTimeout(() => {
-      map.invalidateSize();
-    }, 240);
+        const map = L.map(host, {
+          center: [patientLat, patientLng],
+          zoom: 14,
+          zoomControl: true,
+          attributionControl: false,
+        });
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+        }).addTo(map);
+
+        const layerGroup = L.layerGroup().addTo(map);
+        mapRef.current = map;
+        markersLayerRef.current = layerGroup;
+        setMapReady(true);
+
+        resizeTimer = window.setTimeout(() => {
+          if (!cancelled && mapRef.current) {
+            mapRef.current.invalidateSize();
+          }
+        }, 240);
+      })
+      .catch(() => {
+        // Ignore Leaflet load error in offline/restricted environments
+      });
 
     return () => {
-      window.clearTimeout(resizeTimer);
-      map.remove();
-      mapRef.current = null;
+      cancelled = true;
+      if (resizeTimer !== null) {
+        window.clearTimeout(resizeTimer);
+      }
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
       markersLayerRef.current = null;
+      setMapReady(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    const L = leafletRef.current;
     const map = mapRef.current;
     const layerGroup = markersLayerRef.current;
-    if (!map || !layerGroup) return;
+    if (!mapReady || !L || !map || !layerGroup) return;
 
     layerGroup.clearLayers();
 
@@ -219,9 +254,13 @@ export default function PharmacyRadarMap({
         onSelectPharmacy(pharm.id);
       });
 
+      const safeName = String(pharm.name || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
       marker.bindPopup(
         `<div style="font-family:sans-serif;min-width:160px;padding:2px 0;">
-          <div style="font-size:13px;font-weight:700;color:#111815;margin-bottom:2px;">${pharm.name}</div>
+          <div style="font-size:13px;font-weight:700;color:#111815;margin-bottom:2px;">${safeName}</div>
           <div style="font-size:11px;color:#53645C;">${distText} · <strong style="color:${colors.bg};">${statusLabel}</strong></div>
         </div>`
       );
@@ -241,7 +280,6 @@ export default function PharmacyRadarMap({
       }
     }
 
-    // Fit map view to the selected radius circle so 1.5km / 3km / 10km visibly zooms the map
     const circleBounds = radiusCircle.getBounds();
     const maxZoomForRadius =
       radiusKm <= 1.5 ? 15 : radiusKm <= 3 ? 13 : 11;
@@ -251,6 +289,7 @@ export default function PharmacyRadarMap({
       animate: true,
     });
   }, [
+    mapReady,
     patientLat,
     patientLng,
     radiusKm,

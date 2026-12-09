@@ -4,8 +4,10 @@ import {
 } from '@google/genai';
 import {
   DEFAULT_FREE_TIER_CASCADE,
+  MultimodalExtractionZodSchema,
   buildHydrogenCompatibleConfig,
   createServerGeminiClient,
+  generateValidatedJsonWithFallback,
   generateWithFallback,
   getModelRotationQueue,
   isSupportedModernGeminiModel,
@@ -15,7 +17,7 @@ import {
   type AdaptiveThinkingLevel,
   type GenerateWithFallbackOptions,
   type GenerateWithFallbackResult,
-} from './gemini-client';
+} from './ai-client';
 import type {
   VerificationRequestPayload,
   MultimodalExtractionResult,
@@ -1043,7 +1045,7 @@ function buildFallbackExtraction(
  */
 export async function extractMultimodalMedicalData(
   payload: VerificationRequestPayload,
-  thinkingLevel: AdaptiveThinkingLevel = 'high'
+  thinkingLevel: AdaptiveThinkingLevel = 'medium'
 ): Promise<MultimodalExtractionResult> {
   const defaultPrimaryModel =
     getModelRotationQueue()[0] || 'gemini-4-hydrogen';
@@ -1100,33 +1102,30 @@ EXECUTION CHECKLIST:
   parts.push({ text: promptText });
 
   try {
-    const { text: rawText, modelUsed } = await generateWithFallback({
-      apiKey,
-      contents: { parts },
-      thinkingLevel,
-      timeoutMs: 25000,
-      config: {
-        systemInstruction: BANGLADESHI_CLINICAL_SYSTEM_PROMPT,
-        responseMimeType: 'application/json',
-        responseSchema: EXTRACTION_RESPONSE_SCHEMA,
-      },
-    });
+    const { data: parsed, modelUsed } =
+      await generateValidatedJsonWithFallback({
+        apiKey,
+        contents: { parts },
+        thinkingLevel,
+        timeoutMs: 25000,
+        schema: MultimodalExtractionZodSchema,
+        config: {
+          systemInstruction: BANGLADESHI_CLINICAL_SYSTEM_PROMPT,
+          responseMimeType: 'application/json',
+          responseSchema: EXTRACTION_RESPONSE_SCHEMA,
+        },
+      });
 
-    const parsed = safeParseGeminiJson<Record<string, any>>(rawText, {});
-    let prescribedDrugs: ExtractedPrescriptionDrug[] = Array.isArray(
-      parsed.prescribedDrugs
-    )
-      ? parsed.prescribedDrugs.map((d: ExtractedPrescriptionDrug) => ({
-          ...normalizeExtractedDrugFields(d),
-          isCutOrUnclear: Boolean(d.isCutOrUnclear || d.visualConfidence < 0.82),
-        }))
-      : [];
-    const dispensedStrips = Array.isArray(parsed.dispensedStrips)
-      ? parsed.dispensedStrips.map((s: any) => ({
-          ...s,
-          isCutOrUnclear: Boolean(s.isCutOrUnclear || s.visualConfidence < 0.82),
-        }))
-      : [];
+    let prescribedDrugs: ExtractedPrescriptionDrug[] = parsed.prescribedDrugs.map(
+      (d) => ({
+        ...normalizeExtractedDrugFields(d as ExtractedPrescriptionDrug),
+        isCutOrUnclear: Boolean(d.isCutOrUnclear || d.visualConfidence < 0.82),
+      })
+    );
+    const dispensedStrips = parsed.dispensedStrips.map((s) => ({
+      ...s,
+      isCutOrUnclear: Boolean(s.isCutOrUnclear || s.visualConfidence < 0.82),
+    }));
 
     const isIrrelevantPhoto = Boolean(
       parsed.isIrrelevantPhoto &&

@@ -34,9 +34,11 @@ import {
   compressMedicalImageFile,
   compressMedicalImages,
   detectSupportedVideoMimeType,
+  ensureJsonPayloadUnderLimit,
   validateCombinedPayloadSize,
   validateUploadFileCandidate,
 } from '@/lib/media-preprocessor';
+import { safeSessionStorage } from '@/lib/safe-storage';
 import {
   sanitizeClinicalText,
   translateClinicalTag,
@@ -252,6 +254,7 @@ export default function TriagePage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replaceFileInputRef = useRef<HTMLInputElement>(null);
   const sessionRestoredRef = useRef<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
 
   const activeCitySlug = normalizeDoctorBangladeshCitySlug(
     activeMemberProfile.preferredCitySlug ||
@@ -288,7 +291,7 @@ export default function TriagePage() {
     sessionRestoredRef.current = true;
     const timer = window.setTimeout(() => {
       try {
-        const savedRaw = window.sessionStorage.getItem('nirnoydx_triage_session_v1');
+        const savedRaw = safeSessionStorage.getItem('nirnoydx_triage_session_v1');
         if (!savedRaw) return;
         const saved = JSON.parse(savedRaw);
         if (saved && saved.interviewStep === 'INTERVIEW' && saved.currentRound >= 1) {
@@ -346,7 +349,7 @@ export default function TriagePage() {
     if (typeof window === 'undefined') return;
     try {
       if (interviewStep === 'INTERVIEW') {
-        window.sessionStorage.setItem(
+        safeSessionStorage.setItem(
           'nirnoydx_triage_session_v1',
           JSON.stringify({
             interviewStep,
@@ -371,7 +374,7 @@ export default function TriagePage() {
           })
         );
       } else {
-        window.sessionStorage.removeItem('nirnoydx_triage_session_v1');
+        safeSessionStorage.removeItem('nirnoydx_triage_session_v1');
       }
     } catch {
       // Ignore storage quota errors
@@ -853,6 +856,8 @@ export default function TriagePage() {
     forceComplete: boolean,
     overrideProfile?: typeof activeMemberProfile
   ) => {
+    if (isSubmittingRef.current) return;
+
     setUploadSizeError(null);
     setRoundNetworkError(null);
 
@@ -866,6 +871,7 @@ export default function TriagePage() {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsProcessing(true);
     const statement = buildCombinedInitialStatement();
     const effectiveMemberProfile = overrideProfile || activeMemberProfile;
@@ -881,10 +887,9 @@ export default function TriagePage() {
             : '') ||
           '',
         mimeType: img.mimeType || 'image/webp',
-        previewDataUrl: img.base64DataUrl || img.previewUrl,
       }));
 
-    const requestBody = {
+    const buildRequestBody = (fittedPhotos: TriagePhotoAttachment[]) => ({
       memberProfile: effectiveMemberProfile,
       initialStatement: statement,
       symptomsText: statement,
@@ -914,30 +919,46 @@ export default function TriagePage() {
             }
           : undefined,
       photos:
-        targetRound === 0 && photoAttachments.length > 0
-          ? photoAttachments
+        targetRound === 0 && fittedPhotos.length > 0
+          ? fittedPhotos
           : undefined,
       silentVideo:
         targetRound === 0 && silentVideo ? silentVideo : undefined,
       language,
-    };
+    });
+
+    const requestBody = buildRequestBody(photoAttachments);
+
+    const controller = new AbortController();
+    const timeoutMs = 60000;
+    const timerId = window.setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const controller = new AbortController();
-      const hasMedia =
-        Boolean(audioBase64) ||
-        photoAttachments.length > 0 ||
-        Boolean(silentVideo);
-      const timeoutMs = hasMedia ? 14000 : forceComplete ? 2500 : 5000;
-      const timerId = window.setTimeout(() => controller.abort(), timeoutMs);
+      const jsonCheck = await ensureJsonPayloadUnderLimit({
+        photos: targetRound === 0 ? photoAttachments : [],
+        buildBody: (fitted) =>
+          buildRequestBody(
+            targetRound === 0 ? (fitted as TriagePhotoAttachment[]) : []
+          ),
+      });
+
+      if (!jsonCheck.ok) {
+        setUploadSizeError(
+          language === 'bn'
+            ? jsonCheck.errorBn ||
+                'ফাইলের আকার অনেক বড়। অনুগ্রহ করে সর্বোচ্চ ১২টি ছবি বা ৮ সেকেন্ডের ছোট ভিডিও আপলোড করুন।'
+            : jsonCheck.errorEn ||
+                'File is too large. Please upload up to 12 photos or a short 8-second clip.'
+        );
+        return;
+      }
 
       const res = await fetch('/api/clinical-triage', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
+        body: jsonCheck.jsonBody,
         signal: controller.signal,
       });
-      window.clearTimeout(timerId);
 
       if (res.status === 413) {
         const errData = await res.json().catch(() => ({}));
@@ -948,16 +969,17 @@ export default function TriagePage() {
             : errData.errorEn ||
                 'File is too large. Please upload up to 12 photos or a short 8-second clip.'
         );
-        setIsProcessing(false);
         return;
       }
 
       if (res.ok) {
         const data = (await res.json()) as ClinicalTriageResponsePayload;
         processTriageApiResult(data, statement, forceComplete);
-        setIsProcessing(false);
         return;
       }
+
+      const fallback = runDeterministicAdaptiveTriageStep(requestBody);
+      processTriageApiResult(fallback, statement, forceComplete);
     } catch {
       // Network drop on Round 1–3: allow mid-interview Retry without losing answers or photos
       if (targetRound >= 1 && !forceComplete) {
@@ -966,18 +988,19 @@ export default function TriagePage() {
           roundAnswers,
           forceComplete,
         });
-        setIsProcessing(false);
         return;
       }
+      const fallback = runDeterministicAdaptiveTriageStep(requestBody);
+      processTriageApiResult(fallback, statement, forceComplete);
+    } finally {
+      window.clearTimeout(timerId);
+      isSubmittingRef.current = false;
+      setIsProcessing(false);
     }
-
-    const fallback = runDeterministicAdaptiveTriageStep(requestBody);
-    processTriageApiResult(fallback, statement, forceComplete);
-    setIsProcessing(false);
   };
 
   const handleRetryFailedRound = async () => {
-    if (!roundNetworkError || isProcessing) return;
+    if (!roundNetworkError || isSubmittingRef.current || isProcessing) return;
     await executeClinicalTriageRound(
       roundNetworkError.targetRound,
       roundNetworkError.roundAnswers,
@@ -986,7 +1009,7 @@ export default function TriagePage() {
   };
 
   const handleStartAdaptiveCheckup = async () => {
-    if (!canStartInterview || isProcessing) return;
+    if (!canStartInterview || isSubmittingRef.current || isProcessing) return;
     if (!hasConfiguredProfile) {
       setPendingStartAfterProfile(true);
       setIsQuickProfileOpen(true);
@@ -1029,7 +1052,7 @@ export default function TriagePage() {
   };
 
   const handleNextRound = async () => {
-    if (isProcessing) return;
+    if (isSubmittingRef.current || isProcessing) return;
     const roundAnswers = collectRoundAnswers();
     await executeClinicalTriageRound(
       currentRound,
@@ -1039,7 +1062,7 @@ export default function TriagePage() {
   };
 
   const handleSkipAndGenerateNow = async () => {
-    if (isProcessing) return;
+    if (isSubmittingRef.current || isProcessing) return;
     const roundAnswers = collectRoundAnswers();
     await executeClinicalTriageRound(currentRound, roundAnswers, true);
   };
@@ -1067,13 +1090,7 @@ export default function TriagePage() {
     setIrrelevantPhotoNotice(null);
     setUploadSizeError(null);
     setRoundNetworkError(null);
-    if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage.removeItem('nirnoydx_triage_session_v1');
-      } catch {
-        // Ignore
-      }
-    }
+    safeSessionStorage.removeItem('nirnoydx_triage_session_v1');
   };
 
   const handleUpdateParticularsFromModal = (patch: {

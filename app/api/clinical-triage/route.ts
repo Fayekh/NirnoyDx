@@ -20,15 +20,18 @@ import {
   rephraseAndEnsureChiefComplaints,
 } from '@/lib/clinical-triage-engine';
 import {
-  generateWithFallback,
+  ClinicalTriageStepZodSchema,
+  generateValidatedJsonWithFallback,
   getModelRotationQueue,
-  safeParseGeminiJson,
   type AdaptiveThinkingLevel,
-} from '@/lib/gemini-client';
+} from '@/lib/ai-client';
 import {
   validateCombinedPayloadSize,
   FILE_TOO_LARGE_MESSAGE_EN,
 } from '@/lib/media-preprocessor';
+
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
 
 const GEMINI_CLINICAL_STEP_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -178,6 +181,7 @@ function getSupabaseServerClient() {
 }
 
 export async function POST(req: NextRequest) {
+  const requestStartedAt = Date.now();
   try {
     const body = (await req.json()) as ClinicalTriageRequestPayload;
     const sizeCheck = validateCombinedPayloadSize({
@@ -219,17 +223,25 @@ export async function POST(req: NextRequest) {
 
     // If Red-Flag Short-Circuit triggered on Round 0 and there are no photos/video/audio to inspect, return immediately
     if (deterministicResult.redFlagShortCircuit && !hasMultimodalInputs) {
+      const modelUsed = deterministicResult.modelUsed || primaryDefaultModel;
+      console.log(
+        `[clinical-triage] model=${modelUsed} mode=red-flag-short-circuit round=${body.currentRound ?? 0} responseMs=${Date.now() - requestStartedAt}`
+      );
       return NextResponse.json({
         ...deterministicResult,
-        modelUsed: deterministicResult.modelUsed || primaryDefaultModel,
+        modelUsed,
       });
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      const modelUsed = deterministicResult.modelUsed || primaryDefaultModel;
+      console.log(
+        `[clinical-triage] model=${modelUsed} mode=deterministic-no-key round=${body.currentRound ?? 0} responseMs=${Date.now() - requestStartedAt}`
+      );
       return NextResponse.json({
         ...deterministicResult,
-        modelUsed: deterministicResult.modelUsed || primaryDefaultModel,
+        modelUsed,
       });
     }
 
@@ -306,30 +318,20 @@ Analyze any attached photos (affected body area + medical test reports + prescri
       });
     }
 
+    const modelStartedAt = Date.now();
     try {
-      const { text: rawText, modelUsed } = await generateWithFallback({
-        contents: { parts: contentsParts },
-        thinkingLevel,
-        timeoutMs: hasMultimodalInputs || isFinalSynthesis ? 14000 : 5000,
-        config: {
-          systemInstruction: buildAdaptiveClinicalSystemPrompt(),
-          responseMimeType: 'application/json',
-          responseSchema: GEMINI_CLINICAL_STEP_SCHEMA,
-        },
-      });
-
-      const parsed = safeParseGeminiJson<{
-        isComplete?: boolean;
-        redFlagShortCircuit?: boolean;
-        isIrrelevantPhoto?: boolean;
-        extractedPrescriptionMedicines?: string[];
-        doctorDiagnosisOnPad?: string;
-        chiefComplaints?: { symptom: string; duration: string }[];
-        visualFindings?: VisualClinicalFinding[];
-        extractedLabValues?: ExtractedLabReportValue[];
-        nextQuestions?: ClinicalTriageResponsePayload['nextQuestions'];
-        hpiClinicalProseOverride?: string;
-      }>(rawText, {});
+      const { data: parsed, modelUsed } =
+        await generateValidatedJsonWithFallback({
+          contents: { parts: contentsParts },
+          thinkingLevel,
+          timeoutMs: 25000,
+          schema: ClinicalTriageStepZodSchema,
+          config: {
+            systemInstruction: buildAdaptiveClinicalSystemPrompt(),
+            responseMimeType: 'application/json',
+            responseSchema: GEMINI_CLINICAL_STEP_SCHEMA,
+          },
+        });
 
       const mergedExtractedPrescriptionMedicines = Array.from(
         new Set([
@@ -395,6 +397,9 @@ Analyze any attached photos (affected body area + medical test reports + prescri
         mergedLabValues.length === 0 &&
         mergedExtractedPrescriptionMedicines.length === 0
       ) {
+        console.log(
+          `[clinical-triage] model=${modelUsed} thinkingLevel=${thinkingLevel} mode=irrelevant-photo round=${body.currentRound ?? 0} modelMs=${Date.now() - modelStartedAt} responseMs=${Date.now() - requestStartedAt}`
+        );
         return NextResponse.json({
           ...deterministicResult,
           isComplete: false,
@@ -529,7 +534,10 @@ Analyze any attached photos (affected body area + medical test reports + prescri
         nextQuestions: finalIsComplete
           ? []
           : parsed.nextQuestions && parsed.nextQuestions.length > 0
-            ? parsed.nextQuestions.slice(0, 3)
+            ? (parsed.nextQuestions.slice(
+                0,
+                3
+              ) as ClinicalTriageResponsePayload['nextQuestions'])
             : deterministicResult.nextQuestions,
         profileAutoUpdates: mergedProfileUpdates,
         caseSheet: mergedCaseSheet,
@@ -553,11 +561,19 @@ Analyze any attached photos (affected body area + medical test reports + prescri
         modelUsed,
       };
 
+      console.log(
+        `[clinical-triage] model=${modelUsed} thinkingLevel=${thinkingLevel} round=${body.currentRound ?? 0} isComplete=${finalIsComplete} modelMs=${Date.now() - modelStartedAt} responseMs=${Date.now() - requestStartedAt}`
+      );
       return NextResponse.json(finalResult);
-    } catch {
+    } catch (err) {
+      const fallbackModel =
+        deterministicResult.modelUsed || primaryDefaultModel;
+      console.log(
+        `[clinical-triage] model=${fallbackModel} thinkingLevel=${thinkingLevel} mode=deterministic-fallback round=${body.currentRound ?? 0} responseMs=${Date.now() - requestStartedAt} reason=${err instanceof Error ? err.message : 'unknown'}`
+      );
       return NextResponse.json({
         ...deterministicResult,
-        modelUsed: deterministicResult.modelUsed || primaryDefaultModel,
+        modelUsed: fallbackModel,
       });
     }
   } catch {

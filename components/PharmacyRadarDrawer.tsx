@@ -328,9 +328,9 @@ export function PharmacyRadarDrawer({
           },
           () => resolve(null),
           {
-            enableHighAccuracy: true,
-            timeout: 3200,
-            maximumAge: 30000,
+            enableHighAccuracy: false,
+            timeout: 5000,
+            maximumAge: 60000,
           }
         );
       });

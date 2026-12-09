@@ -1294,53 +1294,75 @@ export function ensureUnifiedAuditResponse(
  * and pre-seeding the top 30 Bangladeshi medicines on upgrade.
  */
 function openOfflineDatabase(): Promise<IDBDatabase | null> {
-  if (typeof window === 'undefined' || !('indexedDB' in window)) {
+  if (typeof window === 'undefined') {
+    return Promise.resolve(null);
+  }
+
+  let idb: IDBFactory | undefined;
+  try {
+    if (!('indexedDB' in window) || !window.indexedDB) {
+      return Promise.resolve(null);
+    }
+    idb = window.indexedDB;
+  } catch {
     return Promise.resolve(null);
   }
 
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(db);
+    };
+
     try {
-      const request = window.indexedDB.open(
-        OFFLINE_DB_NAME,
-        OFFLINE_DB_VERSION
-      );
+      const request = idb.open(OFFLINE_DB_NAME, OFFLINE_DB_VERSION);
 
       request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(MEDICINES_STORE_NAME)) {
-          const medStore = db.createObjectStore(MEDICINES_STORE_NAME, {
-            keyPath: 'brandId',
-          });
-          for (const seed of PRE_SEEDED_BD_MEDICINES) {
-            medStore.put(seed);
+        try {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(MEDICINES_STORE_NAME)) {
+            const medStore = db.createObjectStore(MEDICINES_STORE_NAME, {
+              keyPath: 'brandId',
+            });
+            for (const seed of PRE_SEEDED_BD_MEDICINES) {
+              medStore.put(seed);
+            }
           }
-        }
-        if (!db.objectStoreNames.contains(VERDICTS_STORE_NAME)) {
-          db.createObjectStore(VERDICTS_STORE_NAME, {
-            keyPath: 'id',
-          });
-        }
-        if (!db.objectStoreNames.contains(PROFILES_STORE_NAME)) {
-          db.createObjectStore(PROFILES_STORE_NAME, {
-            keyPath: 'id',
-          });
-        }
-        if (!db.objectStoreNames.contains(CASE_SHEETS_STORE_NAME)) {
-          db.createObjectStore(CASE_SHEETS_STORE_NAME, {
-            keyPath: 'id',
-          });
+          if (!db.objectStoreNames.contains(VERDICTS_STORE_NAME)) {
+            db.createObjectStore(VERDICTS_STORE_NAME, {
+              keyPath: 'id',
+            });
+          }
+          if (!db.objectStoreNames.contains(PROFILES_STORE_NAME)) {
+            db.createObjectStore(PROFILES_STORE_NAME, {
+              keyPath: 'id',
+            });
+          }
+          if (!db.objectStoreNames.contains(CASE_SHEETS_STORE_NAME)) {
+            db.createObjectStore(CASE_SHEETS_STORE_NAME, {
+              keyPath: 'id',
+            });
+          }
+        } catch {
+          finish(null);
         }
       };
 
       request.onsuccess = () => {
-        resolve(request.result);
+        finish(request.result);
       };
 
       request.onerror = () => {
-        resolve(null);
+        finish(null);
+      };
+
+      request.onblocked = () => {
+        finish(null);
       };
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }

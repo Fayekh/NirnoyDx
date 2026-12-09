@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -22,6 +22,7 @@ import { usePatientStore } from '@/hooks/use-patient-store';
 import { saveOfflineVerdict } from '@/lib/offline-cache';
 import { translateClinicalTag } from '@/lib/medex-normalizer';
 import {
+  ensureJsonPayloadUnderLimit,
   validateCombinedPayloadSize,
   FILE_TOO_LARGE_MESSAGE_EN,
   FILE_TOO_LARGE_MESSAGE_BN,
@@ -59,6 +60,7 @@ export default function VerifyMedicinePage() {
   const [isQuickProfileOpen, setIsQuickProfileOpen] = useState(false);
   const [pendingVerifyAfterProfile, setPendingVerifyAfterProfile] =
     useState(false);
+  const isSubmittingRef = useRef<boolean>(false);
 
   // Support pre-filling medicines from Check-Up (?medicines=...)
   React.useEffect(() => {
@@ -97,18 +99,22 @@ export default function VerifyMedicinePage() {
   const canVerify = images.length > 0 || hasSymptomInput;
 
   const executeVerification = async (overrideProfile?: PatientProfile) => {
-    if (!canVerify || isVerifying) return;
+    if (!canVerify || isVerifying || isSubmittingRef.current) return;
+
+    const rawPhotoPayloads = images.map((img) => ({
+      id: img.id,
+      base64Data:
+        img.base64Data ||
+        (img.base64DataUrl?.includes(',')
+          ? img.base64DataUrl.split(',')[1]
+          : img.base64DataUrl) ||
+        '',
+      mimeType: img.mimeType || 'image/webp',
+      compressedSizeBytes: img.compressedSizeBytes,
+    }));
 
     const payloadSizeCheck = validateCombinedPayloadSize({
-      photos: images.map((img) => ({
-        base64Data:
-          img.base64Data ||
-          (img.base64DataUrl?.includes(',')
-            ? img.base64DataUrl.split(',')[1]
-            : img.base64DataUrl) ||
-          '',
-        compressedSizeBytes: img.compressedSizeBytes,
-      })),
+      photos: rawPhotoPayloads,
       voiceAudio: audioBase64 ? { base64Data: audioBase64 } : undefined,
     });
     if (!payloadSizeCheck.valid) {
@@ -123,24 +129,22 @@ export default function VerifyMedicinePage() {
     const effectiveProfile =
       overrideProfile || (hasConfiguredProfile ? activeProfile : undefined);
 
+    isSubmittingRef.current = true;
     setIsVerifying(true);
     setVerifyError(null);
 
+    const controller = new AbortController();
+    const timerId = window.setTimeout(() => controller.abort(), 60000);
+
     try {
-      const response = await fetch('/api/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          images: images.map((img) => ({
-            id: img.id,
-            base64Data:
-              img.base64Data ||
-              (img.base64DataUrl?.includes(',')
-                ? img.base64DataUrl.split(',')[1]
-                : img.base64DataUrl) ||
-              '',
-            mimeType: img.mimeType,
-          })),
+      const jsonCheck = await ensureJsonPayloadUnderLimit({
+        photos: rawPhotoPayloads.map(({ id, base64Data, mimeType }) => ({
+          id,
+          base64Data,
+          mimeType,
+        })),
+        buildBody: (fittedPhotos) => ({
+          images: fittedPhotos,
           voiceAudio: audioBase64
             ? {
                 base64Data: audioBase64,
@@ -151,6 +155,22 @@ export default function VerifyMedicinePage() {
           symptomsText,
           language,
         }),
+      });
+
+      if (!jsonCheck.ok) {
+        setVerifyError(
+          language === 'bn'
+            ? jsonCheck.errorBn || FILE_TOO_LARGE_MESSAGE_BN
+            : jsonCheck.errorEn || FILE_TOO_LARGE_MESSAGE_EN
+        );
+        return;
+      }
+
+      const response = await fetch('/api/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: jsonCheck.jsonBody,
+        signal: controller.signal,
       });
 
       const data = await response.json();
@@ -215,12 +235,14 @@ export default function VerifyMedicinePage() {
           : 'Network error. Please check your connection and try again.'
       );
     } finally {
+      window.clearTimeout(timerId);
+      isSubmittingRef.current = false;
       setIsVerifying(false);
     }
   };
 
   const handleRunVerification = async () => {
-    if (!canVerify || isVerifying) return;
+    if (!canVerify || isVerifying || isSubmittingRef.current) return;
     // If checking symptoms (without just checking medicines against prescription) and no profile exists, prompt for profile first
     if (hasSymptomInput && !hasConfiguredProfile) {
       setPendingVerifyAfterProfile(true);

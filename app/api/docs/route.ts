@@ -15,7 +15,12 @@ import {
   redactDocsPortalRow,
   buildDefaultLiveMetrics,
 } from '@/lib/docs-portal-engine';
-import { getModelRotationQueue } from '@/lib/gemini-client';
+import { getModelRotationQueue } from '@/lib/ai-client';
+
+export const dynamic = 'force-dynamic';
+
+const DOCS_PORTAL_COLUMNS =
+  'id, is_enabled, bypass_schedule, schedule_start, schedule_end, admin_pin, team_name, team_members, sections, draft_sections, versions, updated_at';
 
 declare global {
   var __nirnoydxDocsPortalRow: DocsPortalRow | undefined;
@@ -77,7 +82,7 @@ async function loadPortalState(
   try {
     const { data, error } = await supabase
       .from('docs_portal')
-      .select('*')
+      .select(DOCS_PORTAL_COLUMNS)
       .eq('id', 'main')
       .maybeSingle();
 
@@ -153,7 +158,7 @@ async function fetchExactTableCount(
   try {
     const { count, error } = await supabase
       .from(tableName)
-      .select('*', { count: 'exact', head: true });
+      .select('id', { count: 'exact', head: true });
     if (!error && typeof count === 'number' && count > 0) {
       return count;
     }

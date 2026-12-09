@@ -141,3 +141,40 @@ test('validateCombinedPayloadSize enforces 3.2 MB combined limit and returns cle
   assert.equal(oversizedRes.errorMessage, FILE_TOO_LARGE_MESSAGE_EN);
 });
 
+test('measureSerializedJsonBytes and ensureJsonPayloadUnderLimit block payloads exceeding 3.8 MB', async () => {
+  const {
+    measureSerializedJsonBytes,
+    ensureJsonPayloadUnderLimit,
+    MAX_SERIALIZED_JSON_PAYLOAD_BYTES,
+  } = await import('./media-preprocessor');
+
+  const smallBody = JSON.stringify({ text: 'Fever for 2 days' });
+  assert.equal(measureSerializedJsonBytes(smallBody), smallBody.length);
+
+  const okResult = await ensureJsonPayloadUnderLimit({
+    photos: [
+      {
+        base64Data: 'AAAA',
+        mimeType: 'image/webp',
+      },
+    ],
+    buildBody: (photos) => ({ images: photos }),
+  });
+  assert.equal(okResult.ok, true);
+  assert.ok(okResult.byteSize <= MAX_SERIALIZED_JSON_PAYLOAD_BYTES);
+
+  const hugeBase64 = 'A'.repeat(MAX_SERIALIZED_JSON_PAYLOAD_BYTES + 4096);
+  const tooBigResult = await ensureJsonPayloadUnderLimit({
+    photos: [
+      {
+        base64Data: hugeBase64,
+        mimeType: 'image/webp',
+      },
+    ],
+    buildBody: (photos) => ({ images: photos }),
+  });
+  assert.equal(tooBigResult.ok, false);
+  assert.ok(tooBigResult.errorEn && tooBigResult.errorEn.length > 0);
+});
+
+

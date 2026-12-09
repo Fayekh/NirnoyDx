@@ -21,6 +21,7 @@ import {
   GlassInput,
   LIQUID_SPRING,
 } from '@/components/ui/liquid-glass';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import type { PatientProfile, PatientGender } from '@/types/kurenix';
 
 export const FAMILY_PROFILES_STORAGE_KEY = 'kurenix_family_profiles';
@@ -113,11 +114,11 @@ export function FamilyProfileBar({
   const [formPregnant, setFormPregnant] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Load saved family profiles from localStorage on mount
+  // Load saved family profiles from safeLocalStorage on mount
   useEffect(() => {
     const frameId = window.requestAnimationFrame(() => {
       try {
-        const raw = window.localStorage.getItem(FAMILY_PROFILES_STORAGE_KEY);
+        const raw = safeLocalStorage.getItem(FAMILY_PROFILES_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as PatientProfile[];
           if (Array.isArray(parsed) && parsed.length > 0) {
@@ -127,7 +128,7 @@ export function FamilyProfileBar({
             onSelectProfile(matched);
           }
         } else {
-          window.localStorage.setItem(
+          safeLocalStorage.setItem(
             FAMILY_PROFILES_STORAGE_KEY,
             JSON.stringify(DEFAULT_FAMILY_PROFILES)
           );
@@ -144,14 +145,10 @@ export function FamilyProfileBar({
 
   const persistProfiles = (nextProfiles: PatientProfile[]) => {
     setProfiles(nextProfiles);
-    try {
-      window.localStorage.setItem(
-        FAMILY_PROFILES_STORAGE_KEY,
-        JSON.stringify(nextProfiles)
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
+    safeLocalStorage.setItem(
+      FAMILY_PROFILES_STORAGE_KEY,
+      JSON.stringify(nextProfiles)
+    );
   };
 
   const openAddModal = (preset?: Partial<PatientProfile>) => {

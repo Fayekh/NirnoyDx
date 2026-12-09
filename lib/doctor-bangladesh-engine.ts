@@ -1028,31 +1028,21 @@ export async function detectLiveUserDivisionAndCoords(
   let detectedAreaEn = '';
   let detectedSource: 'gps' | 'ip' | 'fallback' = 'fallback';
 
-  // Stage 1: Browser Geolocation API
+  // Stage 1: Browser Geolocation API (fast non-hanging desktop & indoor options)
   if (typeof navigator !== 'undefined' && navigator.geolocation) {
-    const getPos = (highAccuracy: boolean, timeoutMs: number) =>
-      new Promise<GeolocationPosition>((resolve, reject) => {
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: highAccuracy,
-          timeout: timeoutMs,
+          enableHighAccuracy: false,
+          timeout: 5000,
           maximumAge: 60000,
         });
       });
-
-    try {
-      const pos = await getPos(true, 3200);
       detectedLat = Number(pos.coords.latitude.toFixed(6));
       detectedLng = Number(pos.coords.longitude.toFixed(6));
       detectedSource = 'gps';
     } catch {
-      try {
-        const pos = await getPos(false, 2500);
-        detectedLat = Number(pos.coords.latitude.toFixed(6));
-        detectedLng = Number(pos.coords.longitude.toFixed(6));
-        detectedSource = 'gps';
-      } catch {
-        // Proceed to Stage 2 (IP geolocation)
-      }
+      // Proceed to Stage 2 (IP geolocation)
     }
   }
 

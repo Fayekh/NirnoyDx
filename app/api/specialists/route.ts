@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { generateWithFallback, getModelRotationQueue } from '@/lib/gemini-client';
+import {
+  SpecialistDoctorListZodSchema,
+  generateWithFallback,
+  getModelRotationQueue,
+  safeParseGeminiJson,
+} from '@/lib/ai-client';
 import type {
   SpecialistDoctorItem,
   SpecialtyKey,
@@ -10,6 +15,11 @@ import {
   normalizeBangladeshDivision,
   parseLiveWebSpecialistsJson,
 } from '@/lib/clinical-triage-engine';
+
+export const dynamic = 'force-dynamic';
+
+const SPECIALIST_DIRECTORY_COLUMNS =
+  'id, doctor_name, qualifications, designation, institute, chamber_name, chamber_address, city, division, visiting_hours, appointment_phone, source_url, specialty_key, updated_at';
 
 function getSupabaseServerClient() {
   const url =
@@ -139,7 +149,7 @@ export async function GET(req: NextRequest) {
     try {
       const { data, error } = await supabase
         .from('specialist_directory')
-        .select('*')
+        .select(SPECIALIST_DIRECTORY_COLUMNS)
         .eq('specialty_key', specialtyKey)
         .ilike('division', division)
         .order('updated_at', { ascending: false })
@@ -151,7 +161,7 @@ export async function GET(req: NextRequest) {
       if (rows.length < 3) {
         const { data: cityData, error: cityErr } = await supabase
           .from('specialist_directory')
-          .select('*')
+          .select(SPECIALIST_DIRECTORY_COLUMNS)
           .eq('specialty_key', specialtyKey)
           .ilike('city', `%${division}%`)
           .limit(8);
@@ -207,7 +217,7 @@ Each object in the JSON array MUST contain these exact keys:
         apiKey,
         contents: searchPrompt,
         thinkingLevel: 'low',
-        timeoutMs: 12000,
+        timeoutMs: 25000,
         config: {
           tools: [{ googleSearch: {} }],
         },
@@ -218,8 +228,14 @@ Each object in the JSON array MUST contain these exact keys:
           (c: any) => c?.web?.uri
         )?.web?.uri || 'https://www.doctorbangladesh.com';
 
+      const parsedRaw = safeParseGeminiJson<unknown>(rawText, []);
+      const zodChecked = SpecialistDoctorListZodSchema.safeParse(parsedRaw);
+      const normalizedJsonText = zodChecked.success
+        ? JSON.stringify(zodChecked.data)
+        : rawText;
+
       const discoveredDoctors = parseLiveWebSpecialistsJson(
-        rawText,
+        normalizedJsonText,
         division,
         specialtyKey,
         specialtyTitleEn,

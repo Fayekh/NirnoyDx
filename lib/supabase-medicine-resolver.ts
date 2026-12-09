@@ -779,7 +779,9 @@ export async function resolveBangladeshiMedicine(
       try {
         const { data: genRows } = await supabase
           .from('generics')
-          .select('*')
+          .select(
+            'id, generic_name, indication, indication_description, dosage_description, contraindications_description, side_effects_description, off_label_uses, safety_rules'
+          )
           .ilike('generic_name', `%${genericCandidateQuery}%`)
           .limit(10);
 

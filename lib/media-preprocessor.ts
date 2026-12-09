@@ -820,4 +820,137 @@ export function detectSupportedVideoMimeType(): string | null {
   return 'video/webm';
 }
 
+/**
+ * Maximum serialized JSON HTTP body size (3.8 MB) to stay safely under
+ * Vercel Hobby's 4.5 MB request body limit after Base64 + JSON overhead.
+ */
+export const MAX_SERIALIZED_JSON_PAYLOAD_BYTES = Math.floor(3.8 * 1024 * 1024);
 
+/**
+ * Measures the exact UTF-8 byte length of a serialized JSON body using `new Blob([jsonBody]).size`
+ * in browsers (with a UTF-8 TextEncoder/Buffer fallback in Node tests).
+ */
+export function measureSerializedJsonBytes(jsonBody: string): number {
+  if (!jsonBody) return 0;
+  if (typeof Blob !== 'undefined') {
+    try {
+      return new Blob([jsonBody]).size;
+    } catch {
+      // Fall through to TextEncoder
+    }
+  }
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(jsonBody).byteLength;
+  }
+  return jsonBody.length;
+}
+
+export interface SerializablePhotoInput {
+  id?: string;
+  base64Data: string;
+  mimeType?: string;
+}
+
+/**
+ * Re-compresses a Base64 photo at smaller dimensions and lower WebP quality via HTML5 Canvas.
+ * Returns the original photo if running in a non-browser environment or if Canvas fails.
+ */
+async function recompressBase64Photo(
+  photo: SerializablePhotoInput,
+  maxDimension: number,
+  quality: number
+): Promise<SerializablePhotoInput> {
+  if (
+    typeof window === 'undefined' ||
+    typeof document === 'undefined' ||
+    !photo.base64Data
+  ) {
+    return photo;
+  }
+
+  try {
+    const mime = photo.mimeType || 'image/webp';
+    const dataUrl = photo.base64Data.startsWith('data:')
+      ? photo.base64Data
+      : `data:${mime};base64,${photo.base64Data}`;
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const { blob: smallerBlob } = await compressViaCanvasWebP(
+      blob,
+      maxDimension,
+      quality
+    );
+    const smallerBase64 = await blobToBase64(smallerBlob);
+    if (smallerBase64 && smallerBase64.length < photo.base64Data.length) {
+      return {
+        ...photo,
+        base64Data: smallerBase64,
+        mimeType: 'image/webp',
+      };
+    }
+  } catch {
+    // Keep original photo if recompression is unsupported
+  }
+
+  return photo;
+}
+
+export interface EnsureJsonPayloadResult {
+  ok: boolean;
+  jsonBody: string;
+  byteSize: number;
+  recompressed: boolean;
+  errorEn?: string;
+  errorBn?: string;
+}
+
+/**
+ * Verifies that the serialized JSON request body stays under 3.8 MB (`new Blob([jsonBody]).size`).
+ * If it exceeds 3.8 MB and photos are attached, progressively re-compresses the photos at lower
+ * resolution/quality before warning the user cleanly instead of triggering an HTTP 413 error.
+ */
+export async function ensureJsonPayloadUnderLimit<
+  TPhoto extends SerializablePhotoInput,
+>(options: {
+  photos: TPhoto[];
+  buildBody: (photos: TPhoto[]) => unknown;
+  maxBytes?: number;
+}): Promise<EnsureJsonPayloadResult> {
+  const maxBytes = options.maxBytes ?? MAX_SERIALIZED_JSON_PAYLOAD_BYTES;
+  let currentPhotos = options.photos;
+  let jsonBody = JSON.stringify(options.buildBody(currentPhotos));
+  let byteSize = measureSerializedJsonBytes(jsonBody);
+
+  if (byteSize <= maxBytes) {
+    return { ok: true, jsonBody, byteSize, recompressed: false };
+  }
+
+  if (currentPhotos.length > 0) {
+    const passes: Array<{ maxDim: number; quality: number }> = [
+      { maxDim: 768, quality: 0.56 },
+      { maxDim: 600, quality: 0.42 },
+    ];
+
+    for (const pass of passes) {
+      currentPhotos = (await Promise.all(
+        currentPhotos.map((p) =>
+          recompressBase64Photo(p, pass.maxDim, pass.quality)
+        )
+      )) as TPhoto[];
+      jsonBody = JSON.stringify(options.buildBody(currentPhotos));
+      byteSize = measureSerializedJsonBytes(jsonBody);
+      if (byteSize <= maxBytes) {
+        return { ok: true, jsonBody, byteSize, recompressed: true };
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    jsonBody,
+    byteSize,
+    recompressed: currentPhotos !== options.photos,
+    errorEn: FILE_TOO_LARGE_MESSAGE_EN,
+    errorBn: FILE_TOO_LARGE_MESSAGE_BN,
+  };
+}

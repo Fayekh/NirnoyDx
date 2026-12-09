@@ -27,6 +27,7 @@ import {
   deleteOfflineCaseSheet,
   deleteOfflineVerdict,
 } from '@/lib/offline-cache';
+import { safeLocalStorage } from '@/lib/safe-storage';
 
 export const FAMILY_PROFILES_STORAGE_KEY = 'kurenix_family_profiles_v3';
 export const ACTIVE_PROFILE_ID_STORAGE_KEY = 'kurenix_active_profile_id_v3';
@@ -148,13 +149,13 @@ export function PatientStoreProvider({
   useEffect(() => {
     const frameId = window.requestAnimationFrame(() => {
       try {
-        const savedLang = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+        const savedLang = safeLocalStorage.getItem(LANGUAGE_STORAGE_KEY);
         if (savedLang === 'bn' || savedLang === 'en') {
           setLanguageState(savedLang);
         }
 
         let loadedProfiles: PatientProfile[] = [];
-        const rawProfiles = window.localStorage.getItem(
+        const rawProfiles = safeLocalStorage.getItem(
           FAMILY_PROFILES_STORAGE_KEY
         );
         if (rawProfiles) {
@@ -179,7 +180,7 @@ export function PatientStoreProvider({
           }
         });
 
-        const savedActiveId = window.localStorage.getItem(
+        const savedActiveId = safeLocalStorage.getItem(
           ACTIVE_PROFILE_ID_STORAGE_KEY
         );
         if (
@@ -190,7 +191,7 @@ export function PatientStoreProvider({
           setActiveProfileIdState(savedActiveId);
         }
 
-        const rawHistory = window.localStorage.getItem(SCAN_HISTORY_ITEMS_KEY);
+        const rawHistory = safeLocalStorage.getItem(SCAN_HISTORY_ITEMS_KEY);
         if (rawHistory) {
           const parsedHistory = JSON.parse(rawHistory) as ScanHistoryItem[];
           if (Array.isArray(parsedHistory)) {
@@ -198,7 +199,7 @@ export function PatientStoreProvider({
           }
         }
 
-        const rawCaseSheets = window.localStorage.getItem(
+        const rawCaseSheets = safeLocalStorage.getItem(
           CASE_SHEETS_STORAGE_KEY
         );
         if (rawCaseSheets) {
@@ -234,7 +235,7 @@ export function PatientStoreProvider({
     if (!hydrated) return;
     try {
       const cleanProfiles = profiles.filter((p) => !isDummyGeneralProfile(p));
-      window.localStorage.setItem(
+      safeLocalStorage.setItem(
         FAMILY_PROFILES_STORAGE_KEY,
         JSON.stringify(cleanProfiles)
       );
@@ -248,20 +249,12 @@ export function PatientStoreProvider({
 
   const setLanguage = useCallback((lang: 'bn' | 'en') => {
     setLanguageState(lang);
-    try {
-      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
-    } catch {
-      // Ignore
-    }
+    safeLocalStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
   }, []);
 
   const setActiveProfileId = useCallback((id: string) => {
     setActiveProfileIdState(id);
-    try {
-      window.localStorage.setItem(ACTIVE_PROFILE_ID_STORAGE_KEY, id);
-    } catch {
-      // Ignore
-    }
+    safeLocalStorage.setItem(ACTIVE_PROFILE_ID_STORAGE_KEY, id);
   }, []);
 
   const upsertProfile = useCallback((profile: PatientProfile) => {
@@ -348,14 +341,7 @@ export function PatientStoreProvider({
     setCaseSheets((prev) => {
       const filtered = prev.filter((s) => s.id !== sheet.id);
       const next = [sheet, ...filtered].slice(0, 50);
-      try {
-        window.localStorage.setItem(
-          CASE_SHEETS_STORAGE_KEY,
-          JSON.stringify(next)
-        );
-      } catch {
-        // Ignore
-      }
+      safeLocalStorage.setItem(CASE_SHEETS_STORAGE_KEY, JSON.stringify(next));
       void saveOfflineCaseSheet(sheet);
       return next;
     });
@@ -365,26 +351,12 @@ export function PatientStoreProvider({
     if (!sheetId) return;
     setCaseSheets((prev) => {
       const next = prev.filter((s) => s.id !== sheetId);
-      try {
-        window.localStorage.setItem(
-          CASE_SHEETS_STORAGE_KEY,
-          JSON.stringify(next)
-        );
-      } catch {
-        // Ignore
-      }
+      safeLocalStorage.setItem(CASE_SHEETS_STORAGE_KEY, JSON.stringify(next));
       return next;
     });
     setScanHistory((prev) => {
       const next = prev.filter((item) => item.id !== sheetId);
-      try {
-        window.localStorage.setItem(
-          SCAN_HISTORY_ITEMS_KEY,
-          JSON.stringify(next)
-        );
-      } catch {
-        // Ignore
-      }
+      safeLocalStorage.setItem(SCAN_HISTORY_ITEMS_KEY, JSON.stringify(next));
       return next;
     });
     void deleteOfflineCaseSheet(sheetId);
@@ -394,25 +366,14 @@ export function PatientStoreProvider({
   const saveScanToHistory = useCallback((item: ScanHistoryItem) => {
     setScanHistory((prev) => {
       const next = [item, ...prev].slice(0, 30);
-      try {
-        window.localStorage.setItem(
-          SCAN_HISTORY_ITEMS_KEY,
-          JSON.stringify(next)
-        );
-      } catch {
-        // Ignore
-      }
+      safeLocalStorage.setItem(SCAN_HISTORY_ITEMS_KEY, JSON.stringify(next));
       return next;
     });
   }, []);
 
   const clearScanHistory = useCallback(() => {
     setScanHistory([]);
-    try {
-      window.localStorage.removeItem(SCAN_HISTORY_ITEMS_KEY);
-    } catch {
-      // Ignore
-    }
+    safeLocalStorage.removeItem(SCAN_HISTORY_ITEMS_KEY);
   }, []);
 
   const fallbackMeta = getCityHubMetadata(fallbackCitySlug);

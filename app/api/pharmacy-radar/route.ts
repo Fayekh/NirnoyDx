@@ -16,6 +16,8 @@ import {
   type RadarPharmacyItem,
 } from '@/lib/pharmacy-radar-engine';
 
+export const dynamic = 'force-dynamic';
+
 const VALID_STOCK_STATUSES: PharmacyStockStatusType[] = [
   'PENDING',
   'ENOUGH',
@@ -640,17 +642,16 @@ export async function POST(req: NextRequest) {
 
       if (supabase) {
         try {
+          // Validate credentials inside PostgreSQL filter — never select `secret_pin`
           const { data: verifyRows } = await supabase
             .from('pharmacies')
-            .select('id, partner_code, secret_pin')
+            .select('id, partner_code')
             .eq('id', pharmacyId)
-            .single();
+            .ilike('partner_code', partnerCode)
+            .eq('secret_pin', secretPin)
+            .maybeSingle();
 
-          if (
-            verifyRows &&
-            String(verifyRows.partner_code).toUpperCase() === partnerCode &&
-            String(verifyRows.secret_pin) === secretPin
-          ) {
+          if (verifyRows && verifyRows.id) {
             const { data: updatedDb } = await supabase
               .from('pharmacies')
               .update({ is_open: isOpen })

@@ -31,6 +31,7 @@ import {
   playPharmacyCounterChime,
   subscribeLocalStockRealtimeEvents,
 } from '@/lib/supabase-browser';
+import { safeLocalStorage } from '@/lib/safe-storage';
 import { cn } from '@/lib/utils';
 
 export const PARTNER_SESSION_STORAGE_KEY = 'nirnoydx_pharmacy_partner_session';
@@ -125,11 +126,11 @@ export function PharmacyPartnerMode({
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const seenPendingIdsRef = useRef<Set<string>>(new Set());
 
-  // Hydrate saved Partner session from localStorage (`nirnoydx_pharmacy_partner_session`)
+  // Hydrate saved Partner session from safeLocalStorage (`nirnoydx_pharmacy_partner_session`)
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
-        const raw = window.localStorage.getItem(PARTNER_SESSION_STORAGE_KEY);
+        const raw = safeLocalStorage.getItem(PARTNER_SESSION_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as PartnerSessionData;
           if (parsed?.pharmacyId && parsed?.partnerCode && parsed?.secretPin) {
@@ -155,17 +156,13 @@ export function PharmacyPartnerMode({
 
   const persistPartnerSession = (next: PartnerSessionData | null) => {
     setSession(next);
-    try {
-      if (next) {
-        window.localStorage.setItem(
-          PARTNER_SESSION_STORAGE_KEY,
-          JSON.stringify(next)
-        );
-      } else {
-        window.localStorage.removeItem(PARTNER_SESSION_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage write errors
+    if (next) {
+      safeLocalStorage.setItem(
+        PARTNER_SESSION_STORAGE_KEY,
+        JSON.stringify(next)
+      );
+    } else {
+      safeLocalStorage.removeItem(PARTNER_SESSION_STORAGE_KEY);
     }
   };
 
@@ -429,7 +426,7 @@ export function PharmacyPartnerMode({
         () => {
           void updateServerCoords(session.lat, session.lng);
         },
-        { enableHighAccuracy: true, timeout: 4500 }
+        { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
       );
     } else {
       void updateServerCoords(session.lat, session.lng);
