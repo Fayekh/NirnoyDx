@@ -29,6 +29,7 @@ import { DoctorCaseSheetModal } from '@/components/triage/DoctorCaseSheetModal';
 import { DoctorBangladeshSection } from '@/components/triage/DoctorBangladeshSection';
 import { DivisionSelector } from '@/components/ui/DivisionSelector';
 import { QuickProfileModal } from '@/components/QuickProfileModal';
+import { ClinicalWaitLoader } from '@/components/ClinicalWaitLoader';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import {
   compressMedicalImageFile,
@@ -175,6 +176,7 @@ export default function TriagePage() {
     undefined
   );
   const [labImages, setLabImages] = useState<CompressedMedicalImage[]>([]);
+  const [isCompressingPhotos, setIsCompressingPhotos] = useState(false);
   const [replacingPhotoId, setReplacingPhotoId] = useState<string | null>(null);
 
   // Conditional 8-Second Silent Camera Check State
@@ -206,6 +208,20 @@ export default function TriagePage() {
   >('INTAKE');
   const [currentRound, setCurrentRound] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [triageStageIndex, setTriageStageIndex] = useState<number>(0);
+  const triageStageTimersRef = useRef<number[]>([]);
+
+  const clearTriageStageTimers = () => {
+    triageStageTimersRef.current.forEach((id) => window.clearTimeout(id));
+    triageStageTimersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => {
+      triageStageTimersRef.current.forEach((id) => window.clearTimeout(id));
+      triageStageTimersRef.current = [];
+    };
+  }, []);
   const [extractedBadges, setExtractedBadges] = useState<
     ExtractedEntityBadge[]
   >([]);
@@ -425,7 +441,7 @@ export default function TriagePage() {
     }
   };
 
-  // Multi-Photo Upload (Up to 5 Photos per Check-Up) with browser quality & 3.2MB payload pre-check
+  // Multi-Photo Upload (Up to 5 Photos per Check-Up) with eager client blur/glare & WebP compression on selection
   const handleLabFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setUploadSizeError(null);
@@ -440,18 +456,23 @@ export default function TriagePage() {
         return;
       }
     }
-    const compressed = await compressMedicalImages(candidates, remainingSlots);
-    const nextList = [...labImages, ...compressed].slice(0, 5);
-    const payloadCheck = validateCombinedPayloadSize(
-      nextList,
-      silentVideo?.base64Data,
-      language
-    );
-    if (!payloadCheck.valid) {
-      setUploadSizeError(payloadCheck.errorMessage || null);
-      return;
+    setIsCompressingPhotos(true);
+    try {
+      const compressed = await compressMedicalImages(candidates, remainingSlots);
+      const nextList = [...labImages, ...compressed].slice(0, 5);
+      const payloadCheck = validateCombinedPayloadSize(
+        nextList,
+        silentVideo?.base64Data,
+        language
+      );
+      if (!payloadCheck.valid) {
+        setUploadSizeError(payloadCheck.errorMessage || null);
+        return;
+      }
+      setLabImages(nextList);
+    } finally {
+      setIsCompressingPhotos(false);
     }
-    setLabImages(nextList);
   };
 
   const handleReplaceSinglePhoto = async (files: FileList | null) => {
@@ -467,20 +488,25 @@ export default function TriagePage() {
     }
     const targetId = replacingPhotoId;
     setReplacingPhotoId(null);
-    const replacement = await compressMedicalImageFile(candidate);
-    const nextList = labImages.map((item) =>
-      item.id === targetId ? replacement : item
-    );
-    const payloadCheck = validateCombinedPayloadSize(
-      nextList,
-      silentVideo?.base64Data,
-      language
-    );
-    if (!payloadCheck.valid) {
-      setUploadSizeError(payloadCheck.errorMessage || null);
-      return;
+    setIsCompressingPhotos(true);
+    try {
+      const replacement = await compressMedicalImageFile(candidate);
+      const nextList = labImages.map((item) =>
+        item.id === targetId ? replacement : item
+      );
+      const payloadCheck = validateCombinedPayloadSize(
+        nextList,
+        silentVideo?.base64Data,
+        language
+      );
+      if (!payloadCheck.valid) {
+        setUploadSizeError(payloadCheck.errorMessage || null);
+        return;
+      }
+      setLabImages(nextList);
+    } finally {
+      setIsCompressingPhotos(false);
     }
-    setLabImages(nextList);
   };
 
   const stopSilentVideoStream = () => {
@@ -872,6 +898,8 @@ export default function TriagePage() {
     }
 
     isSubmittingRef.current = true;
+    clearTriageStageTimers();
+    setTriageStageIndex(0);
     setIsProcessing(true);
     const statement = buildCombinedInitialStatement();
     const effectiveMemberProfile = overrideProfile || activeMemberProfile;
@@ -925,6 +953,7 @@ export default function TriagePage() {
       silentVideo:
         targetRound === 0 && silentVideo ? silentVideo : undefined,
       language,
+      uiLang: language,
     });
 
     const requestBody = buildRequestBody(photoAttachments);
@@ -953,6 +982,19 @@ export default function TriagePage() {
         return;
       }
 
+      // Stage 1: Reviewing your symptoms & reports
+      setTriageStageIndex(1);
+      triageStageTimersRef.current.push(
+        window.setTimeout(
+          () => setTriageStageIndex((prev) => Math.max(prev, 2)),
+          2200
+        ),
+        window.setTimeout(
+          () => setTriageStageIndex((prev) => Math.max(prev, 3)),
+          4800
+        )
+      );
+
       const res = await fetch('/api/clinical-triage', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -973,6 +1015,7 @@ export default function TriagePage() {
       }
 
       if (res.ok) {
+        setTriageStageIndex(3);
         const data = (await res.json()) as ClinicalTriageResponsePayload;
         processTriageApiResult(data, statement, forceComplete);
         return;
@@ -994,6 +1037,7 @@ export default function TriagePage() {
       processTriageApiResult(fallback, statement, forceComplete);
     } finally {
       window.clearTimeout(timerId);
+      clearTriageStageTimers();
       isSubmittingRef.current = false;
       setIsProcessing(false);
     }
@@ -1164,7 +1208,22 @@ export default function TriagePage() {
       </AnimatePresence>
 
       <AnimatePresence mode="wait">
-        {interviewStep === 'RESULT' && completedCaseSheet ? (
+        {isProcessing ? (
+          <motion.div
+            key="triage-waiting-view"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="max-w-lg mx-auto py-8 sm:py-14"
+          >
+            <ClinicalWaitLoader
+              mode="checkup"
+              language={language}
+              activeStageIndex={triageStageIndex}
+            />
+          </motion.div>
+        ) : interviewStep === 'RESULT' && completedCaseSheet ? (
           <motion.div
             key="triage-result-view"
             initial={{ opacity: 0, y: 12 }}
@@ -2454,22 +2513,26 @@ export default function TriagePage() {
               <div className="space-y-2.5">
                 <button
                   type="button"
-                  disabled={labImages.length >= 5}
+                  disabled={labImages.length >= 5 || isCompressingPhotos}
                   onClick={() => fileInputRef.current?.click()}
                   className={cn(
                     'w-full py-3.5 px-4 rounded-2xl border border-dashed transition-all duration-150 flex items-center justify-center gap-2 text-[13px] font-medium',
-                    labImages.length >= 5
+                    labImages.length >= 5 || isCompressingPhotos
                       ? 'border-[#DCE2DF] bg-[#F4F6F4] text-[#8E9B94] cursor-not-allowed'
                       : 'border-[#C8D4CE] bg-[#F4F6F4] hover:bg-[#EAF0EC]/60 hover:border-[#133829]/40 text-[#133829] cursor-pointer'
                   )}
                 >
                   <FilePlus className="w-4 h-4 text-[#133829] shrink-0" />
                   <span>
-                    {language === 'bn'
-                      ? 'ছবি যোগ করুন (আক্রান্ত স্থান বা টেস্ট রিপোর্ট)'
-                      : 'Add Photos (Affected Area or Test Reports)'}
+                    {isCompressingPhotos
+                      ? language === 'bn'
+                        ? 'ছবি প্রস্তুত হচ্ছে...'
+                        : 'Preparing photos...'
+                      : language === 'bn'
+                        ? 'ছবি যোগ করুন (আক্রান্ত স্থান বা টেস্ট রিপোর্ট)'
+                        : 'Add Photos (Affected Area or Test Reports)'}
                   </span>
-                  {labImages.length > 0 && (
+                  {labImages.length > 0 && !isCompressingPhotos && (
                     <span className="text-[11px] text-[#53645C] tabular-nums">
                       ({labImages.length}/5)
                     </span>

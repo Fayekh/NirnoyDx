@@ -10,8 +10,8 @@ import {
   Printer,
   Share2,
   Trash2,
-  X,
 } from 'lucide-react';
+import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
 import type {
   ClinicalCaseSheet,
   MemberProfile,
@@ -954,8 +954,13 @@ export function DoctorCaseSheetModal({
       className="fixed inset-0 z-[100] bg-black/60 flex flex-col sm:items-center sm:justify-center p-0 sm:p-4 overflow-hidden print:static print:bg-white print:p-0 print:m-0 print:block print:w-full"
     >
       <div className="relative w-full h-dvh sm:h-auto sm:max-h-[92dvh] sm:w-[210mm] sm:max-w-[95vw] bg-white border-0 sm:border sm:border-[#D5DFDA] shadow-2xl flex flex-col overflow-hidden print:w-full print:max-w-none print:h-auto print:max-h-none print:border-none print:shadow-none print:m-0">
+        <FloatingModalCloseButton
+          onClick={onClose}
+          ariaLabel="Close case sheet"
+          className="top-2.5 right-3 print:hidden"
+        />
         {/* Sticky Top Modal Action Bar */}
-        <div className="px-4 sm:px-6 py-3 bg-[#F4F6F4] border-b border-[#D5DFDA] flex items-center justify-between gap-2 shrink-0 print:hidden">
+        <div className="px-4 sm:px-6 pr-14 sm:pr-16 py-3 bg-[#F4F6F4] border-b border-[#D5DFDA] flex items-center justify-between gap-2 shrink-0 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <FileText className="w-4 h-4 text-[#133829] shrink-0" />
             <div className="min-w-0">
@@ -1062,15 +1067,6 @@ export function DoctorCaseSheetModal({
                 </span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close case sheet"
-              className="w-8 h-8 bg-white border border-[#D5DFDA] text-[#53645C] hover:text-[#111815] flex items-center justify-center cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
         </div>
 

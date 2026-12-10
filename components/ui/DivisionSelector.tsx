@@ -29,6 +29,7 @@ import type {
   BangladeshDivision,
   DoctorBangladeshCitySlug,
 } from '@/types/clinical-case-sheet';
+import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
 import { cn } from '@/lib/utils';
 
 export interface DivisionSelectorProps {
@@ -278,8 +279,12 @@ export function DivisionSelector({
                   onClick={(e) => e.stopPropagation()}
                   className="relative w-full max-w-lg max-h-[86dvh] bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl flex flex-col overflow-hidden"
                 >
+                  <FloatingModalCloseButton
+                    onClick={() => setIsOpen(false)}
+                    ariaLabel="Close district selector"
+                  />
                   {/* Modal Header */}
-                  <div className="px-5 py-4 bg-[#133829] text-white flex items-center justify-between gap-3 shrink-0">
+                  <div className="px-5 py-4 pr-14 bg-[#133829] text-white flex items-center justify-between gap-3 shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
                         <MapPin className="w-4 h-4 text-[#DFF5E8]" />
@@ -298,16 +303,7 @@ export function DivisionSelector({
                         </p>
                       </div>
                     </div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsOpen(false)}
-                  aria-label="Close district selector"
-                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+                  </div>
 
               {/* Search Bar + Auto-Detect Location Bar */}
               <div className="p-4 pb-3 border-b border-[#E4EAE6] bg-[#F4F6F4]/70 space-y-2.5 shrink-0">

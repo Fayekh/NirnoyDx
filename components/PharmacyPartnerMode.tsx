@@ -787,30 +787,73 @@ export function PharmacyPartnerMode({
            STATE B: LOGGED IN -> GPS LOCK + OPEN/CLOSED + LIVE REALTIME QUEUE
            ==================================================================== */
         <div className="space-y-5">
-          {/* Counter Controls Strip: Open/Closed Toggle + 1-Tap Counter GPS Lock + Simulate Ping */}
-          <div className="bg-[#F4F6F4] rounded-2xl p-3.5 border border-[#E4EAE6] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Open / Closed Toggle */}
+          {/* Counter Controls Strip: Prominent Shop Open Toggle + Counter GPS Lock + Alerts */}
+          <div className="bg-[#F4F6F4] rounded-2xl p-4 border border-[#E4EAE6] flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 w-full sm:w-auto">
+              {/* Prominent Eye-Catching Shop Open / Closed Toggle */}
               <button
                 type="button"
                 disabled={isTogglingOpen}
                 onClick={handleToggleShopOpen}
                 className={cn(
-                  'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[12px] font-semibold border transition-colors cursor-pointer',
+                  'relative overflow-hidden w-full sm:w-auto rounded-2xl transition-all duration-150 cursor-pointer active:scale-[0.99] disabled:opacity-70 group',
                   session.isOpen
-                    ? 'bg-[#DFF5E8] text-[#157F4B] border-[#B9E6CC]'
-                    : 'bg-[#FDE2E2] text-[#C53030] border-[#F5B7B7]'
+                    ? 'p-[2px] bg-[#0F5C36] shadow-[0_8px_22px_rgba(21,127,75,0.26)]'
+                    : 'p-0 bg-[#C53030] hover:bg-[#A62626] border border-[#9B2222] shadow-[0_8px_22px_rgba(197,48,48,0.24)]'
                 )}
               >
-                <Power className="w-3.5 h-3.5" />
-                <span>
-                  {session.isOpen
-                    ? language === 'bn'
-                      ? 'দোকান খোলা (Open)'
-                      : 'Shop Open · Receiving Pings'
-                    : language === 'bn'
-                      ? 'দোকান বন্ধ (Closed)'
-                      : 'Shop Closed'}
+                {session.isOpen && (
+                  <span aria-hidden="true" className="shop-open-border-ring" />
+                )}
+                <span
+                  className={cn(
+                    'relative z-10 w-full inline-flex items-center justify-between sm:justify-start gap-3.5 px-5 sm:px-6 py-3.5 min-h-[54px] text-[15px] sm:text-[16px] font-bold text-white transition-colors duration-150',
+                    session.isOpen
+                      ? 'rounded-[14px] bg-[#157F4B] group-hover:bg-[#11683D]'
+                      : 'rounded-2xl bg-transparent'
+                  )}
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/18 shrink-0">
+                      <Power className="w-5 h-5 stroke-[2.4]" />
+                    </span>
+                    <span className="text-left leading-tight">
+                      <span className="block">
+                        {session.isOpen
+                          ? language === 'bn'
+                            ? 'দোকান খোলা'
+                            : 'Shop Open'
+                          : language === 'bn'
+                            ? 'দোকান বন্ধ'
+                            : 'Shop Closed'}
+                      </span>
+                      <span className="block text-[11px] font-medium text-white/85">
+                        {session.isOpen
+                          ? language === 'bn'
+                            ? 'রোগীদের রিকোয়েস্ট চালু আছে'
+                            : 'Receiving patient requests'
+                          : language === 'bn'
+                            ? 'চালু করতে ট্যাপ করুন'
+                            : 'Tap to open your counter'}
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      'px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider shrink-0',
+                      session.isOpen
+                        ? 'bg-white text-[#157F4B]'
+                        : 'bg-white/20 text-white border border-white/30'
+                    )}
+                  >
+                    {session.isOpen
+                      ? language === 'bn'
+                        ? 'চালু'
+                        : 'ON'
+                      : language === 'bn'
+                        ? 'বন্ধ'
+                        : 'OFF'}
+                  </span>
                 </span>
               </button>
 
@@ -882,15 +925,10 @@ export function PharmacyPartnerMode({
                   <Radio className="w-4 h-4 text-[#133829]" />
                   <span>
                     {language === 'bn'
-                      ? `নতুন স্টক রিকোয়েস্ট (${groupedIncomingRequests.length})`
-                      : `Active Incoming Requests (${groupedIncomingRequests.length})`}
+                      ? `সক্রিয় রিকোয়েস্ট (${groupedIncomingRequests.length})`
+                      : `Active Requests (${groupedIncomingRequests.length})`}
                   </span>
                 </h3>
-                <span className="text-[11px] text-[#64706A]">
-                  {language === 'bn'
-                    ? 'তাৎক্ষণিক উত্তর দিন'
-                    : 'Instant Reply'}
-                </span>
               </div>
 
               <AnimatePresence mode="popLayout">
@@ -900,17 +938,12 @@ export function PharmacyPartnerMode({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    className="bg-[#F4F6F4] rounded-2xl p-6 border border-[#E4EAE6] text-center space-y-2"
+                    className="bg-[#F4F6F4] rounded-2xl p-6 border border-[#E4EAE6] text-center"
                   >
                     <p className="text-[14px] font-semibold text-[#111815]">
                       {language === 'bn'
                         ? 'এই মুহূর্তে কোনো অপেক্ষমাণ রিকোয়েস্ট নেই'
                         : 'No pending stock requests right now'}
-                    </p>
-                    <p className="text-[12px] text-[#64706A]">
-                      {language === 'bn'
-                        ? 'আশেপাশের কোনো রোগী ঔষধ খুঁজলে সাথে সাথে এখানে অডিও বিসহ কার্ড ভেসে উঠবে।'
-                        : 'When a nearby patient pings your pharmacy, the medicine card appears here instantly with a counter chime.'}
                     </p>
                   </motion.div>
                 ) : (
@@ -1223,16 +1256,11 @@ export function PharmacyPartnerMode({
                       : `Recent Stock Replies (${cachedResponses.length})`}
                   </span>
                 </h3>
-                <span className="text-[11px] text-[#64706A]">
-                  {language === 'bn' ? 'স্বয়ংক্রিয় উত্তর' : 'Auto-Reply Active'}
-                </span>
               </div>
 
               {cachedResponses.length === 0 ? (
                 <div className="bg-[#F4F6F4] rounded-2xl p-5 border border-[#E4EAE6] text-center text-[12px] text-[#64706A]">
-                  {language === 'bn'
-                    ? 'আপনি কোনো ঔষধের উত্তর দিলে সেটি নির্দিষ্ট সময়ের জন্য স্বয়ংক্রিয়ভাবে রোগীদের দেখানো হবে।'
-                    : 'Answered medicines appear here so repeat patient checks get instant replies without interrupting your counter.'}
+                  {language === 'bn' ? 'উত্তর দেওয়া ঔষধ' : 'Answered medicines'}
                 </div>
               ) : (
                 <div className="space-y-2.5">

@@ -29,6 +29,7 @@ import {
 import { translateClinicalTag } from '@/lib/medex-normalizer';
 import type { PatientProfile } from '@/types/medical';
 import type { DoctorBangladeshCitySlug } from '@/types/clinical-case-sheet';
+import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
 import { cn } from '@/lib/utils';
 
 const QUICK_CONDITIONS = [
@@ -310,8 +311,12 @@ export function QuickProfileModal({
             onClick={(e) => e.stopPropagation()}
             className="relative w-full max-w-lg max-h-[90dvh] bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl flex flex-col overflow-hidden"
           >
+        <FloatingModalCloseButton
+          onClick={handleClose}
+          ariaLabel="Close modal"
+        />
         {/* Header */}
-        <div className="px-5 py-4 bg-[#133829] text-white flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 pr-14 bg-[#133829] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
               {effectiveMode === 'select' ? (
@@ -332,15 +337,6 @@ export function QuickProfileModal({
               </h3>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="Close modal"
-            className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
 
         {/* Mode Switcher if profiles exist */}

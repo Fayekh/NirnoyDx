@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Type, Schema } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 import type {
   ClinicalCaseSheet,
   ClinicalTriageRequestPayload,
   ClinicalTriageResponsePayload,
   ExtractedLabReportValue,
+  TapChipQuestion,
   VisualClinicalFinding,
 } from '@/types/clinical-case-sheet';
 import {
@@ -26,6 +26,11 @@ import {
   type AdaptiveThinkingLevel,
 } from '@/lib/ai-client';
 import {
+  buildClinicalStepSchema,
+  resolveUiLanguage,
+  type UiLanguage,
+} from '@/lib/ai-prompt-schemas';
+import {
   validateCombinedPayloadSize,
   FILE_TOO_LARGE_MESSAGE_EN,
 } from '@/lib/media-preprocessor';
@@ -33,138 +38,32 @@ import {
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
-const GEMINI_CLINICAL_STEP_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    isComplete: { type: Type.BOOLEAN },
-    redFlagShortCircuit: { type: Type.BOOLEAN },
-    isIrrelevantPhoto: { type: Type.BOOLEAN },
-    extractedPrescriptionMedicines: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-    },
-    doctorDiagnosisOnPad: { type: Type.STRING },
-    chiefComplaints: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          symptom: { type: Type.STRING },
-          duration: { type: Type.STRING },
-        },
-        required: ['symptom', 'duration'],
-      },
-    },
-    visualFindings: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          source: { type: Type.STRING },
-          findingEn: { type: Type.STRING },
-          findingBn: { type: Type.STRING },
-          clinicalObservationEn: { type: Type.STRING },
-        },
-        required: [
-          'source',
-          'findingEn',
-          'findingBn',
-          'clinicalObservationEn',
-        ],
-      },
-    },
-    extractedLabValues: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          testName: { type: Type.STRING },
-          value: { type: Type.STRING },
-          unit: { type: Type.STRING },
-          flag: { type: Type.STRING },
-          summaryEn: { type: Type.STRING },
-          summaryBn: { type: Type.STRING },
-        },
-        required: [
-          'testName',
-          'value',
-          'unit',
-          'flag',
-          'summaryEn',
-          'summaryBn',
-        ],
-      },
-    },
-    nextQuestions: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          id: { type: Type.STRING },
-          questionEn: { type: Type.STRING },
-          questionBn: { type: Type.STRING },
-          targetField: { type: Type.STRING },
-          targetTier: { type: Type.STRING },
-          options: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                labelEn: { type: Type.STRING },
-                labelBn: { type: Type.STRING },
-                value: { type: Type.STRING },
-              },
-              required: ['labelEn', 'labelBn', 'value'],
-            },
-          },
-          allowCustomText: { type: Type.BOOLEAN },
-        },
-        required: [
-          'id',
-          'questionEn',
-          'questionBn',
-          'targetField',
-          'targetTier',
-          'options',
-          'allowCustomText',
-        ],
-      },
-    },
-    hpiClinicalProseOverride: { type: Type.STRING },
-  },
-  required: ['isComplete', 'redFlagShortCircuit', 'chiefComplaints'],
-};
+const STATIC_CLINICAL_TRIAGE_SYSTEM_PROMPT = `You are NirnoyDx's Clinical History, Triage & Doctor Case Sheet Engine trained on standard Bangladeshi MBBS clinical history-taking protocols (DMCH / BSMMU / RMC format).
 
-function buildAdaptiveClinicalSystemPrompt(): string {
-  return `You are an elite Bangladeshi Clinical History, Triage & Doctor Case Sheet Engine trained on standard Bangladeshi MBBS clinical history-taking protocols (Rajshahi Medical College / DMCH / BSMMU format).
+BANGLADESHI BRAND CONTEXT (DGDA-REGISTERED):
+Common local brands patients mention or upload: Napa/Ace (Paracetamol), Sergel/Maxpro/Seclo/Pantonix/Finix (PPIs), Monas/M-Kast (Montelukast), Fexo (Fexofenadine), Alatrol (Cetirizine), Zimax/Azithrocin (Azithromycin), Cef-3 (Cefixime), Torad/Rolac (Ketorolac), Napro-A Plus (Naproxen+Esomeprazole), Bizoran/Camlosart (Amlodipine+Olmesartan), Amaryl/Secrin (Glimepiride), Comet (Metformin), Tryptin (Amitriptyline), Motigut/Omidon (Domperidone).
 
-YOUR MISSION:
-1. Read all uploaded test report values (blood tests, USG, X-ray), visible physical signs from photos (skin rash, wound, swelling, eye, nail), prescription pads/medicine strips, or silent video check (facial droop/weakness, hand tremor, breathing effort), and written/spoken symptoms together in one unified pass.
-2. IRRELEVANT / WRONG PHOTO CHECK & PRESCRIPTION IN CHECK-UP:
-   - Verify whether any uploaded image actually shows a physical symptom, medical test report, prescription, or medicine strip.
-   - If the uploaded photo(s) are completely unrelated (e.g., selfie with no visible symptom, scenery, random object, blank page), set isIrrelevantPhoto = true.
-   - If the user uploaded a prescription pad or medicine strip inside Check-Up, extract the prescribed medicine names + strengths into extractedPrescriptionMedicines (e.g., ["Sergel 20mg", "Napa Extend 665mg"]) and any diagnosis/complaints written on the prescription into doctorDiagnosisOnPad and chiefComplaints.
-3. SYMPTOM REPHRASING & TOP 2–3 FOCUS (CRITICAL): Patients often describe their problems in a cluttered, informal, or conversational way (in English, Bangla, or Banglish) or via voice audio. Rephrase their issues into clear, well-structured, patient-friendly symptom items in chiefComplaints focused on the top 2 or 3 main issues in the order they started, with no extra brag.
-4. REQUIRED FLOW CHECKS:
-   - Who is Answering: Record whether the check-up is for the user themselves or for a child, elderly parent, or family member.
-   - Clarify Vague Words: If the user mentions "dizziness", "indigestion", "allergy", or "fits/blackouts", ask a single tap question to clarify what happened (e.g., room spinning vs. feeling faint; chest burning vs. upper stomach pain; visible rash/swelling vs. nausea).
-   - Daily Activity Impact: Ask how much the problem limits daily life (normal routine, trouble walking/working, or resting in bed).
-   - Complete Medicine & Allergy Check (Saved to Profile): Ask about regular medicines—explicitly reminding the user to include inhalers, drops, and skin creams alongside tablets—and whether they ever miss doses. Ask about any over-the-counter, herbal, homeopathic, or vitamin remedies taken for this illness. When recording allergies, clarify whether it caused a skin rash/swelling or stomach upset.
-5. OPTIONAL QUESTIONS (ASKED ONLY WHEN TRIGGERED — MAX 3 ROUNDS TOTAL):
-   - Pain Details (Only if pain, tightness, or burning is present): Location, sudden vs. gradual start, feeling (sharp, dull, burning, crushing), spreading to neck/shoulder/back/leg, constant vs. coming and going, what worsens or eases it, and severity (1–10).
-   - Targeted Body-System Check (Only for the matching complaint): Chest/Heart, Breathing/Cough, Stomach/Bowel, Urinary, Joints/Muscles, Hormones/Sugar, Nerves/Brain.
-   - Weight Loss & Tiredness (Only if >1 week, repeated infections, or chest/stomach issues).
-   - Work & Dust/Chemical Exposure (Only on breathing issues, hand rashes, hearing loss, or joint/back strain).
-   - Tobacco & Alcohol (Smoking/paan/jorda/secondhand smoke only on lung/heart/stomach/mouth; alcohol only on liver/stomach/nerve/injury).
-   - Recent Travel (Only on unexplained fever, diarrhea, or jaundice).
-   - Home Support & Stairs (Only for elderly patients, severe illness, or breathing/walking limits).
-   - Family & Household Illness (Only for chronic family conditions or when someone else at home is sick).
-   - Female Period & Pregnancy Check (Only for females aged 12–50 with stomach/pelvic pain, weakness, urinary symptoms, or before medicine guidance).
-   - Personal / Intimate Questions (Only when urinary/genital symptoms directly require it; ask permission first and provide a Skip option).
-6. Populate visualFindings for any visible physical signs in photos or video and extractedLabValues for any printed medical test report numbers.
-7. NEVER re-ask anything already present in the patient's statement, uploaded reports/photos, answered rounds, or persistent MemberProfile.
-8. CRITICAL NON-ASSUMPTION RULE: NEVER fabricate or assume any clinical detail, symptom duration, or pertinent negative.
-9. EMERGENCY SHORT-CIRCUIT: If emergency warning signs are detected (such as sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, or blood vomiting), skip follow-up questions by setting isComplete = true and redFlagShortCircuit = true immediately.`;
+CLINICAL PROTOCOL:
+1. Analyze all uploaded test report values (blood tests, USG, X-ray), visible physical signs (skin rash, wound, swelling, eye, nail), prescription pads/medicine strips, silent video checks (facial droop, hand tremor, breathing effort), and written/spoken symptoms in one unified pass.
+2. Unrelated Photo & Prescription Check:
+   - If uploaded image(s) contain no medical symptom, test report, prescription, or medicine strip (e.g. selfie, scenery, random object, blank page), mark as irrelevant photo.
+   - If a prescription pad or medicine strip is uploaded, extract prescribed medicine names + strengths and any diagnosis written on the pad.
+3. Symptom Focus: Rephrase informal Bangla/Banglish/English complaints into clear, concise clinical items focused on the top 2–3 main issues in chronological order.
+4. Core History Checks (max 3 follow-up rounds total, max 2–3 short tap questions per round):
+   - Clarify vague terms ("dizziness", "indigestion", "allergy", "fits/blackouts") with one tap question.
+   - Assess daily activity impact, regular medicines (including inhalers, drops, creams) & adherence, OTC/herbal remedies, and allergy reaction type when not yet known.
+   - Ask targeted system/pain/red-flag/female/exposure/travel questions ONLY when triggered by the complaint.
+5. Never re-ask anything already answered in the statement, uploaded media, previous rounds, or patient profile.
+6. Non-Assumption Rule: Never fabricate or assume clinical details, durations, or pertinent negatives.
+7. Emergency Short-Circuit: If emergency warning signs are detected (sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, blood vomiting), complete immediately with emergency red-flag triggered.`;
+
+function buildAdaptiveClinicalSystemPrompt(uiLang: UiLanguage): string {
+  const patientLangRule =
+    uiLang === 'bn'
+      ? 'OUTPUT LANGUAGE RULE: Write all patient-facing questions, tap-chip labels, visual findings, and lab summaries ONLY in clear, natural Bangla (বাংলা). Always keep Doctor Case Sheet fields (chief complaints, clinical observations, pad diagnosis, and HPI clinical prose) in standard clinical English.'
+      : 'OUTPUT LANGUAGE RULE: Write all patient-facing questions, tap-chip labels, visual findings, and lab summaries ONLY in clear, plain English. Keep Doctor Case Sheet fields (chief complaints, clinical observations, pad diagnosis, and HPI clinical prose) in standard clinical English.';
+
+  return `${STATIC_CLINICAL_TRIAGE_SYSTEM_PROMPT}\n\n${patientLangRule}`;
 }
 
 function getSupabaseServerClient() {
@@ -245,34 +144,30 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Use "low" thinking level on Rounds 1-3 tap-chip generation for instant sub-second responses,
-    // and "medium" thinking level when analyzing photos/video or synthesizing final Case Sheet.
+    const uiLang = resolveUiLanguage(body.uiLang, body.language);
+
+    // Explicitly use "low" thinking level for follow-up rounds (Rounds 0-2 when not finalizing
+    // and no multimodal media requires deep inspection), and "medium" for final triage synthesis
+    // or multimodal image/video analysis.
     const isFinalSynthesis = Boolean(
       body.forceComplete ||
         deterministicResult.isComplete ||
-        hasMultimodalInputs ||
         (typeof body.currentRound === 'number' && body.currentRound >= 3)
     );
-    const thinkingLevel: AdaptiveThinkingLevel = isFinalSynthesis
-      ? 'medium'
-      : 'low';
+    const thinkingLevel: AdaptiveThinkingLevel =
+      isFinalSynthesis || hasMultimodalInputs ? 'medium' : 'low';
 
-    const promptText = `PATIENT PERSISTENT PROFILE:
-${JSON.stringify(memberProfile, null, 2)}
+    // Static clinical task header first, dynamic patient context & symptoms at the end for prefix caching
+    const promptText = `Review the attached media (if any) and dynamic patient check-up context below.
 
-RECENTLY VERIFIED PRESCRIPTION MEDICINES:
-${JSON.stringify(body.recentlyVerifiedMedicines || [], null, 2)}
-
-CURRENT CHECK-UP STATE:
-- Current Round: ${body.currentRound}
-- Force Complete Now: ${Boolean(body.forceComplete)}
-- Symptoms Text: "${statementText || '(Photo / Test Report Upload)'}"
-- Attached Photos Count: ${body.photos?.length || 0}
-- Attached 8s Silent Video Check: ${body.silentVideo ? `${body.silentVideo.checkType} (${body.silentVideo.fps} fps)` : 'None'}
-- Round Answers: ${JSON.stringify(body.roundAnswers || [], null, 2)}
-- Baseline Extracted HPI: ${JSON.stringify(deterministicResult.hpiStructured, null, 2)}
-
-Analyze any attached photos (affected body area + medical test reports + prescriptions) and silent video together with the symptoms and patient profile.`;
+PATIENT CONTEXT:
+${JSON.stringify(memberProfile)}
+RECENT VERIFIED MEDICINES: ${JSON.stringify(body.recentlyVerifiedMedicines || [])}
+CHECK-UP ROUND: ${body.currentRound} | FORCE COMPLETE: ${Boolean(body.forceComplete)}
+SYMPTOMS: "${statementText || '(Photo / Test Report Upload)'}"
+ATTACHED PHOTOS: ${body.photos?.length || 0} | SILENT VIDEO: ${body.silentVideo ? `${body.silentVideo.checkType} (${body.silentVideo.fps} fps)` : 'None'}
+ROUND ANSWERS: ${JSON.stringify(body.roundAnswers || [])}
+BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
 
     const contentsParts: Array<Record<string, unknown>> = [{ text: promptText }];
 
@@ -327,9 +222,9 @@ Analyze any attached photos (affected body area + medical test reports + prescri
           timeoutMs: 25000,
           schema: ClinicalTriageStepZodSchema,
           config: {
-            systemInstruction: buildAdaptiveClinicalSystemPrompt(),
+            systemInstruction: buildAdaptiveClinicalSystemPrompt(uiLang),
             responseMimeType: 'application/json',
-            responseSchema: GEMINI_CLINICAL_STEP_SCHEMA,
+            responseSchema: buildClinicalStepSchema(uiLang),
           },
         });
 
@@ -360,32 +255,49 @@ Analyze any attached photos (affected body area + medical test reports + prescri
       const mergedVisualFindings: VisualClinicalFinding[] = [
         ...(body.accumulatedState?.visualFindings || []),
         ...(Array.isArray(parsed.visualFindings)
-          ? parsed.visualFindings.map((v) => ({
-              source: (v.source === 'SILENT_VIDEO'
-                ? 'SILENT_VIDEO'
-                : 'PHOTO') as 'PHOTO' | 'SILENT_VIDEO',
-              findingEn: v.findingEn,
-              findingBn: v.findingBn,
-              clinicalObservationEn: v.clinicalObservationEn,
-            }))
+          ? parsed.visualFindings.map((v) => {
+              const localized =
+                v.finding || (uiLang === 'bn' ? v.findingBn : v.findingEn) || v.clinicalObservationEn;
+              return {
+                source: (v.source === 'SILENT_VIDEO'
+                  ? 'SILENT_VIDEO'
+                  : 'PHOTO') as 'PHOTO' | 'SILENT_VIDEO',
+                findingEn:
+                  uiLang === 'en'
+                    ? localized
+                    : v.findingEn || v.clinicalObservationEn || localized,
+                findingBn:
+                  uiLang === 'bn'
+                    ? localized
+                    : v.findingBn || localized,
+                clinicalObservationEn:
+                  v.clinicalObservationEn || v.findingEn || localized,
+              };
+            })
           : []),
       ];
 
       const mergedLabValues: ExtractedLabReportValue[] = [
         ...(body.accumulatedState?.extractedLabValues || []),
         ...(Array.isArray(parsed.extractedLabValues)
-          ? parsed.extractedLabValues.map((l) => ({
-              testName: l.testName,
-              value: l.value,
-              unit: l.unit || '',
-              flag: (['NORMAL', 'HIGH', 'LOW', 'CRITICAL'].includes(
-                String(l.flag).toUpperCase()
-              )
-                ? String(l.flag).toUpperCase()
-                : 'NORMAL') as 'NORMAL' | 'HIGH' | 'LOW' | 'CRITICAL',
-              summaryEn: l.summaryEn,
-              summaryBn: l.summaryBn,
-            }))
+          ? parsed.extractedLabValues.map((l) => {
+              const localized =
+                l.summary || (uiLang === 'bn' ? l.summaryBn : l.summaryEn) || '';
+              return {
+                testName: l.testName,
+                value: l.value,
+                unit: l.unit || '',
+                flag: (['NORMAL', 'HIGH', 'LOW', 'CRITICAL'].includes(
+                  String(l.flag).toUpperCase()
+                )
+                  ? String(l.flag).toUpperCase()
+                  : 'NORMAL') as 'NORMAL' | 'HIGH' | 'LOW' | 'CRITICAL',
+                summaryEn:
+                  uiLang === 'en' ? localized : l.summaryEn || localized,
+                summaryBn:
+                  uiLang === 'bn' ? localized : l.summaryBn || localized,
+              };
+            })
           : []),
       ];
 
@@ -526,6 +438,61 @@ Analyze any attached photos (affected body area + medical test reports + prescri
         );
       }
 
+      const mappedNextQuestions: TapChipQuestion[] =
+        !finalIsComplete &&
+        Array.isArray(parsed.nextQuestions) &&
+        parsed.nextQuestions.length > 0
+          ? parsed.nextQuestions
+              .slice(0, 3)
+              .map((q, qIdx) => {
+                const localizedQuestion =
+                  q.question ||
+                  (uiLang === 'bn' ? q.questionBn : q.questionEn) ||
+                  q.questionEn ||
+                  q.questionBn ||
+                  '';
+                return {
+                  id: q.id || `q-followup-${qIdx + 1}`,
+                  questionEn:
+                    uiLang === 'en'
+                      ? localizedQuestion
+                      : q.questionEn || localizedQuestion,
+                  questionBn:
+                    uiLang === 'bn'
+                      ? localizedQuestion
+                      : q.questionBn || localizedQuestion,
+                  targetField: q.targetField || 'general',
+                  targetTier: (q.targetTier === 'PROFILE'
+                    ? 'PROFILE'
+                    : 'HPI') as 'HPI' | 'PROFILE',
+                  options: (Array.isArray(q.options) ? q.options : [])
+                    .map((opt) => {
+                      const localizedLabel =
+                        opt.label ||
+                        (uiLang === 'bn' ? opt.labelBn : opt.labelEn) ||
+                        opt.value;
+                      return {
+                        labelEn:
+                          uiLang === 'en'
+                            ? localizedLabel
+                            : opt.labelEn || localizedLabel,
+                        labelBn:
+                          uiLang === 'bn'
+                            ? localizedLabel
+                            : opt.labelBn || localizedLabel,
+                        value: opt.value || localizedLabel,
+                      };
+                    })
+                    .filter((opt) => opt.labelEn || opt.labelBn),
+                  allowCustomText: Boolean(q.allowCustomText),
+                };
+              })
+              .filter(
+                (q) =>
+                  (q.questionEn || q.questionBn) && q.options.length > 0
+              )
+          : [];
+
       const finalResult: ClinicalTriageResponsePayload = {
         ...deterministicResult,
         isComplete: finalIsComplete,
@@ -533,11 +500,8 @@ Analyze any attached photos (affected body area + medical test reports + prescri
         chiefComplaints: mergedChiefComplaints,
         nextQuestions: finalIsComplete
           ? []
-          : parsed.nextQuestions && parsed.nextQuestions.length > 0
-            ? (parsed.nextQuestions.slice(
-                0,
-                3
-              ) as ClinicalTriageResponsePayload['nextQuestions'])
+          : mappedNextQuestions.length > 0
+            ? mappedNextQuestions
             : deterministicResult.nextQuestions,
         profileAutoUpdates: mergedProfileUpdates,
         caseSheet: mergedCaseSheet,
@@ -562,7 +526,7 @@ Analyze any attached photos (affected body area + medical test reports + prescri
       };
 
       console.log(
-        `[clinical-triage] model=${modelUsed} thinkingLevel=${thinkingLevel} round=${body.currentRound ?? 0} isComplete=${finalIsComplete} modelMs=${Date.now() - modelStartedAt} responseMs=${Date.now() - requestStartedAt}`
+        `[clinical-triage] model=${modelUsed} uiLang=${uiLang} thinkingLevel=${thinkingLevel} round=${body.currentRound ?? 0} isComplete=${finalIsComplete} modelMs=${Date.now() - modelStartedAt} responseMs=${Date.now() - requestStartedAt}`
       );
       return NextResponse.json(finalResult);
     } catch (err) {

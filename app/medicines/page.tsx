@@ -33,6 +33,7 @@ import {
   PharmacyRadarDrawer,
   type RadarTargetMedicine,
 } from '@/components/PharmacyRadarDrawer';
+import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import {
   cacheMedicinesBatch,
@@ -280,6 +281,7 @@ export default function MedicinesDatabasePage() {
           extractOnly: true,
           images: photos,
           language,
+          uiLang: language,
         }),
       });
 
@@ -1052,9 +1054,14 @@ export default function MedicinesDatabasePage() {
                   exit={{ opacity: 0, y: 14 }}
                   transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-[540px] lg:max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl p-6 lg:p-7 border border-[#E4EAE6] max-h-[88dvh] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden space-y-5 shadow-xl"
+                  className="relative w-full max-w-[540px] lg:max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl border border-[#E4EAE6] max-h-[88dvh] overflow-hidden flex flex-col shadow-xl"
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <FloatingModalCloseButton
+                    onClick={() => setSelectedMed(null)}
+                    ariaLabel="Close medicine details"
+                  />
+                  <div className="overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-6 lg:p-7 space-y-5 flex-1">
+                  <div className="flex items-start justify-between gap-3 pr-12">
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <h2 className="text-[22px] lg:text-[26px] font-bold text-[#111815]">
@@ -1075,14 +1082,6 @@ export default function MedicinesDatabasePage() {
                         {sanitizeClinicalText(selectedMed.manufacturer, 80)}
                       </p>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMed(null)}
-                      className="w-9 h-9 rounded-full bg-[#F4F6F4] text-[#111815] flex items-center justify-center hover:bg-[#E4EAE6] cursor-pointer shrink-0"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
                   </div>
 
                   {/* Price & Pack Banner */}
@@ -1224,6 +1223,7 @@ export default function MedicinesDatabasePage() {
                   </div>
                 </div>
               )}
+                  </div>
                 </motion.div>
               </motion.div>
             )}

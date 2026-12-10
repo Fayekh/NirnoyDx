@@ -18,9 +18,9 @@ import {
   ShieldCheck,
   Star,
   Stethoscope,
-  X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
 import type {
   ClinicDirectoryItem,
   DoctorBangladeshCitySlug,
@@ -69,9 +69,9 @@ export function DoctorBangladeshSection({
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const autoDetectedOnceRef = useRef(false);
 
-  // Doctors state
+  // Doctors state (starts true so subtle skeleton placeholders appear immediately while loading asynchronously)
   const [doctors, setDoctors] = useState<SpecialistDoctorItem[]>([]);
-  const [isLoadingDoctors, setIsLoadingDoctors] = useState(false);
+  const [isLoadingDoctors, setIsLoadingDoctors] = useState(true);
   const [expandedChambersDoctorId, setExpandedChambersDoctorId] = useState<
     string | null
   >(null);
@@ -509,13 +509,34 @@ export function DoctorBangladeshSection({
       {viewMode !== 'nearby_clinics' ? (
         <div className="space-y-3">
           {isLoadingDoctors && sortedDoctors.length === 0 ? (
-            <div className="rounded-2xl bg-[#F4F6F4] p-5 border border-[#E4EAE6] flex items-center gap-3 text-[13px] font-medium text-[#53645C]">
-              <RefreshCw className="w-4 h-4 text-[#133829] animate-spin shrink-0" />
-              <span>
-                {language === 'bn'
-                  ? 'বিশেষজ্ঞ ডাক্তারদের তালিকা লোড হচ্ছে...'
-                  : `Loading ${displaySpecialtyTitle}s...`}
-              </span>
+            <div
+              className="space-y-3"
+              aria-label={
+                language === 'bn'
+                  ? 'বিশেষজ্ঞ ডাক্তারদের তালিকা লোড হচ্ছে'
+                  : 'Loading specialist doctors'
+              }
+            >
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl bg-[#F4F6F4] p-4 border border-[#E4EAE6] space-y-3 animate-pulse"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-2 flex-1">
+                      <div className="h-4 w-44 rounded-full bg-[#DCE4DF]" />
+                      <div className="h-3 w-32 rounded-full bg-[#E4ECE7]" />
+                      <div className="h-3 w-56 rounded-full bg-[#E8EFEA]" />
+                    </div>
+                    <div className="h-5 w-12 rounded-full bg-[#E4ECE7] shrink-0" />
+                  </div>
+                  <div className="rounded-xl bg-white p-3 border border-[#E4EAE6] space-y-2">
+                    <div className="h-3.5 w-48 rounded-full bg-[#E4ECE7]" />
+                    <div className="h-3 w-64 max-w-full rounded-full bg-[#EDF2EF]" />
+                  </div>
+                  <div className="h-9 w-44 rounded-xl bg-[#DCE4DF]" />
+                </div>
+              ))}
             </div>
           ) : (
             <div className="space-y-3">
@@ -748,13 +769,33 @@ export function DoctorBangladeshSection({
         /* NEARBY CLINICS & DIAGNOSTIC CENTERS */
         <div className="space-y-3">
           {isLoadingClinics && clinics.length === 0 ? (
-            <div className="rounded-2xl bg-[#F4F6F4] p-5 border border-[#E4EAE6] flex items-center gap-3 text-[13px] font-medium text-[#53645C]">
-              <RefreshCw className="w-4 h-4 text-[#133829] animate-spin shrink-0" />
-              <span>
-                {language === 'bn'
-                  ? `${activeCityMeta.labelBn}-এর ক্লিনিক তালিকা লোড হচ্ছে...`
-                  : `Loading nearby clinics in ${activeCityMeta.labelEn}...`}
-              </span>
+            <div
+              className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+              aria-label={
+                language === 'bn'
+                  ? 'নিকটস্থ ক্লিনিকের তালিকা লোড হচ্ছে'
+                  : 'Loading nearby clinics'
+              }
+            >
+              {[0, 1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl bg-[#F4F6F4] p-4 border border-[#E4EAE6] space-y-3 animate-pulse"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="h-4 w-40 rounded-full bg-[#DCE4DF]" />
+                    <div className="h-5 w-14 rounded-full bg-[#E4ECE7]" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="h-3 w-full rounded-full bg-[#E8EFEA]" />
+                    <div className="h-3 w-28 rounded-full bg-[#E4ECE7]" />
+                  </div>
+                  <div className="pt-2 border-t border-[#E4EAE6] flex items-center gap-2">
+                    <div className="h-8 flex-1 rounded-xl bg-[#DCE4DF]" />
+                    <div className="h-8 w-8 rounded-xl bg-white border border-[#E4EAE6]" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : clinics.length === 0 ? (
             <div className="rounded-2xl bg-[#F4F6F4] p-5 border border-[#E4EAE6] text-center text-[13px] text-[#53645C]">
@@ -851,10 +892,14 @@ export function DoctorBangladeshSection({
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.96, opacity: 0 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-3xl bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl overflow-hidden max-h-[88vh] flex flex-col my-auto"
+                className="relative w-full max-w-3xl bg-white rounded-3xl border border-[#E4EAE6] shadow-2xl overflow-hidden max-h-[88vh] flex flex-col my-auto"
               >
+                <FloatingModalCloseButton
+                  onClick={() => setSelectedClinic(null)}
+                  ariaLabel="Close clinic details"
+                />
                 {/* Modal Header */}
-                <div className="p-4 sm:p-5 bg-[#F4F6F4] border-b border-[#E4EAE6] flex items-start justify-between gap-3 shrink-0">
+                <div className="p-4 sm:p-5 pr-14 bg-[#F4F6F4] border-b border-[#E4EAE6] flex items-start justify-between gap-3 shrink-0">
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="px-2.5 py-0.5 rounded-full bg-[#133829] text-white text-[10px] font-bold uppercase tracking-wider">
@@ -879,14 +924,6 @@ export function DoctorBangladeshSection({
                       <span>{selectedClinic.address}</span>
                     </p>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedClinic(null)}
-                    className="p-2 rounded-full bg-white border border-[#E4EAE6] text-[#53645C] hover:text-[#111815] cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
                 </div>
 
                 {/* Clinic Contact & Search Bar */}

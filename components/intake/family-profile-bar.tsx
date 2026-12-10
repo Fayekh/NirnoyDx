@@ -8,12 +8,12 @@ import {
   UserPlus,
   Pencil,
   Trash2,
-  X,
   Check,
   HeartPulse,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
+import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
 import {
   GlassCard,
   GlassButton,
@@ -374,10 +374,15 @@ export function FamilyProfileBar({
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="family-profile-modal-title"
-                  className="w-full max-w-xl rounded-3xl bg-white/95 backdrop-blur-3xl border border-white/90 ring-1 ring-purple-500/15 shadow-[0_24px_48px_-15px_rgba(124,58,237,0.22)] p-5 sm:p-6 space-y-4 my-auto max-h-[90vh] overflow-y-auto gemini-scrollbar"
+                  className="relative w-full max-w-xl rounded-3xl bg-white/95 backdrop-blur-3xl border border-white/90 ring-1 ring-purple-500/15 shadow-[0_24px_48px_-15px_rgba(124,58,237,0.22)] my-auto max-h-[90vh] overflow-hidden flex flex-col"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="flex items-start justify-between gap-4 border-b border-purple-500/10 pb-3">
+                  <FloatingModalCloseButton
+                    onClick={() => setIsModalOpen(false)}
+                    ariaLabel="Close modal"
+                  />
+                  <div className="p-5 sm:p-6 space-y-4 overflow-y-auto gemini-scrollbar flex-1">
+                  <div className="flex items-start justify-between gap-4 border-b border-purple-500/10 pb-3 pr-12">
                     <div>
                       <h2
                         id="family-profile-modal-title"
@@ -392,14 +397,6 @@ export function FamilyProfileBar({
                         and allergy contraindications.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      aria-label="Close modal"
-                      onClick={() => setIsModalOpen(false)}
-                      className="min-h-[40px] min-w-[40px] rounded-2xl flex items-center justify-center text-slate-600 hover:bg-purple-50 transition-colors cursor-pointer"
-                    >
-                      <X className="h-5 w-5" />
-                    </button>
                   </div>
 
                   {/* Quick Family Presets when adding a new profile */}
@@ -617,6 +614,7 @@ export function FamilyProfileBar({
                       </div>
                     </div>
                   </form>
+                  </div>
                 </motion.div>
               </motion.div>
             )}

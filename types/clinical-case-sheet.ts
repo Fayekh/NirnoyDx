@@ -400,6 +400,7 @@ export interface ClinicalTriageRequestPayload {
   silentVideo?: SilentVideoAttachment;
   recentlyVerifiedMedicines?: string[];
   language: 'bn' | 'en';
+  uiLang?: 'bn' | 'en';
 }
 
 export interface ClinicalTriageResponsePayload {

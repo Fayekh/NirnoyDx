@@ -5,7 +5,6 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
-  Pill,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
@@ -18,6 +17,7 @@ import { SmartUploadTray } from '@/components/intake/smart-upload-tray';
 import { VoiceSymptomBar } from '@/components/intake/voice-symptom-bar';
 import { VerdictDashboard } from '@/components/results/verdict-dashboard';
 import { QuickProfileModal } from '@/components/QuickProfileModal';
+import { ClinicalWaitLoader } from '@/components/ClinicalWaitLoader';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import { saveOfflineVerdict } from '@/lib/offline-cache';
 import { translateClinicalTag } from '@/lib/medex-normalizer';
@@ -53,6 +53,7 @@ export default function VerifyMedicinePage() {
     undefined
   );
   const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyStageIndex, setVerifyStageIndex] = useState<number>(0);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [auditResult, setAuditResult] = useState<ClinicalAuditResponse | null>(
     null
@@ -61,6 +62,19 @@ export default function VerifyMedicinePage() {
   const [pendingVerifyAfterProfile, setPendingVerifyAfterProfile] =
     useState(false);
   const isSubmittingRef = useRef<boolean>(false);
+  const verifyStageTimersRef = useRef<number[]>([]);
+
+  const clearVerifyStageTimers = () => {
+    verifyStageTimersRef.current.forEach((id) => window.clearTimeout(id));
+    verifyStageTimersRef.current = [];
+  };
+
+  React.useEffect(() => {
+    return () => {
+      verifyStageTimersRef.current.forEach((id) => window.clearTimeout(id));
+      verifyStageTimersRef.current = [];
+    };
+  }, []);
 
   // Support pre-filling medicines from Check-Up (?medicines=...)
   React.useEffect(() => {
@@ -130,6 +144,8 @@ export default function VerifyMedicinePage() {
       overrideProfile || (hasConfiguredProfile ? activeProfile : undefined);
 
     isSubmittingRef.current = true;
+    clearVerifyStageTimers();
+    setVerifyStageIndex(0);
     setIsVerifying(true);
     setVerifyError(null);
 
@@ -154,6 +170,7 @@ export default function VerifyMedicinePage() {
           patientProfile: effectiveProfile,
           symptomsText,
           language,
+          uiLang: language,
         }),
       });
 
@@ -166,6 +183,13 @@ export default function VerifyMedicinePage() {
         return;
       }
 
+      // Stage 1: Reading prescription & strips
+      setVerifyStageIndex(1);
+      verifyStageTimersRef.current.push(
+        window.setTimeout(() => setVerifyStageIndex((prev) => Math.max(prev, 2)), 2400),
+        window.setTimeout(() => setVerifyStageIndex((prev) => Math.max(prev, 3)), 5200)
+      );
+
       const response = await fetch('/api/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -173,6 +197,7 @@ export default function VerifyMedicinePage() {
         signal: controller.signal,
       });
 
+      setVerifyStageIndex(3);
       const data = await response.json();
       if (!response.ok) {
         setVerifyError(
@@ -236,6 +261,7 @@ export default function VerifyMedicinePage() {
       );
     } finally {
       window.clearTimeout(timerId);
+      clearVerifyStageTimers();
       isSubmittingRef.current = false;
       setIsVerifying(false);
     }
@@ -264,7 +290,22 @@ export default function VerifyMedicinePage() {
   return (
     <GlassContainer>
       <AnimatePresence mode="wait">
-        {auditResult ? (
+        {isVerifying ? (
+          <motion.div
+            key="verify-waiting"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="max-w-lg mx-auto py-8 sm:py-14"
+          >
+            <ClinicalWaitLoader
+              mode="prescription"
+              language={language}
+              activeStageIndex={verifyStageIndex}
+            />
+          </motion.div>
+        ) : auditResult ? (
           <motion.div
             key="verdict-results"
             initial={{ opacity: 0, y: 12 }}
@@ -479,34 +520,8 @@ export default function VerifyMedicinePage() {
                       : 'bg-[#DCE2DF] text-[#53645C] cursor-not-allowed'
                   )}
                 >
-                  {isVerifying ? (
-                    <motion.span
-                      animate={{
-                        rotate: [0, 180, 360],
-                        scale: [0.94, 1.1, 0.94],
-                      }}
-                      transition={{
-                        rotate: {
-                          duration: 1.5,
-                          repeat: Infinity,
-                          ease: [0.65, 0, 0.35, 1],
-                        },
-                        scale: {
-                          duration: 0.75,
-                          repeat: Infinity,
-                          ease: 'easeInOut',
-                        },
-                      }}
-                      className="inline-flex py-0.5"
-                    >
-                      <Pill className="w-5 h-5" />
-                    </motion.span>
-                  ) : (
-                    <>
-                      <span>{language === 'bn' ? 'যাচাই করুন' : 'Verify'}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
+                  <span>{language === 'bn' ? 'যাচাই করুন' : 'Verify'}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
             </div>

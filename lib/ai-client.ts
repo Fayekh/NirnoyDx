@@ -87,9 +87,11 @@ export function getModelRotationQueue(): string[] {
  * @google/genai SDK uppercase ThinkingLevel enum.
  */
 export function mapAdaptiveThinkingLevel(
-  level: AdaptiveThinkingLevel
+  level: AdaptiveThinkingLevel | string
 ): ThinkingLevel {
-  switch (level) {
+  const normalized = String(level ?? '').trim().toLowerCase();
+  switch (normalized) {
+    case 'minimal':
     case 'low':
       return ThinkingLevel.LOW;
     case 'medium':
@@ -115,7 +117,7 @@ export function buildHydrogenCompatibleConfig(
 ): GenerateContentConfig {
   const sanitized: Record<string, unknown> = { ...(rawConfig || {}) };
 
-  // 1. Strictly strip deprecated/incompatible sampling parameters
+  // 1. Strictly strip deprecated/incompatible sampling parameters & thinking_budget
   delete sanitized.temperature;
   delete sanitized.topP;
   delete sanitized.topK;
@@ -123,6 +125,7 @@ export function buildHydrogenCompatibleConfig(
   delete sanitized.presencePenalty;
   delete sanitized.candidateCount;
   delete sanitized.thinkingBudget;
+  delete sanitized.thinking_budget;
 
   // 2. Remove low maxOutputTokens caps (< 32768) so thinking + JSON output never truncate
   if (typeof sanitized.maxOutputTokens === 'number') {
@@ -131,7 +134,7 @@ export function buildHydrogenCompatibleConfig(
     }
   }
 
-  // 3. Configure thinkingConfig with ThinkingLevel enum (never thinkingBudget)
+  // 3. Configure thinkingConfig with ThinkingLevel enum (never thinkingBudget/thinking_budget or minimal)
   if (!includeThinkingConfig) {
     delete sanitized.thinkingConfig;
   } else if (thinkingLevel) {
@@ -146,6 +149,27 @@ export function buildHydrogenCompatibleConfig(
       ...(sanitized.thinkingConfig as Record<string, unknown>),
     };
     delete existingThinking.thinkingBudget;
+    delete existingThinking.thinking_budget;
+
+    if (typeof existingThinking.thinkingLevel === 'string') {
+      const normalizedLevel = existingThinking.thinkingLevel
+        .trim()
+        .toLowerCase();
+      if (normalizedLevel === 'minimal') {
+        existingThinking.thinkingLevel = ThinkingLevel.LOW;
+      } else if (
+        normalizedLevel === 'low' ||
+        normalizedLevel === 'medium' ||
+        normalizedLevel === 'high'
+      ) {
+        existingThinking.thinkingLevel = mapAdaptiveThinkingLevel(
+          normalizedLevel as AdaptiveThinkingLevel
+        );
+      } else {
+        delete existingThinking.thinkingLevel;
+      }
+    }
+
     if (Object.keys(existingThinking).length > 0) {
       sanitized.thinkingConfig = existingThinking;
     } else {
@@ -714,6 +738,7 @@ export const ClinicalTriageStepZodSchema = z.object({
     .array(
       z.object({
         source: safeString('PHOTO'),
+        finding: safeOptionalString(),
         findingEn: safeString(''),
         findingBn: safeString(''),
         clinicalObservationEn: safeString(''),
@@ -727,6 +752,7 @@ export const ClinicalTriageStepZodSchema = z.object({
         value: safeString(''),
         unit: safeString(''),
         flag: safeString('NORMAL'),
+        summary: safeOptionalString(),
         summaryEn: safeString(''),
         summaryBn: safeString(''),
       })
@@ -736,13 +762,15 @@ export const ClinicalTriageStepZodSchema = z.object({
     .array(
       z.object({
         id: safeString('q-followup'),
+        question: safeOptionalString(),
         questionEn: safeString(''),
         questionBn: safeString(''),
         targetField: safeString('general'),
-        targetTier: safeString('TIER_1'),
+        targetTier: safeString('HPI'),
         options: z
           .array(
             z.object({
+              label: safeOptionalString(),
               labelEn: safeString(''),
               labelBn: safeString(''),
               value: safeString(''),
@@ -762,6 +790,8 @@ export type ValidatedClinicalTriageStep = z.infer<
 
 /**
  * Zod schema for `/api/verify` (`lib/gemini-extractor.ts`) multimodal extraction.
+ * Accepts both single-language (`clinicalNote`, `name`, `probabilityNote`,
+ * `recommendedSpecialist`, `questionsForDoctor`) and legacy bilingual keys.
  */
 export const MultimodalExtractionZodSchema = z.object({
   isIrrelevantPhoto: safeBoolean(false),
@@ -772,9 +802,11 @@ export const MultimodalExtractionZodSchema = z.object({
         genericHint: safeOptionalString(),
         strengthRaw: safeString(''),
         dosageForm: safeString('Tablet'),
-        frequencyRaw: safeString('1+0+1'),
-        mealInstructionRaw: safeString('After meal'),
-        durationRaw: safeString('As advised'),
+        scheduleRaw: safeOptionalString(),
+        mealTiming: safeOptionalString(),
+        frequencyRaw: safeOptionalString(),
+        mealInstructionRaw: safeOptionalString(),
+        durationRaw: safeString(''),
         visualConfidence: safeNumber(0.85),
         isCutOrUnclear: safeBoolean(false),
       })
@@ -804,6 +836,7 @@ export const MultimodalExtractionZodSchema = z.object({
         flag: z
           .enum(['NORMAL', 'HIGH', 'LOW', 'CRITICAL'])
           .catch('NORMAL'),
+        clinicalNote: safeOptionalString(),
         clinicalNoteBn: safeString(''),
         clinicalNoteEn: safeString(''),
       })
@@ -825,8 +858,10 @@ export const MultimodalExtractionZodSchema = z.object({
       possibleConditionCategories: z
         .array(
           z.object({
+            name: safeOptionalString(),
             nameBn: safeString(''),
             nameEn: safeString(''),
+            probabilityNote: safeOptionalString(),
             probabilityNoteBn: safeString(''),
             probabilityNoteEn: safeString(''),
           })
@@ -835,8 +870,10 @@ export const MultimodalExtractionZodSchema = z.object({
       urgencyLevel: z
         .enum(['ROUTINE', 'SOON', 'URGENT_ER'])
         .catch('ROUTINE'),
-      recommendedSpecialistBn: safeString('মেডিসিন বিশেষজ্ঞ'),
-      recommendedSpecialistEn: safeString('Internal Medicine Specialist'),
+      recommendedSpecialist: safeOptionalString(),
+      recommendedSpecialistBn: safeString(''),
+      recommendedSpecialistEn: safeString(''),
+      questionsForDoctor: safeStringArray(),
       questionsForDoctorBn: safeStringArray(),
       questionsForDoctorEn: safeStringArray(),
     })

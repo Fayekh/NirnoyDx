@@ -96,6 +96,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const uiLang: 'en' | 'bn' =
+      body.uiLang === 'bn'
+        ? 'bn'
+        : body.uiLang === 'en'
+          ? 'en'
+          : body.language === 'en'
+            ? 'en'
+            : 'bn';
+
     const payload: VerificationRequestPayload = {
       profile,
       images: rawImages.map((img: any) => ({
@@ -104,10 +113,13 @@ export async function POST(req: NextRequest) {
       })),
       voiceAudio,
       symptomText: symptomText || undefined,
-      language: body.language === 'en' ? 'en' : 'bn',
+      language: uiLang,
+      uiLang,
     };
 
-    const extraction = await extractMultimodalMedicalData(payload, 'medium');
+    const extraction = await extractMultimodalMedicalData(payload, 'medium', {
+      extractOnly: body?.extractOnly === true,
+    });
 
     // Lightweight Prescription-to-Medicine-List extraction mode (reused by Medicines tab)
     if (body?.extractOnly === true) {

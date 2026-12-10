@@ -9,7 +9,6 @@ import {
   Phone,
   RefreshCw,
   Store,
-  X,
   Check,
   CheckCircle2,
   AlertTriangle,
@@ -20,6 +19,7 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
 import {
   DEFAULT_PATIENT_COORDS,
   buildMedicineBasketKey,
@@ -1014,10 +1014,15 @@ export function PharmacyRadarDrawer({
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[580px] lg:max-w-5xl bg-[#F4F6F4] rounded-t-3xl sm:rounded-3xl border border-[#E4EAE6] max-h-[92dvh] overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-5 sm:p-6 space-y-4 shadow-2xl"
+            className="relative w-full max-w-[580px] lg:max-w-5xl bg-[#F4F6F4] rounded-t-3xl sm:rounded-3xl border border-[#E4EAE6] max-h-[92dvh] overflow-hidden flex flex-col shadow-2xl"
           >
+            <FloatingModalCloseButton
+              onClick={onClose}
+              ariaLabel="Close pharmacy search modal"
+            />
+            <div className="overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-5 sm:p-6 space-y-4 flex-1">
             {/* Header Row */}
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 pr-12">
               <div className="space-y-1 min-w-0">
                 <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#133829]">
                   {isMultiMode ? (
@@ -1028,30 +1033,23 @@ export function PharmacyRadarDrawer({
                   <span>
                     {isMultiMode
                       ? language === 'bn'
-                        ? 'প্রেসক্রিপশন অনুযায়ী কাছের ফার্মেসি'
-                        : 'Prescription Stock Finder'
+                        ? 'ফার্মেসি খুঁজুন'
+                        : 'Pharmacy Search'
                       : language === 'bn'
                         ? 'নিকটস্থ ফার্মেসি'
                         : 'Nearby Pharmacy'}
                   </span>
                 </div>
                 {isMultiMode ? (
-                  <>
-                    <h2 className="text-[21px] sm:text-[25px] font-bold tracking-tight text-[#111815] leading-tight">
-                      {language === 'bn'
-                        ? `${activeSelectedMedicines.length}টি ঔষধ একসাথে খুঁজুন`
-                        : `Check ${activeSelectedMedicines.length} ${
-                            activeSelectedMedicines.length === 1
-                              ? 'medicine'
-                              : 'medicines'
-                          } nearby`}
-                    </h2>
-                    <p className="text-[12px] sm:text-[13px] text-[#5C6862]">
-                      {language === 'bn'
-                        ? 'বাড়িতে যেসব ঔষধ আছে সেগুলো বাদ দিতে ট্যাপ করুন।'
-                        : 'Tap any medicine chip below to include or skip it before checking.'}
-                    </p>
-                  </>
+                  <h2 className="text-[21px] sm:text-[25px] font-bold tracking-tight text-[#111815] leading-tight">
+                    {language === 'bn'
+                      ? `${activeSelectedMedicines.length}টি ঔষধ একসাথে খুঁজুন`
+                      : `Check ${activeSelectedMedicines.length} ${
+                          activeSelectedMedicines.length === 1
+                            ? 'medicine'
+                            : 'medicines'
+                        } nearby`}
+                  </h2>
                 ) : (
                   <>
                     <h2 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[#111815] leading-tight">
@@ -1071,15 +1069,6 @@ export function PharmacyRadarDrawer({
                   </>
                 )}
               </div>
-
-              <button
-                type="button"
-                aria-label="Close nearby pharmacy modal"
-                onClick={onClose}
-                className="w-10 h-10 rounded-full bg-white border border-[#E4EAE6] text-[#111815] flex items-center justify-center hover:bg-[#EAF0EC] transition-colors cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
 
             {/* Pre-Ping Checklist Strip (Multi-Medicine Mode) */}
@@ -1764,6 +1753,7 @@ export function PharmacyRadarDrawer({
                   })
                 )}
               </div>
+            </div>
             </div>
           </motion.div>
         </motion.div>

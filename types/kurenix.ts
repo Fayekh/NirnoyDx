@@ -59,6 +59,7 @@ export interface VerificationRequestPayload {
   };
   symptomText?: string;
   language: 'bn' | 'en';
+  uiLang?: 'bn' | 'en';
 }
 
 /* ============================================================================

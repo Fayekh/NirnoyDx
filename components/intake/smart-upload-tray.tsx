@@ -21,6 +21,7 @@ import {
   FILE_TOO_LARGE_MESSAGE_BN,
 } from '@/lib/media-preprocessor';
 import { cn } from '@/lib/utils';
+import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
 import type { CompressedImageItem, UploadSlotType } from '@/types/medical';
 
 interface SmartUploadTrayProps {
@@ -111,14 +112,13 @@ export function SmartUploadTray({
     setStatusNote(null);
 
     try {
-      const processed: CompressedImageItem[] = [];
-      for (let i = 0; i < validFiles.length; i++) {
-        const file = validFiles[i];
-        const fallbackHint: UploadSlotType =
-          images.length + i === 0 ? 'PRESCRIPTION' : 'MEDICINE_STRIP';
-        const item = await compressMedicalImageFile(file, fallbackHint);
-        processed.push(item);
-      }
+      const processed = await Promise.all(
+        validFiles.map((file, i) => {
+          const fallbackHint: UploadSlotType =
+            images.length + i === 0 ? 'PRESCRIPTION' : 'MEDICINE_STRIP';
+          return compressMedicalImageFile(file, fallbackHint);
+        })
+      );
 
       const candidateImages = [...images, ...processed];
       const payloadCheck = validateCombinedPayloadSize({
@@ -544,22 +544,19 @@ export function SmartUploadTray({
             onClick={() => setLightboxImage(null)}
           >
             <div
-              className="max-h-[90vh] max-w-xl overflow-hidden rounded-3xl bg-white border border-[#E4EAE6] p-3 shadow-2xl"
+              className="relative max-h-[90vh] max-w-xl overflow-hidden rounded-3xl bg-white border border-[#E4EAE6] p-3 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between px-2 pb-2">
+              <FloatingModalCloseButton
+                onClick={() => setLightboxImage(null)}
+                ariaLabel="Close preview"
+                className="top-2.5 right-2.5"
+              />
+              <div className="flex items-center justify-between px-2 pb-2 pr-12">
                 <span className="text-xs font-semibold text-[#111815] tabular-nums">
                   {lightboxImage.label} ·{' '}
                   {formatBytes(lightboxImage.compressedSizeBytes)}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setLightboxImage(null)}
-                  className="rounded-full bg-[#EAF0EC] p-1.5 text-[#133829] cursor-pointer"
-                  aria-label="Close preview"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img

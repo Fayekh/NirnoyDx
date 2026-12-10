@@ -1,8 +1,4 @@
 import {
-  Type,
-  type Schema,
-} from '@google/genai';
-import {
   DEFAULT_FREE_TIER_CASCADE,
   MultimodalExtractionZodSchema,
   buildHydrogenCompatibleConfig,
@@ -12,12 +8,14 @@ import {
   getModelRotationQueue,
   isSupportedModernGeminiModel,
   mapAdaptiveThinkingLevel,
-  safeParseGeminiJson,
-  stripMarkdownJsonFences,
   type AdaptiveThinkingLevel,
   type GenerateWithFallbackOptions,
   type GenerateWithFallbackResult,
 } from './ai-client';
+import {
+  buildExtractionResponseSchema,
+  resolveUiLanguage,
+} from './ai-prompt-schemas';
 import type {
   VerificationRequestPayload,
   MultimodalExtractionResult,
@@ -202,211 +200,6 @@ Decoded prescribedDrugs:
   1) brandNameRaw: "Torad", genericHint: "Ketorolac Tromethamine", strengthRaw: "10 mg", dosageForm: "Tablet", scheduleRaw: "1+0+1", mealTiming: "after_meal", durationRaw: "3 days", visualConfidence: 0.91
   2) brandNameRaw: "Tryptin", genericHint: "Amitriptyline Hydrochloride", strengthRaw: "10 mg", dosageForm: "Tablet", scheduleRaw: "0+0+1", mealTiming: "after_meal", durationRaw: "1 month", visualConfidence: 0.92
   3) brandNameRaw: "Maxpro", genericHint: "Esomeprazole", strengthRaw: "20 mg", dosageForm: "Capsule", scheduleRaw: "1+0+1", mealTiming: "before_meal", durationRaw: "15 days", visualConfidence: 0.95`;
-
-/**
- * Strict JSON Schema for single-call multimodal medical perception.
- */
-const EXTRACTION_RESPONSE_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    prescribedDrugs: {
-      type: Type.ARRAY,
-      description:
-        'Medicines written on a doctor prescription pad (Rx section) or explicitly queried by name in the patient text. Empty array if none.',
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          brandNameRaw: {
-            type: Type.STRING,
-            description:
-              'DGDA-registered Bangladeshi commercial brand name or generic written by the doctor (e.g., Sergel, Napa Extend, Bizoran, Tryptin, Rolac, Torad, Secrin, Monas, Motigut). Never guess Western brands.',
-          },
-          genericHint: {
-            type: Type.STRING,
-            description:
-              'Inferred generic molecule name based on clinical context (C/C, O/E, Dx, Adv) and Bangladeshi brand conventions.',
-          },
-          strengthRaw: {
-            type: Type.STRING,
-            description: 'Dosage strength written (e.g. 20 mg, 665 mg, 5/20 mg, 2 mg, 10 mg).',
-          },
-          dosageForm: {
-            type: Type.STRING,
-            description: 'Tablet, Capsule, Syrup, Suspension, Injection, Inhaler, etc.',
-          },
-          scheduleRaw: {
-            type: Type.STRING,
-            description:
-              'Normalized Bangladeshi dosing shorthand in English digits such as 1+0+1, 1+1+1, 0+0+1, 1+0+0, 0+1+0, or SOS.',
-          },
-          mealTiming: {
-            type: Type.STRING,
-            description:
-              'One of: before_meal, after_meal, with_meal, anytime.',
-          },
-          durationRaw: {
-            type: Type.STRING,
-            description:
-              'Normalized duration such as "7 days", "1 month", "চলবে (Continue)".',
-          },
-          visualConfidence: {
-            type: Type.NUMBER,
-            description:
-              'Honest OCR handwriting legibility score from 0.0 to 1.0. Use < 0.80 if handwriting is ambiguous.',
-          },
-          isCutOrUnclear: {
-            type: Type.BOOLEAN,
-            description:
-              'Set to true if the medicine name or milligram strength on the prescription is half-cut, smudged, or illegible.',
-          },
-        },
-        required: ['brandNameRaw', 'visualConfidence'],
-      },
-    },
-    dispensedStrips: {
-      type: Type.ARRAY,
-      description:
-        'Physical medicine foil strips, blisters, or boxes photographed by the user. Empty array if no strip photo is present.',
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          brandNameOnStrip: {
-            type: Type.STRING,
-            description: 'Commercial brand name printed on the medicine strip/box.',
-          },
-          genericNamePrintedOnStrip: {
-            type: Type.STRING,
-            description:
-              'Generic/scientific name printed on the foil strip (crucial for self-healing brand lookup).',
-          },
-          strengthOnStrip: {
-            type: Type.STRING,
-            description: 'Exact milligram/microgram strength printed on the strip.',
-          },
-          dosageFormOnStrip: {
-            type: Type.STRING,
-            description: 'Tablet, Capsule, Syrup, etc.',
-          },
-          manufacturerOnStrip: {
-            type: Type.STRING,
-            description:
-              'Pharmaceutical company printed on the strip (e.g. Square, Beximco, Renata, Healthcare, Incepta, ACME, Opsonin, Radiant, Drug International).',
-          },
-          visualConfidence: {
-            type: Type.NUMBER,
-            description: 'Visual clarity confidence from 0.0 to 1.0. Use < 0.80 if half-cut or blurry.',
-          },
-          isCutOrUnclear: {
-            type: Type.BOOLEAN,
-            description:
-              'Set to true if the foil strip is cut in half, missing its brand or strength text, or obscured by glare.',
-          },
-        },
-        required: ['brandNameOnStrip', 'visualConfidence'],
-      },
-    },
-    isIrrelevantPhoto: {
-      type: Type.BOOLEAN,
-      description:
-        'Set to true ONLY if the user uploaded image(s) and none of the images show a prescription, medicine strip/bottle, medical test report, or physical symptom (e.g. selfie, scenery, food, blank page, random object).',
-    },
-    labBiomarkers: {
-      type: Type.ARRAY,
-      description:
-        'Diagnostic lab test values read from lab reports or written in the O/E or investigation margin of a prescription.',
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          testName: {
-            type: Type.STRING,
-            description: 'e.g. Serum Creatinine, SGPT (ALT), HbA1c, RBS, Hemoglobin.',
-          },
-          value: {
-            type: Type.STRING,
-            description: 'Numeric value as string, e.g. "1.6", "7.4".',
-          },
-          unit: {
-            type: Type.STRING,
-            description: 'Unit such as mg/dL, U/L, %, g/dL, mmol/L.',
-          },
-          flag: {
-            type: Type.STRING,
-            description: 'One of: NORMAL, HIGH, LOW, CRITICAL.',
-          },
-          clinicalNoteBn: {
-            type: Type.STRING,
-            description: 'Plain Bangla explanation of what this lab value means for drug safety.',
-          },
-          clinicalNoteEn: {
-            type: Type.STRING,
-            description: 'Plain English explanation of what this lab value means for drug safety.',
-          },
-        },
-        required: ['testName', 'value', 'unit', 'flag', 'clinicalNoteBn', 'clinicalNoteEn'],
-      },
-    },
-    structuredSymptoms: {
-      type: Type.OBJECT,
-      properties: {
-        normalizedSymptoms: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-          description: 'Normalized clinical symptoms extracted from text, voice, or C/C margin.',
-        },
-        voiceTranscriptBangla: {
-          type: Type.STRING,
-          description: 'Bangla transcription if voice audio was provided.',
-        },
-        doctorDiagnosisOnPad: {
-          type: Type.STRING,
-          description: 'Diagnosis (Dx) or clinical impression written on the prescription pad.',
-        },
-      },
-      required: ['normalizedSymptoms'],
-    },
-    triage: {
-      type: Type.OBJECT,
-      properties: {
-        possibleConditionCategories: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              nameBn: { type: Type.STRING },
-              nameEn: { type: Type.STRING },
-              probabilityNoteBn: { type: Type.STRING },
-              probabilityNoteEn: { type: Type.STRING },
-            },
-            required: ['nameBn', 'nameEn', 'probabilityNoteBn', 'probabilityNoteEn'],
-          },
-        },
-        recommendedSpecialistBn: { type: Type.STRING },
-        recommendedSpecialistEn: { type: Type.STRING },
-        urgencyLevel: {
-          type: Type.STRING,
-          description: 'One of: ROUTINE, SOON, URGENT_ER',
-        },
-        questionsForDoctorBn: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
-        questionsForDoctorEn: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
-      },
-      required: [
-        'possibleConditionCategories',
-        'recommendedSpecialistBn',
-        'recommendedSpecialistEn',
-        'urgencyLevel',
-        'questionsForDoctorBn',
-        'questionsForDoctorEn',
-      ],
-    },
-  },
-  required: ['prescribedDrugs', 'dispensedStrips', 'labBiomarkers', 'structuredSymptoms'],
-};
 
 const BANGLA_DIGIT_MAP: Record<string, string> = {
   '০': '0',
@@ -1045,7 +838,8 @@ function buildFallbackExtraction(
  */
 export async function extractMultimodalMedicalData(
   payload: VerificationRequestPayload,
-  thinkingLevel: AdaptiveThinkingLevel = 'medium'
+  thinkingLevel: AdaptiveThinkingLevel = 'medium',
+  options?: { extractOnly?: boolean }
 ): Promise<MultimodalExtractionResult> {
   const defaultPrimaryModel =
     getModelRotationQueue()[0] || 'gemini-4-hydrogen';
@@ -1054,6 +848,8 @@ export async function extractMultimodalMedicalData(
     return buildFallbackExtraction(payload, defaultPrimaryModel);
   }
 
+  const uiLang = resolveUiLanguage(payload.uiLang, payload.language);
+  const extractOnly = Boolean(options?.extractOnly);
   const parts: Array<Record<string, unknown>> = [];
 
   for (const img of payload.images || []) {
@@ -1080,24 +876,23 @@ export async function extractMultimodalMedicalData(
     payload.profile.isPregnantOrLactating || payload.profile.pregnancyOrLactation
   );
 
-  const promptText = `Analyze all attached medical images (Bangladeshi Doctor's Prescription, Physical Medicine Foil Strips/Blisters, and/or Diagnostic Lab Reports), any attached Bangla/Banglish voice audio, and the patient context below.
+  // Static instructions & brand lexicon live in systemInstruction for prefix caching;
+  // dynamic patient profile and symptom text appear strictly at the end.
+  const outputLanguageDirective =
+    uiLang === 'bn'
+      ? 'Write all patient-facing notes, explanations, and doctor questions ONLY in natural Bangla (বাংলা).'
+      : 'Write all patient-facing notes, explanations, and doctor questions ONLY in plain English.';
+
+  const promptText = `${outputLanguageDirective}
+Extract all readable medicines from any prescription pad or physical strip/box${extractOnly ? '' : ', plus any lab values and triage guidance when symptoms or lab reports are present'}. Never guess half-cut or blurry items; mark them unclear while extracting all legible medicines.
 
 PATIENT CONTEXT:
 - Name: ${payload.profile.name}, Age: ${payload.profile.age}, Gender: ${payload.profile.gender}
 - Chronic Conditions: ${payload.profile.chronicConditions.join(', ') || 'None'}
 - Known Allergies: ${payload.profile.allergies.join(', ') || 'None'}
-- Additional Health Condition Notes: ${payload.profile.healthNotes || 'None'}
+- Health Notes: ${payload.profile.healthNotes || 'None'}
 - Pregnant/Lactating: ${isPregnant ? 'Yes' : 'No'}
-- Patient Symptom / Query Text: "${payload.symptomText || 'None provided'}"
-
-EXECUTION CHECKLIST:
-1. Decode Rx handwriting using the Left-Margin Clinical Prior (C/C, O/E, Dx, Adv) + Numeric Strength + Dosing Schedule.
-2. Apply the Bangladeshi DGDA Brand Lexicon (Napa, Napa Extend 665, Ace XR, Sergel, Maxpro, Seclo, Pantonix, Finix, Monas, M-Kast, Fexo, Alatrol, Tofen, Zimax, Azithrocin, Azin, Cef-3, Kilbac, Torad, Rolac, Tori, Napro-A Plus, Bizoran, Camlosart, Bislol, Amaryl, Secrin, Comet, Tryptin, Fluga, Motigut, Omidon, Coralcal-D, Neuro-B) and NEVER guess Western brands.
-3. Enforce LASA disambiguation for Seclo 20 vs Secrin 2, Monas 10 vs Motigut 10, and Torad 10 vs Tryptin 10.
-4. Normalize Bangla numerals (১+০+১ -> 1+0+1) and clinical shorthands (OD, BD, TDS, HS, a/c, p/c, খাবার আগে/পরে, চলবে).
-5. For physical foil strips, extract both brandNameOnStrip and genericNamePrintedOnStrip + strengthOnStrip. Never guess half-cut brand names or blurry handwriting—set isCutOrUnclear: true and visualConfidence < 0.78 on any unclear item while still extracting all readable medicines.
-6. Verify whether the uploaded image(s) actually show a prescription, medicine strip, medical report, or physical symptom. If the image is unrelated (e.g., selfie, scenery, blank page), set isIrrelevantPhoto: true and leave prescribedDrugs/dispensedStrips empty.
-7. Populate triage whenever symptoms or lab biomarkers are present.`;
+- Query Text: "${payload.symptomText || 'None provided'}"`;
 
   parts.push({ text: promptText });
 
@@ -1112,26 +907,125 @@ EXECUTION CHECKLIST:
         config: {
           systemInstruction: BANGLADESHI_CLINICAL_SYSTEM_PROMPT,
           responseMimeType: 'application/json',
-          responseSchema: EXTRACTION_RESPONSE_SCHEMA,
+          responseSchema: buildExtractionResponseSchema(uiLang, extractOnly),
         },
       });
 
     let prescribedDrugs: ExtractedPrescriptionDrug[] = parsed.prescribedDrugs.map(
-      (d) => ({
-        ...normalizeExtractedDrugFields(d as ExtractedPrescriptionDrug),
-        isCutOrUnclear: Boolean(d.isCutOrUnclear || d.visualConfidence < 0.82),
-      })
+      (d) => {
+        const scheduleCandidate = d.scheduleRaw || d.frequencyRaw || '1+0+1';
+        const mealCandidate = (d.mealTiming ||
+          d.mealInstructionRaw ||
+          'after_meal') as ExtractedPrescriptionDrug['mealTiming'];
+        return {
+          ...normalizeExtractedDrugFields({
+            brandNameRaw: d.brandNameRaw,
+            genericHint: d.genericHint,
+            strengthRaw: d.strengthRaw,
+            dosageForm: d.dosageForm,
+            scheduleRaw: scheduleCandidate,
+            mealTiming: mealCandidate,
+            durationRaw: d.durationRaw || undefined,
+            visualConfidence: d.visualConfidence,
+            isCutOrUnclear: d.isCutOrUnclear,
+          }),
+          isCutOrUnclear: Boolean(d.isCutOrUnclear || d.visualConfidence < 0.82),
+        };
+      }
     );
     const dispensedStrips = parsed.dispensedStrips.map((s) => ({
       ...s,
       isCutOrUnclear: Boolean(s.isCutOrUnclear || s.visualConfidence < 0.82),
     }));
 
+    const mappedLabBiomarkers = Array.isArray(parsed.labBiomarkers)
+      ? parsed.labBiomarkers.map((l) => {
+          const localizedNote =
+            l.clinicalNote ||
+            (uiLang === 'bn' ? l.clinicalNoteBn : l.clinicalNoteEn) ||
+            '';
+          return {
+            testName: l.testName,
+            value: l.value,
+            unit: l.unit,
+            flag: l.flag,
+            clinicalNoteBn:
+              uiLang === 'bn'
+                ? localizedNote
+                : l.clinicalNoteBn || localizedNote,
+            clinicalNoteEn:
+              uiLang === 'en'
+                ? localizedNote
+                : l.clinicalNoteEn || localizedNote,
+          };
+        })
+      : [];
+
+    const mappedTriage = parsed.triage
+      ? {
+          possibleConditionCategories: (
+            parsed.triage.possibleConditionCategories || []
+          ).map((c) => {
+            const localizedName =
+              c.name || (uiLang === 'bn' ? c.nameBn : c.nameEn) || '';
+            const localizedProb =
+              c.probabilityNote ||
+              (uiLang === 'bn' ? c.probabilityNoteBn : c.probabilityNoteEn) ||
+              '';
+            return {
+              nameBn: uiLang === 'bn' ? localizedName : c.nameBn || localizedName,
+              nameEn: uiLang === 'en' ? localizedName : c.nameEn || localizedName,
+              probabilityNoteBn:
+                uiLang === 'bn'
+                  ? localizedProb
+                  : c.probabilityNoteBn || localizedProb,
+              probabilityNoteEn:
+                uiLang === 'en'
+                  ? localizedProb
+                  : c.probabilityNoteEn || localizedProb,
+            };
+          }),
+          recommendedSpecialistBn:
+            uiLang === 'bn'
+              ? parsed.triage.recommendedSpecialist ||
+                parsed.triage.recommendedSpecialistBn ||
+                'মেডিসিন বিশেষজ্ঞ'
+              : parsed.triage.recommendedSpecialistBn ||
+                parsed.triage.recommendedSpecialist ||
+                'মেডিসিন বিশেষজ্ঞ',
+          recommendedSpecialistEn:
+            uiLang === 'en'
+              ? parsed.triage.recommendedSpecialist ||
+                parsed.triage.recommendedSpecialistEn ||
+                'Internal Medicine Specialist'
+              : parsed.triage.recommendedSpecialistEn ||
+                parsed.triage.recommendedSpecialist ||
+                'Internal Medicine Specialist',
+          urgencyLevel: parsed.triage.urgencyLevel,
+          questionsForDoctorBn:
+            uiLang === 'bn'
+              ? parsed.triage.questionsForDoctor.length > 0
+                ? parsed.triage.questionsForDoctor
+                : parsed.triage.questionsForDoctorBn
+              : parsed.triage.questionsForDoctorBn.length > 0
+                ? parsed.triage.questionsForDoctorBn
+                : parsed.triage.questionsForDoctor,
+          questionsForDoctorEn:
+            uiLang === 'en'
+              ? parsed.triage.questionsForDoctor.length > 0
+                ? parsed.triage.questionsForDoctor
+                : parsed.triage.questionsForDoctorEn
+              : parsed.triage.questionsForDoctorEn.length > 0
+                ? parsed.triage.questionsForDoctorEn
+                : parsed.triage.questionsForDoctor,
+        }
+      : undefined;
+
     const isIrrelevantPhoto = Boolean(
       parsed.isIrrelevantPhoto &&
         prescribedDrugs.length === 0 &&
         dispensedStrips.length === 0 &&
-        (!Array.isArray(parsed.labBiomarkers) || parsed.labBiomarkers.length === 0)
+        mappedLabBiomarkers.length === 0
     );
 
     // If Gemini didn't extract prescribedDrugs from text when user explicitly typed medicine names, merge them
@@ -1149,9 +1043,7 @@ EXECUTION CHECKLIST:
     return {
       prescribedDrugs,
       dispensedStrips,
-      labBiomarkers: Array.isArray(parsed.labBiomarkers)
-        ? parsed.labBiomarkers
-        : [],
+      labBiomarkers: mappedLabBiomarkers,
       structuredSymptoms: {
         normalizedSymptoms: Array.isArray(
           parsed.structuredSymptoms?.normalizedSymptoms
@@ -1163,7 +1055,7 @@ EXECUTION CHECKLIST:
         doctorDiagnosisOnPad:
           parsed.structuredSymptoms?.doctorDiagnosisOnPad || undefined,
       },
-      triage: parsed.triage || undefined,
+      triage: mappedTriage,
       isIrrelevantPhoto,
       modelUsed,
       imagesAnalyzed: (payload.images || []).length,

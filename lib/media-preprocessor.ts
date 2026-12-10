@@ -493,14 +493,13 @@ export async function compressMedicalImages(
   maxCount = 12
 ): Promise<CompressedImageItem[]> {
   const sliced = files.slice(0, maxCount);
-  const results: CompressedImageItem[] = [];
-  for (let i = 0; i < sliced.length; i++) {
-    const slotHint: UploadSlotType =
-      i === 0 ? 'PRESCRIPTION' : 'MEDICINE_STRIP';
-    const item = await compressMedicalImageFile(sliced[i], slotHint);
-    results.push(item);
-  }
-  return results;
+  return Promise.all(
+    sliced.map((file, i) => {
+      const slotHint: UploadSlotType =
+        i === 0 ? 'PRESCRIPTION' : 'MEDICINE_STRIP';
+      return compressMedicalImageFile(file, slotHint);
+    })
+  );
 }
 
 export async function captureFromNativeOrWebCamera(

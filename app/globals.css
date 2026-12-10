@@ -192,6 +192,45 @@
 }
 
 /* ============================================================================
+   MINIMAL ANIMATED BORDER FOR ACTIVE SHOP OPEN BUTTON
+   ============================================================================ */
+@keyframes shop-open-border-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.shop-open-border-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  aspect-ratio: 1 / 1;
+  background: conic-gradient(
+    from 0deg,
+    rgba(21, 127, 75, 0.25) 0deg,
+    rgba(21, 127, 75, 0.25) 235deg,
+    rgba(167, 243, 208, 0.85) 305deg,
+    rgba(255, 255, 255, 0.95) 335deg,
+    rgba(167, 243, 208, 0.5) 352deg,
+    rgba(21, 127, 75, 0.25) 360deg
+  );
+  animation: shop-open-border-spin 4.2s linear infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shop-open-border-ring {
+    animation: none;
+    background: linear-gradient(135deg, rgba(167, 243, 208, 0.75), rgba(21, 127, 75, 0.45));
+  }
+}
+
+/* ============================================================================
    CUSTOM SLIM SCROLLBARS (BLENDED WITH #F4F6F4 ON DESKTOP, HIDDEN ON MOBILE)
    ============================================================================ */
 * {
