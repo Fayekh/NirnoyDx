@@ -481,8 +481,8 @@ export default function VerifyMedicinePage() {
               <div className="space-y-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#E4EAE6] shadow-2xs">
                 <p className="block text-[13px] font-semibold tracking-tight text-[#111815]">
                   {language === 'bn'
-                    ? 'আপনার লক্ষণ?'
-                    : 'Your Symptoms?'}
+                    ? 'আপনার লক্ষণের সাথে ঔষধ মেলান'
+                    : 'Match the medicines with your symptoms'}
                 </p>
 
                 <VoiceSymptomBar
