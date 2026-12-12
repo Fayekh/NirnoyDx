@@ -15,6 +15,10 @@ import type {
   DispensingAuditItem,
   VerificationStatus,
 } from '@/types/medical';
+import {
+  isAnalyticsConsentAllowed,
+  trackRxEvent,
+} from '@/lib/analytics-ingest';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -509,6 +513,82 @@ export async function POST(req: NextRequest) {
       modelUsed: auditResponse.meta.modelUsed,
       timestamp: new Date().toISOString(),
     };
+
+    if (
+      !auditResponse.isIrrelevantPhoto &&
+      isAnalyticsConsentAllowed(req, body as Record<string, unknown>)
+    ) {
+      const profileRec = (payload.profile || {}) as unknown as Record<
+        string,
+        unknown
+      >;
+      const division =
+        typeof body.division === 'string'
+          ? body.division
+          : typeof profileRec.division === 'string'
+            ? profileRec.division
+            : typeof profileRec.city === 'string'
+              ? profileRec.city
+              : 'Dhaka';
+      const areaName =
+        typeof body.areaName === 'string'
+          ? body.areaName
+          : typeof profileRec.areaName === 'string'
+            ? profileRec.areaName
+            : division;
+      const patientAge =
+        typeof payload.profile?.age === 'number'
+          ? payload.profile.age
+          : undefined;
+      const patientSex =
+        typeof payload.profile?.gender === 'string'
+          ? payload.profile.gender
+          : undefined;
+
+      const globalSafetyFlag =
+        auditResponse.clinicalAlerts.length > 0
+          ? auditResponse.clinicalAlerts[0]?.severity || 'CLINICAL_ALERT'
+          : null;
+
+      for (const item of auditResponse.auditedMedicines) {
+        const prescribedBrand =
+          item.dbPrescribed?.brandName ||
+          item.prescribed?.brandNameRaw ||
+          '';
+        const dispensedBrand =
+          item.dbDispensed?.brandName ||
+          item.dispensed?.brandNameOnStrip ||
+          prescribedBrand;
+        const genericName =
+          item.dbDispensed?.genericName ||
+          item.dbPrescribed?.genericName ||
+          item.prescribed?.genericHint ||
+          item.dispensed?.genericNamePrintedOnStrip ||
+          '';
+
+        if (!prescribedBrand && !dispensedBrand && !genericName) {
+          continue;
+        }
+
+        const itemFlagged =
+          item.status === 'DOSAGE_MISMATCH' ||
+          item.status === 'WRONG_DRUG_LASA' ||
+          item.status === 'CLINICAL_CONTRAINDICATION' ||
+          item.status === 'DUPLICATE_GENERIC';
+
+        trackRxEvent({
+          division,
+          areaName,
+          age: patientAge,
+          sex: patientSex,
+          genericName,
+          prescribedBrand,
+          dispensedBrand,
+          hadSafetyFlag: itemFlagged || Boolean(globalSafetyFlag),
+          safetyFlagType: itemFlagged ? item.status : globalSafetyFlag,
+        });
+      }
+    }
 
     return NextResponse.json(unifiedResponse, { status: 200 });
   } catch (err: unknown) {

@@ -34,6 +34,11 @@ import {
   validateCombinedPayloadSize,
   FILE_TOO_LARGE_MESSAGE_EN,
 } from '@/lib/media-preprocessor';
+import {
+  classifySymptomCategory,
+  isAnalyticsConsentAllowed,
+  trackSymptomEvent,
+} from '@/lib/analytics-ingest';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -76,6 +81,99 @@ function getSupabaseServerClient() {
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false },
+  });
+}
+
+function detectOtcSelfMedication(
+  statementText: string,
+  result: ClinicalTriageResponsePayload
+): { hadOtcSelfMed: boolean; otcClass: string | null } {
+  const hpiRec = (result.hpiStructured || {}) as unknown as Record<
+    string,
+    unknown
+  >;
+  const combinedText = [
+    statementText,
+    typeof hpiRec.medicationsTried === 'string' ? hpiRec.medicationsTried : '',
+    typeof hpiRec.otcOrHerbalRemedies === 'string'
+      ? hpiRec.otcOrHerbalRemedies
+      : '',
+    typeof hpiRec.selfMedication === 'string' ? hpiRec.selfMedication : '',
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  if (/(napa|ace|paracetamol|প্যারাসিটামল|নাপা)/i.test(combinedText)) {
+    return { hadOtcSelfMed: true, otcClass: 'Antipyretic/Analgesic' };
+  }
+  if (/(sergel|maxpro|seclo|omeprazole|esomeprazole|antacid|গ্যাস্ট্রিক)/i.test(combinedText)) {
+    return { hadOtcSelfMed: true, otcClass: 'Acid Suppressant/Antacid' };
+  }
+  if (/(zimax|azithromycin|cefixime|cef-3|antibiotic|এন্টিবায়োটিক)/i.test(combinedText)) {
+    return { hadOtcSelfMed: true, otcClass: 'OTC Antibiotic' };
+  }
+  if (/(fexo|alatrol|cetirizine|monas|histacin|antihistamine)/i.test(combinedText)) {
+    return { hadOtcSelfMed: true, otcClass: 'Antihistamine' };
+  }
+  if (/(painkiller|nsaid|naproxen|ketorolac|ibuprofen|diclofenac|ব্যথার ঔষধ)/i.test(combinedText)) {
+    return { hadOtcSelfMed: true, otcClass: 'NSAID/Painkiller' };
+  }
+  if (/(pharmacy|otc|self-med|herbal|kabiraji|কবিরাজি|দোকান থেকে)/i.test(combinedText)) {
+    return { hadOtcSelfMed: true, otcClass: 'General OTC/Herbal' };
+  }
+  return { hadOtcSelfMed: false, otcClass: null };
+}
+
+function emitSymptomAnalyticsIfComplete(
+  req: NextRequest,
+  body: ClinicalTriageRequestPayload,
+  memberProfile: ReturnType<typeof normalizeToMemberProfile>,
+  statementText: string,
+  result: ClinicalTriageResponsePayload
+): void {
+  if (!result.isComplete) return;
+  const rawBody = body as unknown as Record<string, unknown>;
+  if (!isAnalyticsConsentAllowed(req, rawBody)) return;
+
+  const homeDivision =
+    typeof rawBody.homeDivision === 'string'
+      ? rawBody.homeDivision
+      : memberProfile.preferredDivision || 'Dhaka';
+  const searchedDivision =
+    typeof rawBody.searchedDivision === 'string'
+      ? rawBody.searchedDivision
+      : typeof rawBody.targetDivision === 'string'
+        ? rawBody.targetDivision
+        : homeDivision;
+  const areaName =
+    typeof rawBody.areaName === 'string'
+      ? rawBody.areaName
+      : memberProfile.backgroundVault?.city || homeDivision;
+
+  const complaintsJoined = [
+    statementText,
+    ...(result.chiefComplaints || []).map((c) => c.symptom || ''),
+  ].join(' ');
+
+  const recommendedSpecialty =
+    result.caseSheet?.triageOutput?.recommendedSpecialtyTitleEn || 'Medicine';
+  const triageUrgency = result.caseSheet?.triageOutput?.urgency || 'GREEN';
+  const otcInfo = detectOtcSelfMedication(statementText, result);
+
+  trackSymptomEvent({
+    homeDivision,
+    searchedDivision,
+    areaName,
+    age: memberProfile.age,
+    sex: memberProfile.gender || memberProfile.sex,
+    symptomCategory: classifySymptomCategory(
+      complaintsJoined,
+      recommendedSpecialty
+    ),
+    triageUrgency,
+    recommendedSpecialty,
+    hadOtcSelfMed: otcInfo.hadOtcSelfMed,
+    otcClass: otcInfo.otcClass,
   });
 }
 
@@ -123,25 +221,41 @@ export async function POST(req: NextRequest) {
     // If Red-Flag Short-Circuit triggered on Round 0 and there are no photos/video/audio to inspect, return immediately
     if (deterministicResult.redFlagShortCircuit && !hasMultimodalInputs) {
       const modelUsed = deterministicResult.modelUsed || primaryDefaultModel;
+      const responsePayload = {
+        ...deterministicResult,
+        modelUsed,
+      };
+      emitSymptomAnalyticsIfComplete(
+        req,
+        body,
+        memberProfile,
+        statementText,
+        responsePayload
+      );
       console.log(
         `[clinical-triage] model=${modelUsed} mode=red-flag-short-circuit round=${body.currentRound ?? 0} responseMs=${Date.now() - requestStartedAt}`
       );
-      return NextResponse.json({
-        ...deterministicResult,
-        modelUsed,
-      });
+      return NextResponse.json(responsePayload);
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
       const modelUsed = deterministicResult.modelUsed || primaryDefaultModel;
+      const responsePayload = {
+        ...deterministicResult,
+        modelUsed,
+      };
+      emitSymptomAnalyticsIfComplete(
+        req,
+        body,
+        memberProfile,
+        statementText,
+        responsePayload
+      );
       console.log(
         `[clinical-triage] model=${modelUsed} mode=deterministic-no-key round=${body.currentRound ?? 0} responseMs=${Date.now() - requestStartedAt}`
       );
-      return NextResponse.json({
-        ...deterministicResult,
-        modelUsed,
-      });
+      return NextResponse.json(responsePayload);
     }
 
     const uiLang = resolveUiLanguage(body.uiLang, body.language);
@@ -525,6 +639,14 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
         modelUsed,
       };
 
+      emitSymptomAnalyticsIfComplete(
+        req,
+        body,
+        memberProfile,
+        statementText,
+        finalResult
+      );
+
       console.log(
         `[clinical-triage] model=${modelUsed} uiLang=${uiLang} thinkingLevel=${thinkingLevel} round=${body.currentRound ?? 0} isComplete=${finalIsComplete} modelMs=${Date.now() - modelStartedAt} responseMs=${Date.now() - requestStartedAt}`
       );
@@ -532,13 +654,21 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
     } catch (err) {
       const fallbackModel =
         deterministicResult.modelUsed || primaryDefaultModel;
+      const fallbackPayload = {
+        ...deterministicResult,
+        modelUsed: fallbackModel,
+      };
+      emitSymptomAnalyticsIfComplete(
+        req,
+        body,
+        memberProfile,
+        statementText,
+        fallbackPayload
+      );
       console.log(
         `[clinical-triage] model=${fallbackModel} thinkingLevel=${thinkingLevel} mode=deterministic-fallback round=${body.currentRound ?? 0} responseMs=${Date.now() - requestStartedAt} reason=${err instanceof Error ? err.message : 'unknown'}`
       );
-      return NextResponse.json({
-        ...deterministicResult,
-        modelUsed: fallbackModel,
-      });
+      return NextResponse.json(fallbackPayload);
     }
   } catch {
     return NextResponse.json(

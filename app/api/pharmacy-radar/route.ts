@@ -21,6 +21,11 @@ import {
   type PublicPharmacy,
   type RadarPharmacyItem,
 } from '@/lib/pharmacy-radar-engine';
+import {
+  isAnalyticsConsentAllowed,
+  resolvePharmacyCoarseLocation,
+  trackStockEvent,
+} from '@/lib/analytics-ingest';
 
 export const dynamic = 'force-dynamic';
 
@@ -738,6 +743,38 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      if (
+        updatedRows.length > 0 &&
+        isAnalyticsConsentAllowed(req, body as Record<string, unknown>)
+      ) {
+        const partnerPharm =
+          Array.from(pharmaciesStore.values()).find(
+            (p) => p.partner_code.toUpperCase() === partnerCode
+          ) ||
+          (updatedRows[0]?.pharmacy_id
+            ? pharmaciesStore.get(updatedRows[0].pharmacy_id)
+            : undefined);
+        const pharmLoc = resolvePharmacyCoarseLocation(
+          partnerPharm
+            ? {
+                address: partnerPharm.address,
+                lat: partnerPharm.lat,
+                lng: partnerPharm.lng,
+              }
+            : undefined
+        );
+        for (const row of updatedRows) {
+          trackStockEvent({
+            division: pharmLoc.division,
+            areaName: pharmLoc.areaName,
+            brandName: row.brand_name_snapshot,
+            genericName: row.generic_name_snapshot,
+            strength: row.strength_snapshot,
+            stockStatus: row.status,
+          });
+        }
+      }
+
       return NextResponse.json({
         rows: updatedRows,
         stockStatuses: updatedRows,
@@ -1065,6 +1102,34 @@ export async function POST(req: NextRequest) {
         }
 
         stockStore.set(updatedRow.id, updatedRow);
+      }
+
+      if (
+        updatedRow &&
+        isAnalyticsConsentAllowed(req, body as Record<string, unknown>)
+      ) {
+        const partnerPharm =
+          matchedPartner ||
+          (updatedRow.pharmacy_id
+            ? pharmaciesStore.get(updatedRow.pharmacy_id)
+            : undefined);
+        const pharmLoc = resolvePharmacyCoarseLocation(
+          partnerPharm
+            ? {
+                address: partnerPharm.address,
+                lat: partnerPharm.lat,
+                lng: partnerPharm.lng,
+              }
+            : undefined
+        );
+        trackStockEvent({
+          division: pharmLoc.division,
+          areaName: pharmLoc.areaName,
+          brandName: updatedRow.brand_name_snapshot,
+          genericName: updatedRow.generic_name_snapshot,
+          strength: updatedRow.strength_snapshot,
+          stockStatus: updatedRow.status,
+        });
       }
 
       return NextResponse.json({
