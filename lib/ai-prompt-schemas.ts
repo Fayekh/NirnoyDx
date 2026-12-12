@@ -130,6 +130,21 @@ export function buildClinicalStepSchema(uiLang: UiLanguage): Schema {
         type: Type.STRING,
         description: 'Optional HPI clinical prose in standard medical English for the printable Doctor Case Sheet.',
       },
+      suspectedConditionGroup: {
+        type: Type.STRING,
+        description:
+          'Coarse clinical bucket for anonymized trends. Choose strictly one of: "Viral Fever / Infection", "Gastric / Acid Reflux", "Respiratory / Asthma", "Skin Allergy / Infection", "Heart / BP Related", "Urinary / Kidney", "Other".',
+      },
+      symptomPeakTime: {
+        type: Type.STRING,
+        description:
+          'When the patient explicitly stated symptoms occur or worsen. Choose strictly one of: "Morning", "Afternoon", "Evening", "Night", "Continuous", "Unspecified". NEVER guess from current clock time; use "Unspecified" if not mentioned.',
+      },
+      onsetBucket: {
+        type: Type.STRING,
+        description:
+          'How long the patient stated symptoms have lasted. Choose strictly one of: "<24h", "1-3d", "4-7d", ">7d", "Unknown".',
+      },
     },
     required: ['isComplete', 'redFlagShortCircuit', 'chiefComplaints'],
   };

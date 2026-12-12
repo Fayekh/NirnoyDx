@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   Database,
   Download,
+  Eye,
+  EyeOff,
   FileJson,
   Lock,
   LogOut,
@@ -18,11 +20,14 @@ import {
   buildExecutiveBriefPayload,
   buildSimulatedInsightsSnapshot,
   generateInsightsCsv,
+  type ActiveHealthNoticeRow,
   type DivisionFilter,
   type ExecutiveBriefResult,
   type InsightsSnapshot,
 } from '@/lib/insights-data';
 import {
+  ActiveHealthNoticesPanel,
+  ConditionTimingAndTrafficPanel,
   ExecutiveBriefCard,
   KpiStrip,
   SpecialistTravelGapPanel,
@@ -30,6 +35,7 @@ import {
   SubstitutionRadarPanel,
   SyndromicPulsePanel,
 } from '@/components/insights/insights-panels';
+import { InfoTooltip } from '@/components/insights/info-tooltip';
 
 type DataMode = 'LIVE' | 'SIMULATED';
 
@@ -43,7 +49,7 @@ function InsightsBrandMark() {
         <div className="text-lg tracking-tight text-[#111815]">
           <span className="font-bold">Nirnoy</span>
           <span className="font-normal text-[#133829]">Dx</span>
-          <span className="ml-2 rounded-full bg-[#EAF0EC] px-2.5 py-0.5 text-[11px] font-semibold text-[#133829]">
+          <span className="ml-2 rounded-md bg-[#EAF0EC] px-2 py-0.5 text-[11px] font-semibold text-[#133829]">
             Insights
           </span>
         </div>
@@ -69,6 +75,7 @@ export default function InsightsPortalPage() {
   const [authenticated, setAuthenticated] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
   const [passphrase, setPassphrase] = useState('');
+  const [showPassphrase, setShowPassphrase] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -83,6 +90,12 @@ export default function InsightsPortalPage() {
   const [rpcWarning, setRpcWarning] = useState<string | null>(null);
   const [loadedLiveKey, setLoadedLiveKey] = useState<string>('');
   const [refreshingViews, setRefreshingViews] = useState(false);
+  const [disablingNoticeId, setDisablingNoticeId] = useState<string | null>(
+    null
+  );
+  const [disabledSimNoticeIds, setDisabledSimNoticeIds] = useState<string[]>(
+    []
+  );
 
   const [briefState, setBriefState] = useState<{
     key: string;
@@ -99,10 +112,23 @@ export default function InsightsPortalPage() {
   const brief = briefState.key === filterKey ? briefState.result : null;
   const briefError = briefState.key === filterKey ? briefState.error : null;
 
-  const simulatedSnapshot = useMemo(
-    () => buildSimulatedInsightsSnapshot(division),
-    [division]
-  );
+  const simulatedSnapshot = useMemo(() => {
+    const base = buildSimulatedInsightsSnapshot(division);
+    if (disabledSimNoticeIds.length === 0) return base;
+    return {
+      ...base,
+      activeHealthNotices: base.activeHealthNotices.map((notice) =>
+        disabledSimNoticeIds.includes(notice.id)
+          ? {
+              ...notice,
+              status: 'ADMIN_DISABLED' as const,
+              isAdminOverride: true,
+              reasoning: 'Disabled manually by portal admin.',
+            }
+          : notice
+      ),
+    };
+  }, [division, disabledSimNoticeIds]);
 
   const activeSnapshot: InsightsSnapshot | null =
     dataMode === 'SIMULATED' ? simulatedSnapshot : liveSnapshot;
@@ -221,10 +247,11 @@ export default function InsightsPortalPage() {
       }
 
       setPassphrase('');
+      setShowPassphrase(false);
       setSetupRequired(false);
       setAuthenticated(true);
     } catch {
-      setAuthError('Unable to verify passphrase. Try again.');
+      setAuthError('Unable to verify access pass. Try again.');
     } finally {
       setAuthSubmitting(false);
     }
@@ -245,6 +272,7 @@ export default function InsightsPortalPage() {
       setLoadedLiveKey('');
       setBriefState({ key: '', result: null, error: null });
       setPassphrase('');
+      setShowPassphrase(false);
       setAuthError(null);
     }
   };
@@ -282,9 +310,59 @@ export default function InsightsPortalPage() {
       setLiveConnected(Boolean(data.liveConnected));
       setRpcWarning(data.rpcWarning || null);
     } catch {
-      setRpcWarning('Unable to refresh materialized views.');
+      setRpcWarning('Unable to refresh live summaries.');
     } finally {
       setRefreshingViews(false);
+    }
+  };
+
+  const handleDisableNotice = async (notice: ActiveHealthNoticeRow) => {
+    if (disablingNoticeId) return;
+
+    if (dataMode === 'SIMULATED') {
+      setDisabledSimNoticeIds((prev) =>
+        prev.includes(notice.id) ? prev : [...prev, notice.id]
+      );
+      return;
+    }
+
+    setDisablingNoticeId(notice.id);
+    setRpcWarning(null);
+    try {
+      const res = await fetch('/api/insights', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          action: 'DISABLE_NOTICE',
+          division: notice.division,
+          symptomCategory: notice.symptomCategory,
+          filterDivision: division,
+          demoThreshold,
+        }),
+      });
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      const data = (await res.json()) as {
+        snapshot?: InsightsSnapshot;
+        error?: string;
+      };
+      if (!res.ok) {
+        setRpcWarning(data.error || 'Unable to disable notice right now.');
+        return;
+      }
+      if (data.snapshot) {
+        setLiveSnapshot(data.snapshot);
+      }
+    } catch {
+      setRpcWarning('Unable to disable notice right now.');
+    } finally {
+      setDisablingNoticeId(null);
     }
   };
 
@@ -372,7 +450,7 @@ export default function InsightsPortalPage() {
 
       {!authChecked ? (
         <main className="flex min-h-screen items-center justify-center p-6">
-          <div className="rounded-3xl border border-[#E4EAE6] bg-white px-8 py-6 text-sm font-medium text-[#53645C]">
+          <div className="rounded-xl border border-[#E4EAE6] bg-white px-8 py-6 text-sm font-medium text-[#53645C]">
             Checking session...
           </div>
         </main>
@@ -383,54 +461,51 @@ export default function InsightsPortalPage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22 }}
             aria-label="Insights Portal Sign In"
-            className="w-full max-w-md rounded-3xl border border-[#E4EAE6] bg-white p-7 sm:p-8"
+            className="w-full max-w-md rounded-xl border border-[#E4EAE6] bg-white p-7 sm:p-8"
           >
             <InsightsBrandMark />
 
-            <h1 className="mt-6 whitespace-pre-line text-[30px] font-bold leading-[1.12] tracking-tight text-[#111815]">
+            <p className="mt-5 text-sm font-medium text-[#53645C]">
               {setupRequired
-                ? 'Set portal\naccess passphrase.'
-                : 'Authorized\nmarket insights.'}
-            </h1>
-            <p className="mt-2.5 text-sm leading-relaxed text-[#53645C]">
-              {setupRequired
-                ? 'Create an initial passphrase (minimum 8 characters) to lock this portal session.'
-                : 'Enter your access passphrase to view anonymized Bangladesh dispensing, stock, and syndromic trends.'}
+                ? 'Set initial access pass (minimum 8 characters)'
+                : 'Enter access pass'}
             </p>
 
-            <form onSubmit={handleUnlock} className="mt-6 space-y-4">
-              <div>
-                <label
-                  htmlFor="insights-passphrase"
-                  className="mb-1.5 block text-xs font-semibold text-[#133829]"
+            <form onSubmit={handleUnlock} className="mt-4 space-y-4">
+              <div className="relative">
+                <Lock
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#53645C]"
+                  aria-hidden="true"
+                />
+                <input
+                  id="insights-passphrase"
+                  aria-label="Access pass"
+                  type={showPassphrase ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={passphrase}
+                  onChange={(e) => setPassphrase(e.target.value)}
+                  className="w-full rounded-lg border border-[#D5DFDA] bg-[#F4F6F4] py-3 pl-10 pr-11 text-sm text-[#111815] outline-none transition-colors focus:border-[#133829] focus:bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassphrase((prev) => !prev)}
+                  aria-label={
+                    showPassphrase ? 'Hide access pass' : 'Show access pass'
+                  }
+                  className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-[#53645C] transition-colors hover:bg-[#EAF0EC] hover:text-[#133829]"
                 >
-                  {setupRequired ? 'New Passphrase' : 'Access Passphrase'}
-                </label>
-                <div className="relative">
-                  <Lock
-                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#53645C]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="insights-passphrase"
-                    type="password"
-                    autoComplete="current-password"
-                    value={passphrase}
-                    onChange={(e) => setPassphrase(e.target.value)}
-                    placeholder={
-                      setupRequired
-                        ? 'At least 8 characters'
-                        : 'Enter passphrase'
-                    }
-                    className="w-full rounded-2xl border border-[#D5DFDA] bg-[#F4F6F4] py-3 pl-10 pr-4 text-sm text-[#111815] outline-none transition-colors placeholder:text-[#7C8C84] focus:border-[#133829] focus:bg-white"
-                  />
-                </div>
+                  {showPassphrase ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
               </div>
 
               {authError && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-2xl border border-[#F5C2C2] bg-[#FDE2E2] px-3.5 py-2.5 text-xs font-medium text-[#9B2C2C]"
+                  className="flex items-start gap-2 rounded-lg border border-[#F5C2C2] bg-[#FDE2E2] px-3.5 py-2.5 text-xs font-medium text-[#9B2C2C]"
                 >
                   <AlertTriangle
                     className="mt-0.5 h-3.5 w-3.5 shrink-0"
@@ -443,13 +518,13 @@ export default function InsightsPortalPage() {
               <button
                 type="submit"
                 disabled={!passphrase.trim() || authSubmitting}
-                className="w-full rounded-2xl bg-[#133829] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1B4B38] disabled:cursor-not-allowed disabled:bg-[#DCE2DF] disabled:text-[#53645C]"
+                className="w-full cursor-pointer rounded-lg bg-[#133829] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1B4B38] disabled:cursor-not-allowed disabled:bg-[#DCE2DF] disabled:text-[#53645C]"
               >
                 {authSubmitting
                   ? 'Verifying...'
                   : setupRequired
-                    ? 'Set Passphrase & Open'
-                    : 'Unlock Portal'}
+                    ? 'Set Pass & Open'
+                    : 'Open Portal'}
               </button>
             </form>
           </motion.section>
@@ -463,38 +538,44 @@ export default function InsightsPortalPage() {
 
               <div className="flex flex-wrap items-center gap-2">
                 {/* Mode Switcher */}
-                <div
-                  role="group"
-                  aria-label="Data Mode"
-                  className="inline-flex rounded-full border border-[#E4EAE6] bg-white p-1"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setDataMode('LIVE')}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                      dataMode === 'LIVE'
-                        ? 'bg-[#133829] text-white'
-                        : 'text-[#53645C] hover:text-[#111815]'
-                    }`}
+                <div className="inline-flex items-center gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Data Mode"
+                    className="inline-flex rounded-lg border border-[#E4EAE6] bg-white p-1"
                   >
-                    <Database className="h-3.5 w-3.5" aria-hidden="true" />
-                    Live Database
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDataMode('SIMULATED')}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                      dataMode === 'SIMULATED'
-                        ? 'bg-[#133829] text-white'
-                        : 'text-[#53645C] hover:text-[#111815]'
-                    }`}
-                  >
-                    <SlidersHorizontal
-                      className="h-3.5 w-3.5"
-                      aria-hidden="true"
-                    />
-                    Simulated 30-Day Scale
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setDataMode('LIVE')}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        dataMode === 'LIVE'
+                          ? 'bg-[#133829] text-white'
+                          : 'text-[#53645C] hover:text-[#111815]'
+                      }`}
+                    >
+                      <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                      Live Database
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDataMode('SIMULATED')}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        dataMode === 'SIMULATED'
+                          ? 'bg-[#133829] text-white'
+                          : 'text-[#53645C] hover:text-[#111815]'
+                      }`}
+                    >
+                      <SlidersHorizontal
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                      Simulated 30-Day Sample
+                    </button>
+                  </div>
+                  <InfoTooltip
+                    text="Switch between real anonymized counts from the live database and a 30-day simulated multi-division preview."
+                    label="About Data Mode"
+                  />
                 </div>
 
                 {/* Export Buttons */}
@@ -502,7 +583,7 @@ export default function InsightsPortalPage() {
                   type="button"
                   onClick={handleDownloadCsv}
                   disabled={!activeSnapshot}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E4EAE6] bg-white px-3.5 py-2 text-xs font-semibold text-[#133829] transition-colors hover:bg-[#EAF0EC] disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4EAE6] bg-white px-3 py-2 text-xs font-semibold text-[#133829] transition-colors hover:bg-[#EAF0EC] disabled:opacity-50"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
                   CSV
@@ -511,7 +592,7 @@ export default function InsightsPortalPage() {
                   type="button"
                   onClick={handleDownloadJson}
                   disabled={!activeSnapshot}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E4EAE6] bg-white px-3.5 py-2 text-xs font-semibold text-[#133829] transition-colors hover:bg-[#EAF0EC] disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4EAE6] bg-white px-3 py-2 text-xs font-semibold text-[#133829] transition-colors hover:bg-[#EAF0EC] disabled:opacity-50"
                 >
                   <FileJson className="h-3.5 w-3.5" aria-hidden="true" />
                   JSON
@@ -521,7 +602,7 @@ export default function InsightsPortalPage() {
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E4EAE6] bg-white px-3.5 py-2 text-xs font-semibold text-[#53645C] transition-colors hover:border-[#C53030]/40 hover:text-[#C53030]"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4EAE6] bg-white px-3 py-2 text-xs font-semibold text-[#53645C] transition-colors hover:border-[#C53030]/40 hover:text-[#C53030]"
                 >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   Sign Out
@@ -535,20 +616,20 @@ export default function InsightsPortalPage() {
             {dataMode === 'SIMULATED' && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E2C275] bg-[#FBF0D1] px-4 py-3 text-xs font-semibold text-[#7A450A]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2C275] bg-[#FBF0D1] px-4 py-3 text-xs font-semibold text-[#7A450A]"
               >
                 <span className="inline-flex items-center gap-2">
                   <AlertTriangle
                     className="h-4 w-4 shrink-0 text-[#B46914]"
                     aria-hidden="true"
                   />
-                  SIMULATED MULTI-DIVISION SAMPLE — Illustrating 25,000+ monthly
-                  events across 8 divisions
+                  SIMULATED 30-DAY SAMPLE — Illustrating 25,000+ monthly events
+                  across 8 Bangladesh divisions
                 </span>
                 <button
                   type="button"
                   onClick={() => setDataMode('LIVE')}
-                  className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#133829] border border-[#E2C275] hover:bg-[#FAFBF9]"
+                  className="cursor-pointer rounded-md border border-[#E2C275] bg-white px-3 py-1 text-xs font-semibold text-[#133829] hover:bg-[#FAFBF9]"
                 >
                   Return to Live Database
                 </button>
@@ -556,10 +637,10 @@ export default function InsightsPortalPage() {
             )}
 
             {/* Editorial Heading + Controls Bar */}
-            <section className="flex flex-col gap-4 rounded-3xl border border-[#E4EAE6] bg-white p-5 sm:p-6">
+            <section className="flex flex-col gap-4 rounded-xl border border-[#E4EAE6] bg-white p-5 sm:p-6">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <h1 className="text-[30px] font-bold leading-[1.12] tracking-tight text-[#111815] sm:text-[34px]">
+                  <h1 className="text-[28px] font-bold leading-[1.12] tracking-tight text-[#111815] sm:text-[32px]">
                     Bangladesh Health
                     <br />
                     Market Intelligence.
@@ -571,7 +652,7 @@ export default function InsightsPortalPage() {
 
                 {/* Filter & Privacy Controls */}
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <div className="flex items-center gap-2 rounded-2xl border border-[#E4EAE6] bg-[#F4F6F4] px-3 py-2">
+                  <div className="flex items-center gap-2 rounded-lg border border-[#E4EAE6] bg-[#F4F6F4] px-3 py-2">
                     <label
                       htmlFor="division-filter"
                       className="text-xs font-semibold text-[#53645C]"
@@ -597,38 +678,44 @@ export default function InsightsPortalPage() {
 
                   {dataMode === 'LIVE' && (
                     <>
-                      {/* Privacy Threshold Toggle */}
-                      <div
-                        role="group"
-                        aria-label="Privacy Threshold"
-                        className="inline-flex rounded-2xl border border-[#E4EAE6] bg-[#F4F6F4] p-1"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setDemoThreshold(false)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
-                            !demoThreshold
-                              ? 'bg-[#133829] text-white'
-                              : 'text-[#53645C] hover:text-[#111815]'
-                          }`}
+                      {/* Privacy Filter Toggle + Plain Tooltip */}
+                      <div className="inline-flex flex-wrap items-center gap-1.5">
+                        <div
+                          role="group"
+                          aria-label="Privacy Filter"
+                          className="inline-flex flex-wrap rounded-lg border border-[#E4EAE6] bg-[#F4F6F4] p-1"
                         >
-                          <ShieldCheck
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                          Production Privacy (k &gt;= 20)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDemoThreshold(true)}
-                          className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
-                            demoThreshold
-                              ? 'bg-[#B46914] text-white'
-                              : 'text-[#53645C] hover:text-[#111815]'
-                          }`}
-                        >
-                          Live Demo Threshold (k &gt;= 1)
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => setDemoThreshold(false)}
+                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                              !demoThreshold
+                                ? 'bg-[#133829] text-white'
+                                : 'text-[#53645C] hover:text-[#111815]'
+                            }`}
+                          >
+                            <ShieldCheck
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            Privacy Filter: Hide small groups (&lt;20)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDemoThreshold(true)}
+                            className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                              demoThreshold
+                                ? 'bg-[#B46914] text-white'
+                                : 'text-[#53645C] hover:text-[#111815]'
+                            }`}
+                          >
+                            Show all live entries (Demo)
+                          </button>
+                        </div>
+                        <InfoTooltip
+                          text="Hides any row with fewer than 20 cases so no individual person in a small area can ever be identified."
+                          label="About Privacy Filter"
+                        />
                       </div>
 
                       {/* Refresh Live Views */}
@@ -636,48 +723,46 @@ export default function InsightsPortalPage() {
                         type="button"
                         onClick={handleRefreshViews}
                         disabled={refreshingViews || loadingSnapshot}
-                        className="inline-flex items-center gap-1.5 rounded-2xl bg-[#133829] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#1B4B38] disabled:cursor-not-allowed disabled:bg-[#DCE2DF] disabled:text-[#53645C]"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#133829] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#1B4B38] disabled:cursor-not-allowed disabled:bg-[#DCE2DF] disabled:text-[#53645C]"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${refreshingViews ? 'animate-spin' : ''}`}
                           aria-hidden="true"
                         />
-                        {refreshingViews
-                          ? 'Refreshing...'
-                          : 'Refresh Live Views'}
+                        {refreshingViews ? 'Refreshing...' : 'Refresh Live Data'}
                       </button>
                     </>
                   )}
                 </div>
               </div>
 
-              {/* Amber Warning Badge for Live Demo Threshold */}
+              {/* Amber Warning Badge for Live Demo View */}
               {dataMode === 'LIVE' && demoThreshold && (
                 <div
                   role="status"
-                  className="inline-flex w-fit items-center gap-2 rounded-full border border-[#E2C275] bg-[#FBF0D1] px-3.5 py-1.5 text-xs font-semibold text-[#8A4F0B]"
+                  className="inline-flex w-fit items-center gap-2 rounded-md border border-[#E2C275] bg-[#FBF0D1] px-3 py-1.5 text-xs font-semibold text-[#8A4F0B]"
                 >
                   <AlertTriangle
                     className="h-3.5 w-3.5 text-[#B46914]"
                     aria-hidden="true"
                   />
-                  Low-volume demo verification mode — production enforces k
-                  &gt;= 20
+                  Demo view active — small groups under 20 are currently shown
+                  for verification
                 </div>
               )}
 
               {/* Live DB Notice if RPC unavailable */}
               {dataMode === 'LIVE' && !liveConnected && rpcWarning && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E4EAE6] bg-[#F4F6F4] px-4 py-2.5 text-xs text-[#53645C]">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4EAE6] bg-[#F4F6F4] px-4 py-2.5 text-xs text-[#53645C]">
                   <span>
-                    Live database views returned a notice: {rpcWarning}
+                    Live database notice: {rpcWarning}
                   </span>
                   <button
                     type="button"
                     onClick={() => setDataMode('SIMULATED')}
-                    className="font-semibold text-[#133829] underline underline-offset-2"
+                    className="cursor-pointer font-semibold text-[#133829] underline underline-offset-2"
                   >
-                    Open Simulated 30-Day Scale Preview
+                    Open Simulated 30-Day Sample
                   </button>
                 </div>
               )}
@@ -689,7 +774,7 @@ export default function InsightsPortalPage() {
                 {[1, 2, 3, 4].map((n) => (
                   <div
                     key={n}
-                    className="h-32 animate-pulse rounded-3xl border border-[#E4EAE6] bg-white p-5"
+                    className="h-32 animate-pulse rounded-xl border border-[#E4EAE6] bg-white p-5"
                   />
                 ))}
               </div>
@@ -719,6 +804,14 @@ export default function InsightsPortalPage() {
                   <SyndromicPulsePanel snapshot={activeSnapshot} />
                   <SpecialistTravelGapPanel snapshot={activeSnapshot} />
                 </div>
+
+                <ConditionTimingAndTrafficPanel snapshot={activeSnapshot} />
+
+                <ActiveHealthNoticesPanel
+                  notices={activeSnapshot.activeHealthNotices}
+                  disablingId={disablingNoticeId}
+                  onDisableNotice={handleDisableNotice}
+                />
               </motion.div>
             ) : null}
           </main>

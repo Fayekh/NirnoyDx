@@ -5,7 +5,10 @@ import {
   verifyInsightsSession,
   verifySameOriginOrAjax,
 } from '@/lib/insights-auth';
-import { getAnalyticsSupabaseAdmin } from '@/lib/analytics-ingest';
+import {
+  getAnalyticsSupabaseAdmin,
+  normalizeAnalyticsDivision,
+} from '@/lib/analytics-ingest';
 import {
   buildDeterministicExecutiveBrief,
   isValidDivisionFilter,
@@ -24,11 +27,12 @@ const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, private',
 };
 
-const ExecutiveBriefZodSchema = z.object({
+const AdaptiveBriefZodSchema = z.object({
+  style: z.enum(['sentences', 'bullets']).catch('bullets'),
+  summaryText: z.string().trim().max(480).optional().catch(undefined),
   bullets: z
-    .array(z.string().trim().min(10).max(360))
-    .min(1)
-    .max(3)
+    .array(z.string().trim().min(8).max(360))
+    .max(10)
     .catch([]),
 });
 
@@ -82,6 +86,19 @@ const CompactBriefRequestSchema = z.object({
       .max(6)
       .catch([]),
   }),
+  conditionTiming: z
+    .array(
+      z.object({
+        condition: z.string().max(80),
+        cases: z.number(),
+        peakTime: z.string().max(40),
+        onset: z.string().max(24),
+      })
+    )
+    .max(6)
+    .optional()
+    .catch([]),
+  peakAppTrafficSlot: z.string().max(40).nullable().optional().catch(null),
   topTravelGaps: z
     .array(
       z.object({
@@ -94,6 +111,13 @@ const CompactBriefRequestSchema = z.object({
     )
     .max(8)
     .catch([]),
+});
+
+const DisableNoticeRequestSchema = z.object({
+  division: z.string().trim().min(2).max(40),
+  symptomCategory: z.string().trim().min(1).max(80),
+  filterDivision: z.string().max(40).optional(),
+  demoThreshold: z.boolean().optional(),
 });
 
 async function fetchLiveSnapshotFromRpc(
@@ -263,7 +287,69 @@ export async function POST(req: NextRequest) {
   }
 
   // =========================================================================
-  // 2. action: "EXECUTIVE_BRIEF" -> 3-bullet summary from compact (<3 KB) snapshot
+  // 2. action: "DISABLE_NOTICE" -> Admin immediate notice takedown (48h TTL)
+  // =========================================================================
+  if (action === 'DISABLE_NOTICE') {
+    const parsedDisable = DisableNoticeRequestSchema.safeParse(body);
+    if (!parsedDisable.success) {
+      return NextResponse.json(
+        { error: 'Invalid notice parameters.' },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const noticeDivision = normalizeAnalyticsDivision(parsedDisable.data.division);
+    const symptomCategory = parsedDisable.data.symptomCategory;
+    const filterDivRaw = (parsedDisable.data.filterDivision || 'ALL').trim();
+    const filterDivision: DivisionFilter = isValidDivisionFilter(filterDivRaw)
+      ? filterDivRaw
+      : 'ALL';
+    const demoThreshold = Boolean(parsedDisable.data.demoThreshold);
+
+    const supabaseAdmin = getAnalyticsSupabaseAdmin();
+    if (!supabaseAdmin) {
+      return NextResponse.json(
+        { error: 'Service-role analytics connection is not configured.' },
+        { status: 503, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const { error: disableErr } = await supabaseAdmin.rpc(
+      'upsert_verified_health_notice',
+      {
+        p_division: noticeDivision,
+        p_symptom_category: symptomCategory,
+        p_status: 'ADMIN_DISABLED',
+        p_ttl_hours: 48,
+        p_is_admin_override: true,
+        p_reasoning: 'Disabled manually by portal admin.',
+      }
+    );
+
+    if (disableErr) {
+      return NextResponse.json(
+        { error: disableErr.message || 'Unable to disable notice.' },
+        { status: 500, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const refreshed = await fetchLiveSnapshotFromRpc(
+      filterDivision,
+      demoThreshold
+    );
+    return NextResponse.json(
+      {
+        ok: true,
+        disabled: { division: noticeDivision, symptomCategory },
+        snapshot: refreshed.snapshot,
+        liveConnected: refreshed.liveConnected,
+      },
+      { status: 200, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  // =========================================================================
+  // 3. action: "EXECUTIVE_BRIEF" -> Adaptive-length summary from compact (<3 KB) snapshot
   // =========================================================================
   if (action === 'EXECUTIVE_BRIEF') {
     const rawCompact = body.compactSnapshot;
@@ -285,7 +371,6 @@ export async function POST(req: NextRequest) {
 
     const compact = parsedInput.data;
 
-    // Build a deterministic fallback from the compact payload in case Gemini is unavailable
     const fallbackSnapshot: InsightsSnapshot = {
       kpis: compact.kpis,
       substitutionRadar: compact.topSubstitutions.map((s) => ({
@@ -330,6 +415,31 @@ export async function POST(req: NextRequest) {
         outOfDivisionSharePct: t.outSharePct,
         isOutOfDivision: t.from.toLowerCase() !== t.to.toLowerCase(),
       })),
+      conditionSymptomTiming: (compact.conditionTiming || []).map((c) => ({
+        conditionGroup: c.condition,
+        division: compact.division,
+        totalCases: c.cases,
+        dominantPeakTime: c.peakTime,
+        dominantOnsetBucket: c.onset,
+        peakCounts: {
+          morning: 0,
+          afternoon: 0,
+          evening: 0,
+          night: 0,
+          continuous: 0,
+          unspecified: 0,
+        },
+        onsetCounts: {
+          under24h: 0,
+          days1to3: 0,
+          days4to7: 0,
+          over7d: 0,
+          unknown: 0,
+        },
+        urgentSharePct: 0,
+      })),
+      searchTrafficSlots: [],
+      activeHealthNotices: [],
       meta: {
         mode: compact.mode,
         division: isValidDivisionFilter(compact.division)
@@ -357,18 +467,18 @@ export async function POST(req: NextRequest) {
     try {
       const prompt = [
         'You are a healthcare market analyst for Bangladesh.',
-        'Summarize the anonymized pre-aggregated snapshot below into exactly 3 concise executive bullets:',
-        '1) Top brand counter-substitution risk and safety flag signal.',
-        '2) Acute hyperlocal pharmacy stock-out hotspot.',
-        '3) Inter-division specialist travel demand gap.',
-        'Rules: Keep each bullet under 32 words, factual, numeric, and strictly grounded in the provided JSON. Do not mention AI, models, or software engineering.',
+        'Review the anonymized pre-aggregated snapshot JSON below and write a plain, factual summary whose length strictly matches what the data actually shows.',
+        'ADAPTIVE LENGTH RULES:',
+        '- If data volume is small or no meaningful trends stand out, set style to "sentences", write 1 to 2 crisp sentences in summaryText stating what is currently visible without padding or inventing takeaways, and leave bullets empty.',
+        '- If multiple real signals exist across counter substitution, medicine shortages, symptom timing/onset, app check-up hours, or specialist travel demand, set style to "bullets" and write as many concise bullets as needed (no fixed 3-bullet cap) to cover each genuine signal—then stop once real findings are covered.',
+        '- Never mention AI, models, algorithms, or software engineering. Keep every point numeric and grounded strictly in the JSON.',
         '',
         `AGGREGATED_SNAPSHOT_JSON=${JSON.stringify(compact)}`,
       ].join('\n');
 
       const aiPromise = generateValidatedJsonWithFallback({
         contents: prompt,
-        schema: ExecutiveBriefZodSchema,
+        schema: AdaptiveBriefZodSchema,
         thinkingLevel: 'low',
         timeoutMs: 5500,
         modelsOverride: [
@@ -380,12 +490,21 @@ export async function POST(req: NextRequest) {
           responseSchema: {
             type: Type.OBJECT,
             properties: {
+              style: {
+                type: Type.STRING,
+                description: '"sentences" for sparse data, or "bullets" for multiple real signals.',
+              },
+              summaryText: {
+                type: Type.STRING,
+                description: '1-2 concise sentences when style is "sentences".',
+              },
               bullets: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
+                description: 'Concise factual bullets when style is "bullets".',
               },
             },
-            required: ['bullets'],
+            required: ['style', 'bullets'],
           },
         },
       });
@@ -395,22 +514,37 @@ export async function POST(req: NextRequest) {
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000)),
       ]);
 
-      const validBullets = aiRes
-        ? aiRes.data.bullets.filter(Boolean).slice(0, 3)
-        : [];
-      if (validBullets.length >= 2) {
-        const result: ExecutiveBriefResult = {
-          bullets: validBullets,
-          generatedAt: new Date().toISOString(),
-          source: 'ai',
-        };
-        return NextResponse.json(result, {
-          status: 200,
-          headers: NO_STORE_HEADERS,
-        });
+      if (aiRes) {
+        const cleanBullets = aiRes.data.bullets.filter(Boolean);
+        if (aiRes.data.style === 'sentences' && aiRes.data.summaryText) {
+          const result: ExecutiveBriefResult = {
+            style: 'sentences',
+            summaryText: aiRes.data.summaryText,
+            bullets: [],
+            generatedAt: new Date().toISOString(),
+            source: 'ai',
+          };
+          return NextResponse.json(result, {
+            status: 200,
+            headers: NO_STORE_HEADERS,
+          });
+        }
+        if (cleanBullets.length >= 1) {
+          const result: ExecutiveBriefResult = {
+            style: cleanBullets.length === 1 ? 'sentences' : 'bullets',
+            summaryText: cleanBullets.length === 1 ? cleanBullets[0] : undefined,
+            bullets: cleanBullets.length === 1 ? [] : cleanBullets,
+            generatedAt: new Date().toISOString(),
+            source: 'ai',
+          };
+          return NextResponse.json(result, {
+            status: 200,
+            headers: NO_STORE_HEADERS,
+          });
+        }
       }
     } catch {
-      // Fall back cleanly to deterministic summary
+      // Fall back cleanly to deterministic adaptive summary
     }
 
     return NextResponse.json(deterministicBrief, {

@@ -80,12 +80,66 @@ export interface SpecialistTravelGapRow {
   isOutOfDivision: boolean;
 }
 
+export interface ConditionSymptomTimingRow {
+  conditionGroup: string;
+  division: string;
+  totalCases: number;
+  dominantPeakTime: string;
+  dominantOnsetBucket: string;
+  peakCounts: {
+    morning: number;
+    afternoon: number;
+    evening: number;
+    night: number;
+    continuous: number;
+    unspecified: number;
+  };
+  onsetCounts: {
+    under24h: number;
+    days1to3: number;
+    days4to7: number;
+    over7d: number;
+    unknown: number;
+  };
+  urgentSharePct: number;
+}
+
+export interface SearchTrafficSlotRow {
+  slotLabel: string;
+  slotOrder: number;
+  checkupCount: number;
+  sharePct: number;
+}
+
+export interface ActiveHealthNoticeRow {
+  id: string;
+  division: string;
+  symptomCategory: string;
+  status: 'APPROVED' | 'SUPPRESSED' | 'ADMIN_DISABLED';
+  confidence: 'HIGH' | 'MODERATE' | 'LOW';
+  headlineEn: string;
+  headlineBn: string;
+  precautionEn: string;
+  precautionBn: string;
+  reasoning: string;
+  zScore: number;
+  recent7dTotal: number;
+  activeDays7d: number;
+  distinctAreas7d: number;
+  updatedAt: string;
+  expiresAt?: string;
+  isAdminOverride: boolean;
+}
+
 export interface InsightsSnapshot {
   kpis: InsightsKpis;
   substitutionRadar: SubstitutionRadarRow[];
   stockoutHeatmap: StockoutHeatmapRow[];
   syndromicPulse: SyndromicPulseData;
   specialistTravelGap: SpecialistTravelGapRow[];
+  conditionSymptomTiming: ConditionSymptomTimingRow[];
+  searchTrafficSlots: SearchTrafficSlotRow[];
+  activeHealthNotices: ActiveHealthNoticeRow[];
   meta: {
     mode: 'LIVE' | 'SIMULATED';
     division: DivisionFilter;
@@ -97,6 +151,8 @@ export interface InsightsSnapshot {
 }
 
 export interface ExecutiveBriefResult {
+  style: 'sentences' | 'bullets';
+  summaryText?: string;
   bullets: string[];
   generatedAt: string;
   source: 'ai' | 'deterministic';
@@ -159,7 +215,7 @@ export function normalizeInsightsSnapshot(
   const root = asRecord(rawData);
   const kpiRaw = asRecord(root.kpis ?? root.summary ?? root.totals ?? root);
 
-  // 1. Counter Substitution Radar
+  // 1. Counter Substitution
   const rawSubList = asArray(
     root.substitution_radar ??
       root.substitutionRadar ??
@@ -202,7 +258,11 @@ export function normalizeInsightsSnapshot(
           ['prescribed_brand', 'prescribedBrand', 'brand_name'],
           'Unknown Brand'
         ),
-        division: pickString(row, ['division'], options.division === 'ALL' ? 'Dhaka' : options.division),
+        division: pickString(
+          row,
+          ['division'],
+          options.division === 'ALL' ? 'Dhaka' : options.division
+        ),
         totalRx,
         substitutedCount,
         substitutionRatePct,
@@ -218,7 +278,7 @@ export function normalizeInsightsSnapshot(
     })
     .sort((a, b) => b.substitutionRatePct - a.substitutionRatePct || b.totalRx - a.totalRx);
 
-  // 2. Hyperlocal Stock-Out & Shortage Heatmap
+  // 2. Medicine Shortages
   const rawStockList = asArray(
     root.stockout_heatmap ??
       root.stockoutHeatmap ??
@@ -264,7 +324,7 @@ export function normalizeInsightsSnapshot(
     })
     .sort((a, b) => b.shortageRatePct - a.shortageRatePct || b.outCount - a.outCount);
 
-  // 3. Syndromic Early-Warning Pulse
+  // 3. Symptom Trends
   const rawSyndromic =
     root.syndromic_pulse ?? root.syndromicPulse ?? root.symptom_pulse ?? root.symptom_trends;
   const dailyMap = new Map<string, SyndromicDailyPoint>();
@@ -301,7 +361,6 @@ export function normalizeInsightsSnapshot(
       'otcSelfMedCount',
     ]);
 
-    // Check if row is already pivoted by category
     const hasPivotedCategories =
       row.fever_infection !== undefined ||
       row.feverInfection !== undefined ||
@@ -422,7 +481,7 @@ export function normalizeInsightsSnapshot(
     }))
     .sort((a, b) => b.count - a.count);
 
-  // 4. Inter-Division Specialist Travel Gap
+  // 4. Doctor Travel Demand
   const rawTravelList = asArray(
     root.specialist_travel_gap ??
       root.specialistTravelGap ??
@@ -475,6 +534,244 @@ export function normalizeInsightsSnapshot(
       };
     })
     .sort((a, b) => b.searchCount - a.searchCount);
+
+  // 5A. Condition Patterns & Symptom Timing (condition_symptom_timing)
+  const rawConditionTiming = asArray(
+    root.condition_symptom_timing ??
+      root.conditionSymptomTiming ??
+      root.symptom_timing
+  );
+
+  const conditionTimingMap = new Map<string, ConditionSymptomTimingRow>();
+  for (const row of rawConditionTiming) {
+    const conditionGroup = pickString(
+      row,
+      ['suspected_condition_group', 'condition_group', 'conditionGroup'],
+      'Other'
+    );
+    const div = pickString(
+      row,
+      ['division', 'home_division'],
+      options.division === 'ALL' ? 'All Divisions' : options.division
+    );
+    const key = `${conditionGroup}::${div}`;
+    const totalCases = pickNumber(
+      row,
+      ['total_cases', 'case_count', 'event_count', 'total', 'count'],
+      0
+    );
+
+    const existing = conditionTimingMap.get(key) ?? {
+      conditionGroup,
+      division: div,
+      totalCases: 0,
+      dominantPeakTime: pickString(
+        row,
+        ['dominant_symptom_time', 'dominant_peak_time', 'symptom_peak_time', 'dominantPeakTime'],
+        'Unspecified'
+      ),
+      dominantOnsetBucket: pickString(
+        row,
+        ['dominant_onset_bucket', 'onset_bucket', 'dominantOnsetBucket'],
+        'Unknown'
+      ),
+      peakCounts: {
+        morning: 0,
+        afternoon: 0,
+        evening: 0,
+        night: 0,
+        continuous: 0,
+        unspecified: 0,
+      },
+      onsetCounts: {
+        under24h: 0,
+        days1to3: 0,
+        days4to7: 0,
+        over7d: 0,
+        unknown: 0,
+      },
+      urgentSharePct: pickNumber(row, ['urgent_share_pct', 'urgent_rate_pct', 'urgentSharePct']),
+    };
+
+    const morning = pickNumber(row, ['morning_count', 'morning']);
+    const afternoon = pickNumber(row, ['afternoon_count', 'afternoon']);
+    const evening = pickNumber(row, ['evening_count', 'evening']);
+    const night = pickNumber(row, ['night_count', 'night']);
+    const continuous = pickNumber(row, ['continuous_count', 'continuous']);
+    const unspecified = pickNumber(row, ['unspecified_count', 'unspecified']);
+
+    const hasPivotedPeak =
+      morning + afternoon + evening + night + continuous + unspecified > 0;
+
+    if (hasPivotedPeak) {
+      existing.peakCounts.morning += morning;
+      existing.peakCounts.afternoon += afternoon;
+      existing.peakCounts.evening += evening;
+      existing.peakCounts.night += night;
+      existing.peakCounts.continuous += continuous;
+      existing.peakCounts.unspecified += unspecified;
+    } else {
+      const peakLabel = pickString(row, ['symptom_peak_time', 'peak_time'], 'Unspecified').toLowerCase();
+      if (peakLabel === 'morning') existing.peakCounts.morning += totalCases;
+      else if (peakLabel === 'afternoon') existing.peakCounts.afternoon += totalCases;
+      else if (peakLabel === 'evening') existing.peakCounts.evening += totalCases;
+      else if (peakLabel === 'night') existing.peakCounts.night += totalCases;
+      else if (peakLabel === 'continuous') existing.peakCounts.continuous += totalCases;
+      else existing.peakCounts.unspecified += totalCases;
+    }
+
+    const u24 = pickNumber(row, ['under_24h_count', 'onset_lt24h', 'under24h']);
+    const d13 = pickNumber(row, ['days_1_3_count', 'onset_1_3d', 'days1to3']);
+    const d47 = pickNumber(row, ['days_4_7_count', 'onset_4_7d', 'days4to7']);
+    const o7 = pickNumber(row, ['over_7d_count', 'onset_gt7d', 'over7d']);
+    const unk = pickNumber(row, ['onset_unknown_count', 'unknown']);
+    const hasPivotedOnset = u24 + d13 + d47 + o7 + unk > 0;
+
+    if (hasPivotedOnset) {
+      existing.onsetCounts.under24h += u24;
+      existing.onsetCounts.days1to3 += d13;
+      existing.onsetCounts.days4to7 += d47;
+      existing.onsetCounts.over7d += o7;
+      existing.onsetCounts.unknown += unk;
+    } else {
+      const onsetLabel = pickString(row, ['onset_bucket', 'onsetBucket'], 'Unknown');
+      if (onsetLabel === '<24h') existing.onsetCounts.under24h += totalCases;
+      else if (onsetLabel === '1-3d') existing.onsetCounts.days1to3 += totalCases;
+      else if (onsetLabel === '4-7d') existing.onsetCounts.days4to7 += totalCases;
+      else if (onsetLabel === '>7d') existing.onsetCounts.over7d += totalCases;
+      else existing.onsetCounts.unknown += totalCases;
+    }
+
+    existing.totalCases += totalCases;
+    conditionTimingMap.set(key, existing);
+  }
+
+  const conditionSymptomTiming: ConditionSymptomTimingRow[] = Array.from(
+    conditionTimingMap.values()
+  )
+    .map((item) => {
+      const peaks: Array<[string, number]> = [
+        ['Morning', item.peakCounts.morning],
+        ['Afternoon', item.peakCounts.afternoon],
+        ['Evening', item.peakCounts.evening],
+        ['Night', item.peakCounts.night],
+        ['Continuous', item.peakCounts.continuous],
+      ];
+      peaks.sort((a, b) => b[1] - a[1]);
+      const dominantPeakTime =
+        peaks[0][1] > 0 ? peaks[0][0] : item.dominantPeakTime || 'Unspecified';
+
+      const onsets: Array<[string, number]> = [
+        ['<24h', item.onsetCounts.under24h],
+        ['1-3d', item.onsetCounts.days1to3],
+        ['4-7d', item.onsetCounts.days4to7],
+        ['>7d', item.onsetCounts.over7d],
+      ];
+      onsets.sort((a, b) => b[1] - a[1]);
+      const dominantOnsetBucket =
+        onsets[0][1] > 0 ? onsets[0][0] : item.dominantOnsetBucket || 'Unknown';
+
+      return {
+        ...item,
+        dominantPeakTime,
+        dominantOnsetBucket,
+      };
+    })
+    .sort((a, b) => b.totalCases - a.totalCases);
+
+  // 5B. App Check-Up Traffic Hours (search_traffic_slots)
+  const rawTrafficSlots = asArray(
+    root.search_traffic_slots ?? root.searchTrafficSlots ?? root.app_traffic_hours
+  );
+  const trafficRawTotal = rawTrafficSlots.reduce(
+    (sum, r) =>
+      sum + pickNumber(r, ['checkup_count', 'event_count', 'search_count', 'count', 'total']),
+    0
+  );
+  const searchTrafficSlots: SearchTrafficSlotRow[] = rawTrafficSlots
+    .map((row, idx) => {
+      const count = pickNumber(row, [
+        'checkup_count',
+        'event_count',
+        'search_count',
+        'count',
+        'total',
+      ]);
+      const explicitShare = pickNumber(row, ['share_pct', 'sharePct'], -1);
+      return {
+        slotLabel: pickString(
+          row,
+          ['time_slot', 'slot_label', 'slotLabel', 'hour_bucket', 'slot'],
+          `Slot ${idx + 1}`
+        ),
+        slotOrder: pickNumber(row, ['slot_order', 'slotOrder', 'hour_start'], idx),
+        checkupCount: count,
+        sharePct:
+          explicitShare >= 0
+            ? round1(explicitShare <= 1 && explicitShare > 0 ? explicitShare * 100 : explicitShare)
+            : trafficRawTotal > 0
+              ? round1((count / trafficRawTotal) * 100)
+              : 0,
+      };
+    })
+    .sort((a, b) => a.slotOrder - b.slotOrder);
+
+  // 6. AI-Verified Regional Notices (active_health_notices)
+  const rawHealthNotices = asArray(
+    root.active_health_notices ?? root.activeHealthNotices ?? root.health_notices
+  );
+  const activeHealthNotices: ActiveHealthNoticeRow[] = rawHealthNotices
+    .filter((row) => pickString(row, ['symptom_category', 'symptomCategory']) !== '__NONE__')
+    .map((row, idx) => {
+      const statusRaw = pickString(row, ['status', 'notice_status'], 'APPROVED').toUpperCase();
+      const status: 'APPROVED' | 'SUPPRESSED' | 'ADMIN_DISABLED' =
+        statusRaw === 'ADMIN_DISABLED'
+          ? 'ADMIN_DISABLED'
+          : statusRaw === 'SUPPRESSED'
+            ? 'SUPPRESSED'
+            : 'APPROVED';
+      const confRaw = pickString(row, ['confidence', 'ai_confidence'], 'MODERATE').toUpperCase();
+      const confidence: 'HIGH' | 'MODERATE' | 'LOW' =
+        confRaw === 'HIGH' ? 'HIGH' : confRaw === 'LOW' ? 'LOW' : 'MODERATE';
+
+      return {
+        id:
+          pickString(row, ['id', 'notice_id']) ||
+          `notice-${idx}-${pickString(row, ['division'], 'bd')}`,
+        division: pickString(row, ['division'], 'Dhaka'),
+        symptomCategory: pickString(
+          row,
+          ['symptom_category', 'symptomCategory'],
+          'General'
+        ),
+        status,
+        confidence,
+        headlineEn: pickString(row, ['headline_en', 'headlineEn'], ''),
+        headlineBn: pickString(row, ['headline_bn', 'headlineBn'], ''),
+        precautionEn: pickString(row, ['precaution_en', 'precautionEn'], ''),
+        precautionBn: pickString(row, ['precaution_bn', 'precautionBn'], ''),
+        reasoning: pickString(
+          row,
+          ['reasoning', 'ai_reasoning', 'review_reasoning'],
+          'Passed multi-day area spread and statistical lift review.'
+        ),
+        zScore: round1(pickNumber(row, ['z_score', 'zScore'])),
+        recent7dTotal: pickNumber(row, ['recent_7d_total', 'recent7dTotal']),
+        activeDays7d: pickNumber(row, ['active_days_7d', 'activeDays7d']),
+        distinctAreas7d: pickNumber(row, [
+          'distinct_known_areas_7d',
+          'distinct_areas_7d',
+          'distinctAreas7d',
+        ]),
+        updatedAt:
+          pickString(row, ['updated_at', 'updatedAt', 'created_at']) ||
+          new Date().toISOString(),
+        expiresAt: pickString(row, ['expires_at', 'expiresAt']) || undefined,
+        isAdminOverride: Boolean(
+          row.is_admin_override ?? row.isAdminOverride ?? status === 'ADMIN_DISABLED'
+        ),
+      };
+    });
 
   const rxVerifications30d =
     pickNumber(kpiRaw, [
@@ -535,6 +832,9 @@ export function normalizeInsightsSnapshot(
           : 0,
     },
     specialistTravelGap,
+    conditionSymptomTiming,
+    searchTrafficSlots,
+    activeHealthNotices,
     meta: {
       mode: 'LIVE',
       division: options.division,
@@ -841,6 +1141,181 @@ const SIMULATED_TRAVEL_GAP_DATA: SpecialistTravelGapRow[] = [
   },
 ];
 
+const SIMULATED_CONDITION_TIMING_BASE: Array<
+  Omit<ConditionSymptomTimingRow, 'division'>
+> = [
+  {
+    conditionGroup: 'Viral Fever / Infection',
+    totalCases: 3420,
+    dominantPeakTime: 'Evening',
+    dominantOnsetBucket: '1-3d',
+    peakCounts: {
+      morning: 310,
+      afternoon: 420,
+      evening: 1410,
+      night: 690,
+      continuous: 430,
+      unspecified: 160,
+    },
+    onsetCounts: {
+      under24h: 640,
+      days1to3: 1740,
+      days4to7: 780,
+      over7d: 180,
+      unknown: 80,
+    },
+    urgentSharePct: 16.2,
+  },
+  {
+    conditionGroup: 'Respiratory / Asthma',
+    totalCases: 2290,
+    dominantPeakTime: 'Night',
+    dominantOnsetBucket: '4-7d',
+    peakCounts: {
+      morning: 410,
+      afternoon: 140,
+      evening: 360,
+      night: 1090,
+      continuous: 190,
+      unspecified: 100,
+    },
+    onsetCounts: {
+      under24h: 210,
+      days1to3: 640,
+      days4to7: 920,
+      over7d: 440,
+      unknown: 80,
+    },
+    urgentSharePct: 14.5,
+  },
+  {
+    conditionGroup: 'Gastric / Acid Reflux',
+    totalCases: 2180,
+    dominantPeakTime: 'Night',
+    dominantOnsetBucket: '>7d',
+    peakCounts: {
+      morning: 340,
+      afternoon: 290,
+      evening: 460,
+      night: 760,
+      continuous: 210,
+      unspecified: 120,
+    },
+    onsetCounts: {
+      under24h: 190,
+      days1to3: 480,
+      days4to7: 620,
+      over7d: 810,
+      unknown: 80,
+    },
+    urgentSharePct: 7.4,
+  },
+  {
+    conditionGroup: 'Skin Allergy / Infection',
+    totalCases: 1140,
+    dominantPeakTime: 'Continuous',
+    dominantOnsetBucket: '4-7d',
+    peakCounts: {
+      morning: 110,
+      afternoon: 90,
+      evening: 180,
+      night: 260,
+      continuous: 420,
+      unspecified: 80,
+    },
+    onsetCounts: {
+      under24h: 120,
+      days1to3: 290,
+      days4to7: 440,
+      over7d: 250,
+      unknown: 40,
+    },
+    urgentSharePct: 2.9,
+  },
+  {
+    conditionGroup: 'Heart / BP Related',
+    totalCases: 810,
+    dominantPeakTime: 'Morning',
+    dominantOnsetBucket: '<24h',
+    peakCounts: {
+      morning: 290,
+      afternoon: 130,
+      evening: 160,
+      night: 110,
+      continuous: 80,
+      unspecified: 40,
+    },
+    onsetCounts: {
+      under24h: 350,
+      days1to3: 220,
+      days4to7: 130,
+      over7d: 80,
+      unknown: 30,
+    },
+    urgentSharePct: 24.8,
+  },
+];
+
+const SIMULATED_TRAFFIC_SLOTS_BASE: Array<{
+  slotLabel: string;
+  slotOrder: number;
+  baseCount: number;
+}> = [
+  { slotLabel: '6 AM – 10 AM', slotOrder: 1, baseCount: 1180 },
+  { slotLabel: '10 AM – 2 PM', slotOrder: 2, baseCount: 1620 },
+  { slotLabel: '2 PM – 6 PM', slotOrder: 3, baseCount: 1940 },
+  { slotLabel: '6 PM – 10 PM', slotOrder: 4, baseCount: 3290 },
+  { slotLabel: '10 PM – 2 AM', slotOrder: 5, baseCount: 1410 },
+  { slotLabel: '2 AM – 6 AM', slotOrder: 6, baseCount: 400 },
+];
+
+const SIMULATED_HEALTH_NOTICES: ActiveHealthNoticeRow[] = [
+  {
+    id: 'sim-dhaka-fever',
+    division: 'Dhaka',
+    symptomCategory: 'Fever/Infection',
+    status: 'APPROVED',
+    confidence: 'HIGH',
+    headlineEn: 'More evening fever check-ups noted across Dhaka areas',
+    headlineBn: 'ঢাকার বিভিন্ন এলাকায় সন্ধ্যার পর জ্বরজনিত চেক-আপ কিছুটা বেড়েছে',
+    precautionEn:
+      'Drink plenty of safe water, sleep under a mosquito net, and consult a doctor if fever lasts more than 2 days.',
+    precautionBn:
+      'পর্যাপ্ত নিরাপদ পানি পান করুন, ঘুমানোর সময় মশারি ব্যবহার করুন এবং ২ দিনের বেশি জ্বর থাকলে চিকিৎসকের পরামর্শ নিন।',
+    reasoning:
+      '6 consecutive active days across 7 distinct Dhaka areas (z-score 2.7) with matching paracetamol pharmacy check volume.',
+    zScore: 2.7,
+    recent7dTotal: 412,
+    activeDays7d: 6,
+    distinctAreas7d: 7,
+    updatedAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
+    expiresAt: new Date(Date.now() + 11 * 60 * 60 * 1000).toISOString(),
+    isAdminOverride: false,
+  },
+  {
+    id: 'sim-chattogram-respiratory',
+    division: 'Chattogram',
+    symptomCategory: 'Respiratory',
+    status: 'APPROVED',
+    confidence: 'MODERATE',
+    headlineEn: 'Higher night-time cough and throat irritation reports in Chattogram',
+    headlineBn: 'চট্টগ্রামে রাতের বেলা কাশি ও গলা ব্যথার চেক-আপ কিছুটা বেড়েছে',
+    precautionEn:
+      'Wear a clean mask in dusty roads, drink warm fluids, and seek medical care if breathing feels tight.',
+    precautionBn:
+      'ধুলাবালির রাস্তায় মাস্ক ব্যবহার করুন, হালকা গরম পানি পান করুন এবং শ্বাসকষ্ট হলে দ্রুত চিকিৎসকের কাছে যান।',
+    reasoning:
+      '5 active days across 4 Chattogram areas (z-score 2.2), predominantly nocturnal cough/wheeze onset (4–7d) with Montelukast counter inquiries.',
+    zScore: 2.2,
+    recent7dTotal: 168,
+    activeDays7d: 5,
+    distinctAreas7d: 4,
+    updatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    expiresAt: new Date(Date.now() + 10 * 60 * 60 * 1000).toISOString(),
+    isAdminOverride: false,
+  },
+];
+
 const DIVISION_WEIGHTS: Record<string, number> = {
   Dhaka: 0.34,
   Chattogram: 0.16,
@@ -879,7 +1354,45 @@ export function buildSimulatedInsightsSnapshot(
             r.homeDivision === division || r.searchedDivision === division
         );
 
-  // Build deterministic 14-day syndromic pulse series scaled to the selected division
+  const conditionSymptomTiming: ConditionSymptomTimingRow[] =
+    SIMULATED_CONDITION_TIMING_BASE.map((item) => ({
+      ...item,
+      division: division === 'ALL' ? 'All Divisions' : division,
+      totalCases: Math.max(22, Math.round(item.totalCases * factor)),
+      peakCounts: {
+        morning: Math.round(item.peakCounts.morning * factor),
+        afternoon: Math.round(item.peakCounts.afternoon * factor),
+        evening: Math.round(item.peakCounts.evening * factor),
+        night: Math.round(item.peakCounts.night * factor),
+        continuous: Math.round(item.peakCounts.continuous * factor),
+        unspecified: Math.round(item.peakCounts.unspecified * factor),
+      },
+      onsetCounts: {
+        under24h: Math.round(item.onsetCounts.under24h * factor),
+        days1to3: Math.round(item.onsetCounts.days1to3 * factor),
+        days4to7: Math.round(item.onsetCounts.days4to7 * factor),
+        over7d: Math.round(item.onsetCounts.over7d * factor),
+        unknown: Math.round(item.onsetCounts.unknown * factor),
+      },
+    }));
+
+  const trafficCounts = SIMULATED_TRAFFIC_SLOTS_BASE.map((s) => ({
+    ...s,
+    checkupCount: Math.max(20, Math.round(s.baseCount * factor)),
+  }));
+  const trafficSum = trafficCounts.reduce((acc, s) => acc + s.checkupCount, 0);
+  const searchTrafficSlots: SearchTrafficSlotRow[] = trafficCounts.map((s) => ({
+    slotLabel: s.slotLabel,
+    slotOrder: s.slotOrder,
+    checkupCount: s.checkupCount,
+    sharePct: round1((s.checkupCount / Math.max(1, trafficSum)) * 100),
+  }));
+
+  const activeHealthNotices =
+    division === 'ALL'
+      ? SIMULATED_HEALTH_NOTICES
+      : SIMULATED_HEALTH_NOTICES.filter((n) => n.division === division);
+
   const baseAnchor = new Date();
   baseAnchor.setHours(0, 0, 0, 0);
 
@@ -1007,6 +1520,9 @@ export function buildSimulatedInsightsSnapshot(
       overallOtcSelfMedPct: round1((sumOtc / Math.max(1, sumTotal)) * 100),
     },
     specialistTravelGap,
+    conditionSymptomTiming,
+    searchTrafficSlots,
+    activeHealthNotices,
     meta: {
       mode: 'SIMULATED',
       division,
@@ -1021,48 +1537,15 @@ export function buildSimulatedInsightsSnapshot(
 
 /**
  * Compacts an InsightsSnapshot into a strictly < 3 KB aggregated payload
- * (zero raw rows or PII) safe to pass to the executive brief endpoint.
+ * (zero raw rows or PII) safe to pass to the adaptive executive brief endpoint.
  */
-export function buildExecutiveBriefPayload(snapshot: InsightsSnapshot): {
-  mode: 'LIVE' | 'SIMULATED';
-  division: string;
-  minGroupSize: number;
-  kpis: InsightsKpis;
-  topSubstitutions: Array<{
-    generic: string;
-    brand: string;
-    division: string;
-    ratePct: number;
-    safetyFlags: number;
-    totalRx: number;
-  }>;
-  topStockouts: Array<{
-    division: string;
-    area: string;
-    brand: string;
-    strength: string;
-    shortagePct: number;
-    outCount: number;
-  }>;
-  syndromicSummary: {
-    urgentRedPct: number;
-    otcSelfMedPct: number;
-    topCategories: Array<{ category: string; sharePct: number; count: number }>;
-  };
-  topTravelGaps: Array<{
-    from: string;
-    to: string;
-    specialty: string;
-    searches: number;
-    outSharePct: number;
-  }>;
-} {
+export function buildExecutiveBriefPayload(snapshot: InsightsSnapshot) {
   return {
     mode: snapshot.meta.mode,
     division: snapshot.meta.division,
     minGroupSize: snapshot.meta.minGroupSize,
     kpis: snapshot.kpis,
-    topSubstitutions: snapshot.substitutionRadar.slice(0, 5).map((r) => ({
+    topSubstitutions: snapshot.substitutionRadar.slice(0, 4).map((r) => ({
       generic: r.genericName,
       brand: r.prescribedBrand,
       division: r.division,
@@ -1070,7 +1553,7 @@ export function buildExecutiveBriefPayload(snapshot: InsightsSnapshot): {
       safetyFlags: r.safetyFlagCount,
       totalRx: r.totalRx,
     })),
-    topStockouts: snapshot.stockoutHeatmap.slice(0, 5).map((r) => ({
+    topStockouts: snapshot.stockoutHeatmap.slice(0, 4).map((r) => ({
       division: r.division,
       area: r.areaName,
       brand: r.brandName,
@@ -1089,9 +1572,19 @@ export function buildExecutiveBriefPayload(snapshot: InsightsSnapshot): {
           count: c.count,
         })),
     },
+    conditionTiming: snapshot.conditionSymptomTiming.slice(0, 4).map((c) => ({
+      condition: c.conditionGroup,
+      cases: c.totalCases,
+      peakTime: c.dominantPeakTime,
+      onset: c.dominantOnsetBucket,
+    })),
+    peakAppTrafficSlot:
+      [...snapshot.searchTrafficSlots].sort(
+        (a, b) => b.checkupCount - a.checkupCount
+      )[0]?.slotLabel || null,
     topTravelGaps: snapshot.specialistTravelGap
       .filter((t) => t.isOutOfDivision)
-      .slice(0, 5)
+      .slice(0, 4)
       .map((t) => ({
         from: t.homeDivision,
         to: t.searchedDivision,
@@ -1103,32 +1596,75 @@ export function buildExecutiveBriefPayload(snapshot: InsightsSnapshot): {
 }
 
 /**
- * Deterministic fallback 3-bullet executive summary when AI is unavailable
- * or returns empty output.
+ * Adaptive-length deterministic fallback summary:
+ * - Sparse data -> 1 to 2 crisp sentences stating what is visible without padding.
+ * - Rich multi-signal data -> concise bullets covering each genuine signal found.
  */
 export function buildDeterministicExecutiveBrief(
   snapshot: InsightsSnapshot
 ): ExecutiveBriefResult {
+  const bullets: string[] = [];
+
   const topSub = snapshot.substitutionRadar[0];
+  if (topSub && topSub.totalRx > 0) {
+    bullets.push(
+      `Counter substitution is highest on ${topSub.prescribedBrand} (${topSub.genericName}) in ${topSub.division} at ${topSub.substitutionRatePct}% across ${topSub.totalRx.toLocaleString()} checks, with ${topSub.safetyFlagCount} safety flags.`
+    );
+  }
+
   const topStock = snapshot.stockoutHeatmap[0];
-  const topTravel =
-    snapshot.specialistTravelGap.find((t) => t.isOutOfDivision) ||
-    snapshot.specialistTravelGap[0];
+  if (topStock && topStock.totalChecks > 0) {
+    bullets.push(
+      `Pharmacy shortage pressure peaks on ${topStock.brandName} ${topStock.strength} in ${topStock.areaName}, ${topStock.division} (${topStock.shortageRatePct}% shortage rate; ${topStock.outCount} out-of-stock reports).`
+    );
+  }
 
-  const bullet1 = topSub
-    ? `Counter substitution risk is highest on ${topSub.prescribedBrand} (${topSub.genericName}) in ${topSub.division} at ${topSub.substitutionRatePct}% across ${topSub.totalRx.toLocaleString()} verifications, with ${topSub.safetyFlagCount} associated safety flags.`
-    : `No counter substitution cells currently exceed the active privacy threshold (k >= ${snapshot.meta.minGroupSize}) for ${snapshot.meta.division}.`;
+  const topTiming = snapshot.conditionSymptomTiming[0];
+  if (topTiming && topTiming.totalCases > 0) {
+    bullets.push(
+      `${topTiming.conditionGroup} leads symptom reports (${topTiming.totalCases.toLocaleString()} cases), most often flaring in the ${topTiming.dominantPeakTime.toLowerCase()} with patients checking after ${topTiming.dominantOnsetBucket}.`
+    );
+  }
 
-  const bullet2 = topStock
-    ? `Acute pharmacy shortage pressure centers on ${topStock.brandName} ${topStock.strength} in ${topStock.areaName}, ${topStock.division} (${topStock.shortageRatePct}% shortage rate; ${topStock.outCount} out-of-stock reports).`
-    : `No pharmacy stock-out cells currently exceed the active privacy threshold (k >= ${snapshot.meta.minGroupSize}) for ${snapshot.meta.division}.`;
+  const topTravel = snapshot.specialistTravelGap.find((t) => t.isOutOfDivision);
+  if (topTravel && topTravel.searchCount > 0) {
+    bullets.push(
+      `${topTravel.homeDivision} shows the largest specialist travel demand for ${topTravel.specialty}, with ${topTravel.searchCount.toLocaleString()} searches directed toward ${topTravel.searchedDivision} (${topTravel.outOfDivisionSharePct}% outbound).`
+    );
+  }
 
-  const bullet3 = topTravel
-    ? `${topTravel.homeDivision} shows the sharpest specialist travel gap for ${topTravel.specialty}, directing ${topTravel.searchCount.toLocaleString()} searches toward ${topTravel.searchedDivision} (${topTravel.outOfDivisionSharePct}% out-of-division demand).`
-    : `Specialist search demand currently remains within local divisional hubs or below the k >= ${snapshot.meta.minGroupSize} privacy threshold.`;
+  if (bullets.length === 0) {
+    const scopeLabel =
+      snapshot.meta.division === 'ALL'
+        ? 'all divisions'
+        : `${snapshot.meta.division} division`;
+    const total = snapshot.meta.totalEventsRepresented;
+    const summaryText =
+      total === 0
+        ? `No aggregated groups currently appear for ${scopeLabel} under the active privacy filter (minimum ${snapshot.meta.minGroupSize} cases per row).`
+        : `Current volume for ${scopeLabel} totals ${total.toLocaleString()} anonymized events, with no individual groups yet crossing the reporting threshold.`;
+    return {
+      style: 'sentences',
+      summaryText,
+      bullets: [],
+      generatedAt: new Date().toISOString(),
+      source: 'deterministic',
+    };
+  }
+
+  if (bullets.length === 1) {
+    return {
+      style: 'sentences',
+      summaryText: bullets[0],
+      bullets: [],
+      generatedAt: new Date().toISOString(),
+      source: 'deterministic',
+    };
+  }
 
   return {
-    bullets: [bullet1, bullet2, bullet3],
+    style: 'bullets',
+    bullets,
     generatedAt: new Date().toISOString(),
     source: 'deterministic',
   };
@@ -1136,7 +1672,6 @@ export function buildDeterministicExecutiveBrief(
 
 function escapeCsvCell(value: string | number | boolean | null | undefined): string {
   const str = String(value ?? '');
-  // Neutralize spreadsheet formula injection characters
   const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
   if (/[",\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
@@ -1156,7 +1691,7 @@ export function generateInsightsCsv(snapshot: InsightsSnapshot): string {
       'META',
       snapshot.meta.mode,
       snapshot.meta.division,
-      `k>=${snapshot.meta.minGroupSize}`,
+      `min_group_${snapshot.meta.minGroupSize}`,
       snapshot.kpis.rxVerifications30d,
       snapshot.kpis.symptomCheckups30d,
       snapshot.kpis.stockChecks14d,
@@ -1186,7 +1721,7 @@ export function generateInsightsCsv(snapshot: InsightsSnapshot): string {
   for (const row of snapshot.stockoutHeatmap) {
     lines.push(
       [
-        'STOCKOUT_HEATMAP',
+        'MEDICINE_SHORTAGES',
         `${row.division} / ${row.areaName}`,
         `${row.brandName} ${row.strength}`.trim(),
         row.genericName,
@@ -1203,7 +1738,7 @@ export function generateInsightsCsv(snapshot: InsightsSnapshot): string {
   for (const point of snapshot.syndromicPulse.dailySeries) {
     lines.push(
       [
-        'SYNDROMIC_PULSE',
+        'SYMPTOM_TRENDS',
         point.date,
         `Fever:${point.feverInfection}|GI:${point.giAbdominal}`,
         `Resp:${point.respiratory}|Derm:${point.dermatology}`,
@@ -1220,13 +1755,47 @@ export function generateInsightsCsv(snapshot: InsightsSnapshot): string {
   for (const row of snapshot.specialistTravelGap) {
     lines.push(
       [
-        'SPECIALIST_TRAVEL_GAP',
+        'DOCTOR_TRAVEL_DEMAND',
         row.homeDivision,
         row.searchedDivision,
         row.specialty,
         row.searchCount,
         `${row.outOfDivisionSharePct}%`,
         row.isOutOfDivision ? 'OUT_OF_DIVISION' : 'LOCAL',
+        '',
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+  }
+
+  for (const row of snapshot.conditionSymptomTiming) {
+    lines.push(
+      [
+        'CONDITION_SYMPTOM_TIMING',
+        row.conditionGroup,
+        row.division,
+        row.dominantPeakTime,
+        row.totalCases,
+        row.dominantOnsetBucket,
+        `${row.urgentSharePct}%`,
+        '',
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+  }
+
+  for (const slot of snapshot.searchTrafficSlots) {
+    lines.push(
+      [
+        'APP_TRAFFIC_HOURS',
+        slot.slotLabel,
+        snapshot.meta.division,
+        '',
+        slot.checkupCount,
+        `${slot.sharePct}%`,
+        '',
         '',
       ]
         .map(escapeCsvCell)

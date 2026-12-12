@@ -27,6 +27,7 @@ import {
 import { VoiceSymptomBar } from '@/components/intake/voice-symptom-bar';
 import { DoctorCaseSheetModal } from '@/components/triage/DoctorCaseSheetModal';
 import { DoctorBangladeshSection } from '@/components/triage/DoctorBangladeshSection';
+import { RegionalHealthNoticeBanner } from '@/components/triage/RegionalHealthNoticeBanner';
 import { DivisionSelector } from '@/components/ui/DivisionSelector';
 import { QuickProfileModal } from '@/components/QuickProfileModal';
 import { ClinicalWaitLoader } from '@/components/ClinicalWaitLoader';
@@ -2174,6 +2175,11 @@ export default function TriagePage() {
                   variant="pill"
                 />
               </div>
+
+              <RegionalHealthNoticeBanner
+                division={activeMemberProfile.preferredDivision || activeCitySlug}
+                language={language}
+              />
 
               <div className="space-y-2">
                 <h1 className="text-[34px] lg:text-[42px] leading-[1.12] font-bold tracking-tight text-[#111815] whitespace-pre-line">

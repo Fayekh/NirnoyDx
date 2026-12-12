@@ -782,6 +782,9 @@ export const ClinicalTriageStepZodSchema = z.object({
     )
     .catch([]),
   hpiClinicalProseOverride: safeOptionalString(),
+  suspectedConditionGroup: safeOptionalString(),
+  symptomPeakTime: safeOptionalString(),
+  onsetBucket: safeOptionalString(),
 });
 
 export type ValidatedClinicalTriageStep = z.infer<

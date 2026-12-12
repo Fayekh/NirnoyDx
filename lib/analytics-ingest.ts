@@ -30,6 +30,25 @@ export interface RxAnalyticsInput {
   safetyFlagType?: string | null;
 }
 
+export type SuspectedConditionGroup =
+  | 'Viral Fever / Infection'
+  | 'Gastric / Acid Reflux'
+  | 'Respiratory / Asthma'
+  | 'Skin Allergy / Infection'
+  | 'Heart / BP Related'
+  | 'Urinary / Kidney'
+  | 'Other';
+
+export type SymptomPeakTime =
+  | 'Morning'
+  | 'Afternoon'
+  | 'Evening'
+  | 'Night'
+  | 'Continuous'
+  | 'Unspecified';
+
+export type OnsetBucket = '<24h' | '1-3d' | '4-7d' | '>7d' | 'Unknown';
+
 export interface SymptomAnalyticsInput {
   homeDivision?: string | null;
   searchedDivision?: string | null;
@@ -41,6 +60,9 @@ export interface SymptomAnalyticsInput {
   recommendedSpecialty?: string | null;
   hadOtcSelfMed?: boolean;
   otcClass?: string | null;
+  suspectedConditionGroup?: string | null;
+  symptomPeakTime?: string | null;
+  onsetBucket?: string | null;
 }
 
 export interface StockAnalyticsInput {
@@ -306,6 +328,168 @@ export function normalizeTriageUrgency(
   return 'GREEN';
 }
 
+export function normalizeSuspectedConditionGroup(
+  raw?: string | null,
+  fallbackText?: string
+): SuspectedConditionGroup {
+  const candidate = `${raw || ''} ${fallbackText || ''}`.toLowerCase();
+  if (
+    /(viral|fever|dengue|typhoid|infection|malaria|জ্বর|ডেঙ্গু|টাইফয়েড)/i.test(
+      candidate
+    )
+  ) {
+    return 'Viral Fever / Infection';
+  }
+  if (
+    /(gastric|acid|reflux|gerd|ulcer|abdom|stomach|diarrh|vomit|গ্যাস্ট্রিক|পেট|বমি|ডায়রিয়া)/i.test(
+      candidate
+    )
+  ) {
+    return 'Gastric / Acid Reflux';
+  }
+  if (
+    /(respir|asthma|cough|wheez|bronch|pneumon|cold|breath|কাশি|শ্বাসকষ্ট|সর্দি)/i.test(
+      candidate
+    )
+  ) {
+    return 'Respiratory / Asthma';
+  }
+  if (
+    /(skin|rash|itch|allerg|eczema|fungal|dermat|চুলকানি|র‍্যাশ|ত্বক)/i.test(
+      candidate
+    )
+  ) {
+    return 'Skin Allergy / Infection';
+  }
+  if (
+    /(heart|bp|hypertens|blood pressure|cardio|chest pain|palpitation|উচ্চ রক্তচাপ|বুক ব্যথা)/i.test(
+      candidate
+    )
+  ) {
+    return 'Heart / BP Related';
+  }
+  if (
+    /(urinar|kidney|uti|renal|flank|burning urine|প্রস্রাব|কিডনি)/i.test(
+      candidate
+    )
+  ) {
+    return 'Urinary / Kidney';
+  }
+  return 'Other';
+}
+
+/**
+ * Normalizes or infers symptom peak timing STRICTLY from patient-stated text/HPI.
+ * NEVER uses system clock time; defaults to 'Unspecified' when not stated.
+ */
+export function normalizeSymptomPeakTime(
+  raw?: string | null,
+  patientText?: string
+): SymptomPeakTime {
+  const direct = String(raw || '').trim().toLowerCase();
+  if (direct === 'morning') return 'Morning';
+  if (direct === 'afternoon') return 'Afternoon';
+  if (direct === 'evening') return 'Evening';
+  if (direct === 'night' || direct === 'nocturnal') return 'Night';
+  if (direct === 'continuous' || direct === 'constant' || direct === 'all day') {
+    return 'Continuous';
+  }
+  if (direct === 'unspecified' || direct === 'unknown') {
+    // Allow fallback text scan only if patient explicitly mentioned timing
+  }
+
+  const text = String(patientText || '').toLowerCase();
+  if (!text) return 'Unspecified';
+
+  if (
+    /(nonstop|non-stop|continuous|constant|all day|all the time|persistent|সবসময়|সারাক্ষণ|একটানা)/i.test(
+      text
+    )
+  ) {
+    return 'Continuous';
+  }
+  if (
+    /(at night|nighttime|night time|nocturnal|midnight|while sleeping|রাত|রাতে|ঘুমানোর সময়)/i.test(
+      text
+    )
+  ) {
+    return 'Night';
+  }
+  if (/(evening|dusk|sunset|বিকাল|সন্ধ্যা|সন্ধ্যার পর)/i.test(text)) {
+    return 'Evening';
+  }
+  if (/(morning|waking up|early morning|সকাল|সকালে|ঘুম থেকে উঠে)/i.test(text)) {
+    return 'Morning';
+  }
+  if (/(afternoon|midday|noon|দুপুর|দুপুরে)/i.test(text)) {
+    return 'Afternoon';
+  }
+  return 'Unspecified';
+}
+
+/**
+ * Normalizes or infers symptom duration bucket strictly from patient-stated duration text.
+ */
+export function normalizeOnsetBucket(
+  raw?: string | null,
+  durationText?: string
+): OnsetBucket {
+  const direct = String(raw || '').trim();
+  if (
+    direct === '<24h' ||
+    direct === '1-3d' ||
+    direct === '4-7d' ||
+    direct === '>7d' ||
+    direct === 'Unknown'
+  ) {
+    return direct;
+  }
+
+  const text = `${raw || ''} ${durationText || ''}`.toLowerCase();
+  if (!text.trim() || /not specified|assumed/i.test(text)) {
+    return 'Unknown';
+  }
+
+  if (
+    /(today|tonight|few hours|hour|hours|hr|hrs|<24|আজ|কয়েক ঘন্টা|ঘণ্টা)/i.test(
+      text
+    )
+  ) {
+    return '<24h';
+  }
+
+  const weekMatch = text.match(/(\d+)\s*(week|weeks|wk|সপ্তাহ|month|months|মাস)/i);
+  if (weekMatch) {
+    const val = Number.parseInt(weekMatch[1], 10);
+    if (Number.isFinite(val) && val >= 1) {
+      return /month|মাস/i.test(weekMatch[2]) || val > 1 ? '>7d' : '4-7d';
+    }
+  }
+  if (/(weeks|months|chronic|long time|অনেক দিন|কয়েক সপ্তাহ|মাস ধরে)/i.test(text)) {
+    return '>7d';
+  }
+
+  const dayMatch = text.match(/(\d+)\s*(day|days|d\b|দিন)/i);
+  if (dayMatch) {
+    const days = Number.parseInt(dayMatch[1], 10);
+    if (Number.isFinite(days)) {
+      if (days < 1) return '<24h';
+      if (days <= 3) return '1-3d';
+      if (days <= 7) return '4-7d';
+      return '>7d';
+    }
+  }
+
+  if (/(yesterday|গতকাল|২ দিন|৩ দিন|দুই দিন|তিন দিন)/i.test(text)) {
+    return '1-3d';
+  }
+  if (/(৪ দিন|৫ দিন|৬ দিন|৭ দিন|এক সপ্তাহ)/i.test(text)) {
+    return '4-7d';
+  }
+
+  return 'Unknown';
+}
+
 function cleanShortText(value: string | null | undefined, maxLen = 80): string {
   return String(value || '')
     .replace(/\s+/g, ' ')
@@ -388,6 +572,12 @@ export function buildSymptomAnalyticsRpcParams(
     p_otc_class: input.hadOtcSelfMed
       ? cleanShortText(input.otcClass || 'OTC_SELF_MED', 60)
       : null,
+    p_suspected_condition_group: normalizeSuspectedConditionGroup(
+      input.suspectedConditionGroup,
+      input.symptomCategory || undefined
+    ),
+    p_symptom_peak_time: normalizeSymptomPeakTime(input.symptomPeakTime),
+    p_onset_bucket: normalizeOnsetBucket(input.onsetBucket),
   };
 }
 

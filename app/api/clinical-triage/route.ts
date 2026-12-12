@@ -37,6 +37,9 @@ import {
 import {
   classifySymptomCategory,
   isAnalyticsConsentAllowed,
+  normalizeOnsetBucket,
+  normalizeSuspectedConditionGroup,
+  normalizeSymptomPeakTime,
   trackSymptomEvent,
 } from '@/lib/analytics-ingest';
 
@@ -60,7 +63,8 @@ CLINICAL PROTOCOL:
    - Ask targeted system/pain/red-flag/female/exposure/travel questions ONLY when triggered by the complaint.
 5. Never re-ask anything already answered in the statement, uploaded media, previous rounds, or patient profile.
 6. Non-Assumption Rule: Never fabricate or assume clinical details, durations, or pertinent negatives.
-7. Emergency Short-Circuit: If emergency warning signs are detected (sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, blood vomiting), complete immediately with emergency red-flag triggered.`;
+7. Emergency Short-Circuit: If emergency warning signs are detected (sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, blood vomiting), complete immediately with emergency red-flag triggered.
+8. Coarse Trend Extraction (no extra user questions): Populate suspectedConditionGroup, symptomPeakTime (ONLY when the patient stated symptoms occur or worsen — e.g. nocturnal cough -> "Night", evening fever -> "Evening", nonstop -> "Continuous", otherwise "Unspecified"; never guess from clock time), and onsetBucket ("<24h", "1-3d", "4-7d", ">7d", or "Unknown").`;
 
 function buildAdaptiveClinicalSystemPrompt(uiLang: UiLanguage): string {
   const patientLangRule =
@@ -129,7 +133,12 @@ function emitSymptomAnalyticsIfComplete(
   body: ClinicalTriageRequestPayload,
   memberProfile: ReturnType<typeof normalizeToMemberProfile>,
   statementText: string,
-  result: ClinicalTriageResponsePayload
+  result: ClinicalTriageResponsePayload,
+  aiAnalyticsMeta?: {
+    suspectedConditionGroup?: string;
+    symptomPeakTime?: string;
+    onsetBucket?: string;
+  }
 ): void {
   if (!result.isComplete) return;
   const rawBody = body as unknown as Record<string, unknown>;
@@ -154,11 +163,36 @@ function emitSymptomAnalyticsIfComplete(
     statementText,
     ...(result.chiefComplaints || []).map((c) => c.symptom || ''),
   ].join(' ');
+  const durationsJoined = [
+    statementText,
+    ...(result.chiefComplaints || []).map((c) => c.duration || ''),
+  ].join(' ');
+  const hpiProseAndAnswers = [
+    statementText,
+    result.caseSheet?.hpiClinicalProse || '',
+    JSON.stringify(body.roundAnswers || []),
+  ].join(' ');
 
   const recommendedSpecialty =
     result.caseSheet?.triageOutput?.recommendedSpecialtyTitleEn || 'Medicine';
   const triageUrgency = result.caseSheet?.triageOutput?.urgency || 'GREEN';
   const otcInfo = detectOtcSelfMedication(statementText, result);
+  const topDiff =
+    result.caseSheet?.triageOutput?.differentialDiagnoses?.[0]
+      ?.conditionNameEn || '';
+
+  const suspectedConditionGroup = normalizeSuspectedConditionGroup(
+    aiAnalyticsMeta?.suspectedConditionGroup,
+    `${topDiff} ${complaintsJoined} ${recommendedSpecialty}`
+  );
+  const symptomPeakTime = normalizeSymptomPeakTime(
+    aiAnalyticsMeta?.symptomPeakTime,
+    hpiProseAndAnswers
+  );
+  const onsetBucket = normalizeOnsetBucket(
+    aiAnalyticsMeta?.onsetBucket,
+    durationsJoined
+  );
 
   trackSymptomEvent({
     homeDivision,
@@ -174,6 +208,9 @@ function emitSymptomAnalyticsIfComplete(
     recommendedSpecialty,
     hadOtcSelfMed: otcInfo.hadOtcSelfMed,
     otcClass: otcInfo.otcClass,
+    suspectedConditionGroup,
+    symptomPeakTime,
+    onsetBucket,
   });
 }
 
@@ -644,7 +681,12 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
         body,
         memberProfile,
         statementText,
-        finalResult
+        finalResult,
+        {
+          suspectedConditionGroup: parsed.suspectedConditionGroup,
+          symptomPeakTime: parsed.symptomPeakTime,
+          onsetBucket: parsed.onsetBucket,
+        }
       );
 
       console.log(
