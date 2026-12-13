@@ -442,11 +442,6 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                   : 'Scan Challan / Bill Photo'}
               </span>
             </h3>
-            <p className="text-[12px] text-[#53645C] mt-0.5">
-              {language === 'bn'
-                ? 'ডিস্ট্রিবিউটর চালানের ছবি তুললে ব্যাচ, মেয়াদ ও পরিমাণ স্বয়ংক্রিয়ভাবে সাজিয়ে দেবে।'
-                : 'Upload a distributor invoice photo to extract batches, expiry dates, and stock presets for review.'}
-            </p>
           </div>
 
           <input
@@ -699,7 +694,7 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
           <h3 className="text-[15px] font-bold text-[#111815] flex items-center gap-2">
             <Plus className="w-4 h-4 text-[#133829]" />
             <span>
-              {language === 'bn' ? 'ম্যানুয়ালি স্টক যোগ করুন' : 'Quick Manual Entry'}
+              {language === 'bn' ? 'ঔষধ যুক্ত করুন' : 'Medicine Entry'}
             </span>
           </h3>
 

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -193,7 +194,7 @@ export function ExpiryReturnsTab({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {filterPills.map((pill) => {
-            const isActive = activeFilter === pill.key;
+            const isActive = activeFilter === pill.key && !showReturnSheet;
             return (
               <button
                 key={pill.key}
@@ -203,13 +204,27 @@ export function ExpiryReturnsTab({
                   setShowReturnSheet(false);
                 }}
                 className={cn(
-                  'px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors whitespace-nowrap cursor-pointer shrink-0 tabular-nums',
-                  isActive && !showReturnSheet
-                    ? 'bg-[#133829] text-white border-[#133829]'
+                  'relative px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors duration-200 whitespace-nowrap cursor-pointer shrink-0 tabular-nums overflow-hidden',
+                  isActive
+                    ? 'text-white border-[#133829]'
                     : 'bg-[#F4F6F4] text-[#111815] border-[#E4EAE6] hover:bg-[#EAF0EC]'
                 )}
               >
-                {language === 'bn' ? pill.labelBn : pill.labelEn} ({pill.count})
+                {isActive && (
+                  <motion.span
+                    layoutId="expiryFilterPillBg"
+                    transition={{
+                      type: 'spring',
+                      stiffness: 420,
+                      damping: 34,
+                      mass: 0.8,
+                    }}
+                    className="absolute inset-0 bg-[#133829] rounded-full"
+                  />
+                )}
+                <span className="relative z-10">
+                  {language === 'bn' ? pill.labelBn : pill.labelEn} ({pill.count})
+                </span>
               </button>
             );
           })}
@@ -219,7 +234,7 @@ export function ExpiryReturnsTab({
           type="button"
           onClick={() => setShowReturnSheet((prev) => !prev)}
           className={cn(
-            'inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[12.5px] font-semibold border transition-colors cursor-pointer shrink-0 whitespace-nowrap',
+            'inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[12.5px] font-semibold border transition-colors duration-200 cursor-pointer shrink-0 whitespace-nowrap',
             showReturnSheet
               ? 'bg-[#133829] text-white border-[#133829]'
               : 'bg-[#EAF0EC] hover:bg-[#dce6e0] text-[#133829] border-[#133829]/20'
@@ -235,10 +250,18 @@ export function ExpiryReturnsTab({
       </div>
 
       {/* =====================================================================
-          VIEW A: 1-TAP MPO RETURN SHEET GENERATOR (GROUPED BY MANUFACTURER)
+          ANIMATED SWITCH BETWEEN MPO RETURN SHEET & FILTERED EXPIRY LIST
          ===================================================================== */}
-      {showReturnSheet ? (
-        <div className="space-y-4">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={showReturnSheet ? 'return_sheet' : activeFilter}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.19, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {showReturnSheet ? (
+            <div className="space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap px-1">
             <div>
               <h3 className="text-[15px] font-bold text-[#111815]">
@@ -524,6 +547,8 @@ export function ExpiryReturnsTab({
           )}
         </div>
       )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

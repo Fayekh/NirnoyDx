@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
   CalendarClock,
@@ -45,6 +46,13 @@ const LEGACY_STORAGE_KEY = 'nirnoydx_pharmacy_partner_session';
 
 type PartnerTabKey = 'counter' | 'add_stock' | 'expiry' | 'register_qr';
 
+const PARTNER_TAB_ORDER: readonly PartnerTabKey[] = [
+  'counter',
+  'add_stock',
+  'expiry',
+  'register_qr',
+];
+
 export interface PharmacyPartnerModeProps {
   language: 'bn' | 'en';
   onClosePartnerMode?: () => void;
@@ -62,6 +70,17 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
 
   // 4-Tab Counter Workspace State
   const [activeTab, setActiveTab] = useState<PartnerTabKey>('counter');
+  const [tabDirection, setTabDirection] = useState<1 | -1>(1);
+
+  const handleSelectTab = useCallback((nextTab: PartnerTabKey) => {
+    setActiveTab((prev) => {
+      if (prev === nextTab) return prev;
+      const prevIdx = PARTNER_TAB_ORDER.indexOf(prev);
+      const nextIdx = PARTNER_TAB_ORDER.indexOf(nextTab);
+      setTabDirection(nextIdx >= prevIdx ? 1 : -1);
+      return nextTab;
+    });
+  }, []);
   const [batches, setBatches] = useState<AnnotatedPharmacyBatch[]>([]);
   const [holds, setHolds] = useState<StockHoldRow[]>([]);
   const [antibioticSales, setAntibioticSales] = useState<AntibioticSaleRow[]>(
@@ -953,20 +972,34 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
-                  onClick={() => setActiveTab(tab.key)}
+                  onClick={() => handleSelectTab(tab.key)}
                   className={cn(
-                    'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[12.5px] sm:text-[13px] font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+                    'relative inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[12.5px] sm:text-[13px] font-semibold border transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer overflow-hidden',
                     isSelected
-                      ? 'bg-[#133829] text-white border-[#133829]'
+                      ? 'text-white border-[#133829]'
                       : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6] hover:text-[#111815] hover:bg-[#EAF0EC]'
                   )}
                 >
-                  <TabIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{language === 'bn' ? tab.labelBn : tab.labelEn}</span>
+                  {isSelected && (
+                    <motion.span
+                      layoutId="partnerWorkspaceTabBg"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 420,
+                        damping: 34,
+                        mass: 0.8,
+                      }}
+                      className="absolute inset-0 bg-[#133829] rounded-[10px]"
+                    />
+                  )}
+                  <TabIcon className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                  <span className="relative z-10">
+                    {language === 'bn' ? tab.labelBn : tab.labelEn}
+                  </span>
                   {tab.badge > 0 && (
                     <span
                       className={cn(
-                        'px-1.5 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums leading-none',
+                        'relative z-10 px-1.5 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums leading-none transition-colors duration-200',
                         isSelected
                           ? 'bg-white/20 text-white'
                           : 'bg-[#133829] text-white'
@@ -980,53 +1013,68 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
             })}
           </div>
 
-          {/* Active Tab Panel */}
-          {activeTab === 'counter' && (
-            <LiveCounterTab
-              language={language}
-              shopLat={pharmacy.lat}
-              shopLng={pharmacy.lng}
-              nowTick={nowTick}
-              holds={holds}
-              stockStatuses={stockStatuses}
-              respondingHoldIds={respondingHoldIds}
-              submittingBatchIds={submittingBatchIds}
-              onRespondHold={handleRespondHold}
-              onRespondSinglePing={handleRespondSinglePing}
-              onRespondBatchPings={handleRespondBatchPings}
-            />
-          )}
+          {/* Active Tab Panel with Directional Transition */}
+          <div className="overflow-x-clip">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, x: tabDirection * 18 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: tabDirection * -14 }}
+                transition={{
+                  duration: 0.22,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+              >
+                {activeTab === 'counter' && (
+                  <LiveCounterTab
+                    language={language}
+                    shopLat={pharmacy.lat}
+                    shopLng={pharmacy.lng}
+                    nowTick={nowTick}
+                    holds={holds}
+                    stockStatuses={stockStatuses}
+                    respondingHoldIds={respondingHoldIds}
+                    submittingBatchIds={submittingBatchIds}
+                    onRespondHold={handleRespondHold}
+                    onRespondSinglePing={handleRespondSinglePing}
+                    onRespondBatchPings={handleRespondBatchPings}
+                  />
+                )}
 
-          {activeTab === 'add_stock' && (
-            <AddStockTab
-              language={language}
-              onBatchesSaved={async () => {
-                await fetchPartnerOps(true);
-              }}
-            />
-          )}
+                {activeTab === 'add_stock' && (
+                  <AddStockTab
+                    language={language}
+                    onBatchesSaved={async () => {
+                      await fetchPartnerOps(true);
+                    }}
+                  />
+                )}
 
-          {activeTab === 'expiry' && (
-            <ExpiryReturnsTab
-              language={language}
-              shopName={pharmacy.name}
-              partnerCode={pharmacy.partner_code}
-              batches={batches}
-              onUpdateReturnStatus={handleUpdateReturnStatus}
-            />
-          )}
+                {activeTab === 'expiry' && (
+                  <ExpiryReturnsTab
+                    language={language}
+                    shopName={pharmacy.name}
+                    partnerCode={pharmacy.partner_code}
+                    batches={batches}
+                    onUpdateReturnStatus={handleUpdateReturnStatus}
+                  />
+                )}
 
-          {activeTab === 'register_qr' && (
-            <AntibioticAndQrTab
-              language={language}
-              shopName={pharmacy.name}
-              partnerCode={pharmacy.partner_code}
-              shopAddress={pharmacy.address}
-              batches={batches}
-              antibioticSales={antibioticSales}
-              onLogAntibioticSale={handleLogAntibioticSale}
-            />
-          )}
+                {activeTab === 'register_qr' && (
+                  <AntibioticAndQrTab
+                    language={language}
+                    shopName={pharmacy.name}
+                    partnerCode={pharmacy.partner_code}
+                    shopAddress={pharmacy.address}
+                    batches={batches}
+                    antibioticSales={antibioticSales}
+                    onLogAntibioticSale={handleLogAntibioticSale}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
 
           <div className="pt-1 flex items-center justify-between text-[11px] text-[#75827B]">
             <span className="inline-flex items-center gap-1">
