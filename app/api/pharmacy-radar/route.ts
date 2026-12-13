@@ -44,6 +44,14 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store, max-age=0',
+};
+
+function jsonNoStore(body: unknown, status = 200): NextResponse {
+  return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
+}
+
 const VALID_STOCK_STATUSES: PharmacyStockStatusType[] = [
   'PENDING',
   'ENOUGH',
@@ -145,15 +153,16 @@ async function fetchAllOpenCandidatePharmacies(
 
   if (supabase) {
     try {
-      // Security rule: NEVER select secret_pin
+      // Security rule: NEVER select secret_pin. Strictly filter is_open = true.
       const { data, error } = await supabase
         .from('pharmacies')
         .select(PUBLIC_PHARMACY_COLUMNS)
         .eq('is_open', true);
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         for (const row of data) {
           const safe = sanitizePatientPharmacyRow(row);
+          if (!safe.is_open) continue;
           merged.set(safe.id, safe);
           const existing = pharmaciesStore.get(safe.id);
           pharmaciesStore.set(safe.id, {
@@ -162,37 +171,55 @@ async function fetchAllOpenCandidatePharmacies(
             created_at: existing?.created_at || nowIso,
           });
         }
-      }
 
-      // If lockedShopCode was requested and not in open list, fetch it directly
-      if (
-        lockedShopCode &&
-        !Array.from(merged.values()).some(
-          (p) => p.partner_code.toUpperCase() === lockedShopCode.toUpperCase()
-        )
-      ) {
-        const { data: lockedRow } = await supabase
-          .from('pharmacies')
-          .select(PUBLIC_PHARMACY_COLUMNS)
-          .ilike('partner_code', lockedShopCode)
-          .maybeSingle();
+        // Only when lockedShopCode is explicitly requested via URL (?shop=CODE) and not in the open list,
+        // fetch that specific shop directly so we can show it with is_open: false ("Currently Closed").
+        if (
+          lockedShopCode &&
+          !Array.from(merged.values()).some(
+            (p) => p.partner_code.toUpperCase() === lockedShopCode.toUpperCase()
+          )
+        ) {
+          const { data: lockedRow, error: lockedErr } = await supabase
+            .from('pharmacies')
+            .select(PUBLIC_PHARMACY_COLUMNS)
+            .ilike('partner_code', lockedShopCode)
+            .maybeSingle();
 
-        if (lockedRow && lockedRow.id) {
-          const safe = sanitizePatientPharmacyRow(lockedRow);
-          merged.set(safe.id, safe);
+          if (!lockedErr && lockedRow && lockedRow.id) {
+            const safe = sanitizePatientPharmacyRow(lockedRow);
+            merged.set(safe.id, safe);
+            const existing = pharmaciesStore.get(safe.id);
+            pharmaciesStore.set(safe.id, {
+              ...safe,
+              secret_pin: existing?.secret_pin || '',
+              created_at: existing?.created_at || nowIso,
+            });
+          }
         }
+
+        // Live database is authoritative: NEVER merge stale in-memory seeded rows back in
+        // (doing so would resurrect closed pharmacies like NDX-DEMO when is_open = false).
+        return Array.from(merged.values());
       }
-    } catch {
-      // Fall back to in-memory verified pharmacies
+
+      if (error) {
+        console.error(
+          '[pharmacy-radar] Failed to query open pharmacies:',
+          error
+        );
+      }
+    } catch (err) {
+      console.error('[pharmacy-radar] Exception querying open pharmacies:', err);
     }
   }
 
+  // Offline / no-Supabase fallback only
   for (const p of pharmaciesStore.values()) {
     const isLockedMatch =
       Boolean(lockedShopCode) &&
       p.partner_code.toUpperCase() === lockedShopCode!.toUpperCase();
     if ((p.is_open || isLockedMatch) && !merged.has(p.id)) {
-      // Avoid duplicating partner_code if DB has a real UUID for the same partner_code (e.g. NDX-DEMO)
       const sameCodeExists = Array.from(merged.values()).some(
         (existing) =>
           existing.partner_code.toUpperCase() === p.partner_code.toUpperCase()
@@ -253,12 +280,9 @@ export async function GET(req: NextRequest) {
       hold = holdsStore.get(holdId) || null;
     }
     if (!hold) {
-      return NextResponse.json({ error: 'Hold not found.' }, { status: 404 });
+      return jsonNoStore({ error: 'Hold not found.' }, 404);
     }
-    return NextResponse.json(
-      { hold },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
+    return jsonNoStore({ hold });
   }
 
   // 2) Authenticated Partner Counter Queue Lookup (`GET /api/pharmacy-radar?pharmacyId=...`)
@@ -266,13 +290,11 @@ export async function GET(req: NextRequest) {
   if (partnerPharmacyId) {
     const session = await verifyPartnerSession();
     if (!session || session.pharmacyId !== partnerPharmacyId) {
-      return NextResponse.json(
-        { error: 'Unauthorized partner session.' },
-        { status: 401, headers: { 'Cache-Control': 'no-store' } }
-      );
+      return jsonNoStore({ error: 'Unauthorized partner session.' }, 401);
     }
 
     let rows: PharmacyStockStatusRow[] = [];
+    let dbLoaded = false;
     if (supabase) {
       try {
         const { data, error } = await supabase
@@ -283,6 +305,7 @@ export async function GET(req: NextRequest) {
           .order('updated_at', { ascending: false });
 
         if (!error && Array.isArray(data)) {
+          dbLoaded = true;
           rows = data as PharmacyStockStatusRow[];
           for (const r of rows) {
             stockStore.set(r.id, r);
@@ -295,33 +318,36 @@ export async function GET(req: NextRequest) {
 
     const mergedMap = new Map<string, PharmacyStockStatusRow>();
     for (const r of rows) mergedMap.set(r.id, r);
-    for (const r of stockStore.values()) {
-      if (
-        r.pharmacy_id === partnerPharmacyId &&
-        new Date(r.expires_at).getTime() > nowMs &&
-        !mergedMap.has(r.id)
-      ) {
-        mergedMap.set(r.id, r);
+    if (!dbLoaded) {
+      for (const r of stockStore.values()) {
+        if (
+          r.pharmacy_id === partnerPharmacyId &&
+          new Date(r.expires_at).getTime() > nowMs &&
+          !mergedMap.has(r.id)
+        ) {
+          mergedMap.set(r.id, r);
+        }
       }
     }
 
-    const activeRows = Array.from(mergedMap.values()).sort(
-      (a, b) =>
+    const activeRows = Array.from(mergedMap.values()).sort((a, b) => {
+      const aPending = a.status === 'PENDING' ? 0 : 1;
+      const bPending = b.status === 'PENDING' ? 0 : 1;
+      if (aPending !== bPending) return aPending - bPending;
+      return (
         new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-    );
+      );
+    });
     const incomingRequests = activeRows.filter((r) => r.status === 'PENDING');
     const cachedResponses = activeRows.filter((r) => r.status !== 'PENDING');
     const localPharm = pharmaciesStore.get(partnerPharmacyId);
 
-    return NextResponse.json(
-      {
-        pharmacy: localPharm ? sanitizePatientPharmacyRow(localPharm) : null,
-        rows: activeRows,
-        incomingRequests,
-        cachedResponses,
-      },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
+    return jsonNoStore({
+      pharmacy: localPharm ? sanitizePatientPharmacyRow(localPharm) : null,
+      rows: activeRows,
+      incomingRequests,
+      cachedResponses,
+    });
   }
 
   // 3) Patient Radar Lookup
@@ -370,7 +396,7 @@ export async function GET(req: NextRequest) {
     })
   );
 
-  // Always make sure NDX-DEMO is surfaced when outsideRadiusFallback triggers or in showcase mode
+  // Only surface NDX-DEMO in fallback/showcase mode if it is explicitly OPEN (`is_open === true`).
   if (
     (!brandName || outsideRadiusFallback) &&
     !nearbyPharmacies.some(
@@ -378,7 +404,7 @@ export async function GET(req: NextRequest) {
     )
   ) {
     const demoShop = candidatePharmacies.find(
-      (p) => p.partner_code.toUpperCase() === 'NDX-DEMO'
+      (p) => p.partner_code.toUpperCase() === 'NDX-DEMO' && p.is_open === true
     );
     if (demoShop) {
       nearbyPharmacies = [
@@ -399,6 +425,7 @@ export async function GET(req: NextRequest) {
 
   const pharmacyIds = nearbyPharmacies.map((p) => p.id);
   const allActiveRowsById = new Map<string, PharmacyStockStatusRow>();
+  let dbStockLoaded = false;
 
   if (supabase && pharmacyIds.length > 0) {
     try {
@@ -411,6 +438,7 @@ export async function GET(req: NextRequest) {
         .limit(400);
 
       if (!statusErr && Array.isArray(statusRows)) {
+        dbStockLoaded = true;
         for (const row of statusRows as PharmacyStockStatusRow[]) {
           stockStore.set(row.id, row);
           allActiveRowsById.set(row.id, row);
@@ -421,15 +449,17 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  for (const row of stockStore.values()) {
-    if (!pharmacyIds.includes(row.pharmacy_id)) continue;
-    if (new Date(row.expires_at).getTime() <= nowMs) continue;
-    const prev = allActiveRowsById.get(row.id);
-    if (
-      !prev ||
-      new Date(row.updated_at).getTime() >= new Date(prev.updated_at).getTime()
-    ) {
-      allActiveRowsById.set(row.id, row);
+  if (!dbStockLoaded && !supabase) {
+    for (const row of stockStore.values()) {
+      if (!pharmacyIds.includes(row.pharmacy_id)) continue;
+      if (new Date(row.expires_at).getTime() <= nowMs) continue;
+      const prev = allActiveRowsById.get(row.id);
+      if (
+        !prev ||
+        new Date(row.updated_at).getTime() >= new Date(prev.updated_at).getTime()
+      ) {
+        allActiveRowsById.set(row.id, row);
+      }
     }
   }
 
@@ -534,9 +564,11 @@ export async function GET(req: NextRequest) {
   }
 
   const enrichedPharmacies: RadarPharmacyItem[] = nearbyPharmacies.map((p) => {
+    const safe = sanitizePatientPharmacyRow(p);
     const samples = samplesByPharmacy.get(p.id) || [];
     return {
-      ...sanitizePatientPharmacyRow(p),
+      ...safe,
+      isOpen: safe.is_open,
       distance_meters: p.distance_meters,
       isLockedShop: Boolean(p.isLockedShop),
       activeStockCount: samples.length,
@@ -547,7 +579,7 @@ export async function GET(req: NextRequest) {
 
   const areaNames = resolveAreaNameFromCoords(lat, lng);
 
-  return NextResponse.json({
+  return jsonNoStore({
     pharmacies: enrichedPharmacies,
     outsideRadiusFallback,
     effectiveRadiusKm,
@@ -588,12 +620,12 @@ export async function POST(req: NextRequest) {
     if (action === 'LOOKUP_BATCH') {
       const medicines = sanitizeBatchMedicinesInput(body?.medicines);
       if (medicines.length === 0) {
-        return NextResponse.json(
+        return jsonNoStore(
           {
             error:
               'অনুগ্রহ করে অন্তত একটি ঔষধ নির্বাচন করুন (Please provide at least one medicine).',
           },
-          { status: 400 }
+          400
         );
       }
 
@@ -643,6 +675,7 @@ export async function POST(req: NextRequest) {
 
       const pharmacyIds = nearbyWithPin.map((p) => p.id);
       const activeRowsById = new Map<string, PharmacyStockStatusRow>();
+      let dbBatchRowsLoaded = false;
 
       if (supabase && pharmacyIds.length > 0) {
         try {
@@ -653,6 +686,7 @@ export async function POST(req: NextRequest) {
             .gt('expires_at', nowIso);
 
           if (!statusErr && Array.isArray(statusRows)) {
+            dbBatchRowsLoaded = true;
             for (const row of statusRows as PharmacyStockStatusRow[]) {
               stockStore.set(row.id, row);
               activeRowsById.set(row.id, row);
@@ -663,32 +697,38 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      for (const row of stockStore.values()) {
-        if (!pharmacyIds.includes(row.pharmacy_id)) continue;
-        if (new Date(row.expires_at).getTime() <= nowMs) continue;
-        const existing = activeRowsById.get(row.id);
-        if (
-          !existing ||
-          new Date(row.updated_at).getTime() >=
-            new Date(existing.updated_at).getTime()
-        ) {
-          activeRowsById.set(row.id, row);
+      if (!dbBatchRowsLoaded && !supabase) {
+        for (const row of stockStore.values()) {
+          if (!pharmacyIds.includes(row.pharmacy_id)) continue;
+          if (new Date(row.expires_at).getTime() <= nowMs) continue;
+          const existing = activeRowsById.get(row.id);
+          if (
+            !existing ||
+            new Date(row.updated_at).getTime() >=
+              new Date(existing.updated_at).getTime()
+          ) {
+            activeRowsById.set(row.id, row);
+          }
         }
       }
 
       const activeRows = Array.from(activeRowsById.values());
       const enrichedBatchPharmacies: BatchRadarPharmacyItem[] =
-        nearbyWithPin.map((p) => ({
-          ...sanitizePatientPharmacyRow(p),
-          distance_meters: p.distance_meters,
-          isLockedShop: Boolean(p.isLockedShop),
-          medicineStatuses: buildPharmacyMedicineStatuses(
-            p.id,
-            medicines,
-            activeRows,
-            nowMs
-          ),
-        }));
+        nearbyWithPin.map((p) => {
+          const safe = sanitizePatientPharmacyRow(p);
+          return {
+            ...safe,
+            isOpen: safe.is_open,
+            distance_meters: p.distance_meters,
+            isLockedShop: Boolean(p.isLockedShop),
+            medicineStatuses: buildPharmacyMedicineStatuses(
+              p.id,
+              medicines,
+              activeRows,
+              nowMs
+            ),
+          };
+        });
 
       const ranked = rankBatchPharmacies(enrichedBatchPharmacies, medicines);
       // Keep locked shop pinned first even after ranking
@@ -700,7 +740,7 @@ export async function POST(req: NextRequest) {
         : ranked;
 
       const areaNames = resolveAreaNameFromCoords(lat, lng);
-      return NextResponse.json({
+      return jsonNoStore({
         pharmacies: finalPharmacies,
         outsideRadiusFallback,
         effectiveRadiusKm,
@@ -741,53 +781,106 @@ export async function POST(req: NextRequest) {
         : crypto.randomUUID();
 
       if (pharmacyIds.length === 0 || medicines.length === 0) {
-        return NextResponse.json(
+        return jsonNoStore(
           {
             error:
               'অনুগ্রহ করে অন্তত একটি ঔষধ ও ফার্মেসি নির্বাচন করুন (pharmacyIds and medicines are required).',
           },
-          { status: 400 }
+          400
         );
       }
 
       let returnedRows: PharmacyStockStatusRow[] = [];
 
       if (supabase) {
-        try {
-          const rpcMedicinesPayload = medicines.map((m) => ({
-            brand_id: m.brandId ?? null,
-            brand_name: m.brandName,
-            generic_name: m.genericName || null,
-            strength: m.strength || '',
-            dosage_form: m.dosageForm || 'Tablet',
-          }));
+        // Verify target pharmacies are currently open before sending batch ping
+        const { data: openCheckRows, error: openCheckErr } = await supabase
+          .from('pharmacies')
+          .select('id, is_open')
+          .in('id', pharmacyIds);
 
-          const { data: rpcData, error: rpcErr } = await supabase.rpc(
-            'ping_pharmacy_stock_batch',
-            {
-              p_pharmacy_ids: pharmacyIds,
-              p_medicines: rpcMedicinesPayload,
-              p_patient_lat: patientLat,
-              p_patient_lng: patientLng,
-              p_batch_id: batchId,
-            }
+        if (openCheckErr) {
+          console.error(
+            '[pharmacy-radar] Failed verifying pharmacy open status for PING_BATCH:',
+            openCheckErr
           );
-
-          if (!rpcErr && Array.isArray(rpcData) && rpcData.length > 0) {
-            returnedRows = (rpcData as PharmacyStockStatusRow[]).map((row) => ({
-              ...row,
-              batch_id: row.batch_id ?? batchId,
-            }));
-            for (const row of returnedRows) {
-              stockStore.set(row.id, row);
-            }
-          }
-        } catch {
-          // Fall through
+          return jsonNoStore(
+            { error: openCheckErr.message || 'Failed to verify pharmacy status.' },
+            500
+          );
         }
-      }
 
-      if (returnedRows.length === 0) {
+        const openIds = (openCheckRows || [])
+          .filter((row) => Boolean(row.is_open))
+          .map((row) => String(row.id));
+
+        if (openIds.length === 0) {
+          return jsonNoStore({ error: 'PHARMACY_CLOSED' }, 400);
+        }
+
+        const rpcMedicinesPayload = medicines.map((m) => ({
+          brand_id: m.brandId ?? null,
+          brand_name: m.brandName,
+          generic_name: m.genericName || null,
+          strength: m.strength || '',
+          dosage_form: m.dosageForm || 'Tablet',
+        }));
+
+        let { data: rpcData, error: rpcErr } = await supabase.rpc(
+          'ping_pharmacy_stock_batch',
+          {
+            p_pharmacy_ids: openIds,
+            p_medicines: rpcMedicinesPayload,
+            p_patient_lat: patientLat,
+            p_patient_lng: patientLng,
+            p_batch_id: batchId,
+          }
+        );
+
+        if (
+          rpcErr &&
+          rpcErr.code === '23503' &&
+          String(rpcErr.message || '').includes('brand_id')
+        ) {
+          const retryRes = await supabase.rpc('ping_pharmacy_stock_batch', {
+            p_pharmacy_ids: openIds,
+            p_medicines: rpcMedicinesPayload.map((m) => ({
+              ...m,
+              brand_id: null,
+            })),
+            p_patient_lat: patientLat,
+            p_patient_lng: patientLng,
+            p_batch_id: batchId,
+          });
+          rpcData = retryRes.data;
+          rpcErr = retryRes.error;
+        }
+
+        if (rpcErr) {
+          console.error(
+            '[pharmacy-radar] ping_pharmacy_stock_batch RPC failed:',
+            rpcErr
+          );
+          const isClientErr =
+            rpcErr.message?.includes('PHARMACY_CLOSED') ||
+            rpcErr.code === '22P02' ||
+            rpcErr.code === '23503';
+          return jsonNoStore(
+            { error: rpcErr.message || 'Failed to send batch stock request.' },
+            isClientErr ? 400 : 500
+          );
+        }
+
+        if (Array.isArray(rpcData)) {
+          returnedRows = (rpcData as PharmacyStockStatusRow[]).map((row) => ({
+            ...row,
+            batch_id: row.batch_id ?? batchId,
+          }));
+          for (const row of returnedRows) {
+            stockStore.set(row.id, row);
+          }
+        }
+      } else {
         const computed: PharmacyStockStatusRow[] = [];
         for (const pharmacyId of pharmacyIds) {
           for (const med of medicines) {
@@ -821,7 +914,7 @@ export async function POST(req: NextRequest) {
       const cacheHits = returnedRows.filter((r) => r.status !== 'PENDING');
       const livePings = returnedRows.filter((r) => r.status === 'PENDING');
 
-      return NextResponse.json({
+      return jsonNoStore({
         results: returnedRows,
         cacheHits,
         livePings,
@@ -855,10 +948,35 @@ export async function POST(req: NextRequest) {
           : 1;
 
       if (!pharmacyId || !brandName) {
-        return NextResponse.json(
+        return jsonNoStore(
           { error: 'Pharmacy and medicine name are required to place a hold.' },
-          { status: 400 }
+          400
         );
+      }
+
+      if (supabase) {
+        const { data: pharmRow, error: pharmErr } = await supabase
+          .from('pharmacies')
+          .select('id, is_open')
+          .eq('id', pharmacyId)
+          .maybeSingle();
+
+        if (pharmErr) {
+          console.error(
+            '[pharmacy-radar] Failed checking pharmacy open status for REQUEST_HOLD:',
+            pharmErr
+          );
+          return jsonNoStore(
+            { error: pharmErr.message || 'Failed to verify pharmacy status.' },
+            500
+          );
+        }
+        if (!pharmRow) {
+          return jsonNoStore({ error: 'Pharmacy not found.' }, 404);
+        }
+        if (!pharmRow.is_open) {
+          return jsonNoStore({ error: 'PHARMACY_CLOSED' }, 400);
+        }
       }
 
       const requiresRx = isPrescriptionRequiredMedicine(brandName, genericName);
@@ -889,20 +1007,44 @@ export async function POST(req: NextRequest) {
               requires_prescription:
                 Boolean(raw.requires_prescription) || requiresRx,
             };
+          } else if (rpcErr?.message?.includes('PHARMACY_CLOSED')) {
+            return jsonNoStore({ error: 'PHARMACY_CLOSED' }, 400);
           }
         } catch {
           // Fall through to direct table insert
         }
 
         if (!createdHold) {
-          try {
-            const pickupCode = generateHoldPickupCode();
-            const expiresAt = new Date(nowMs + 30 * 60 * 1000).toISOString();
-            const { data: insData, error: insErr } = await supabase
+          const pickupCode = generateHoldPickupCode();
+          const expiresAt = new Date(nowMs + 30 * 60 * 1000).toISOString();
+          let { data: insData, error: insErr } = await supabase
+            .from('stock_holds')
+            .insert({
+              pharmacy_id: pharmacyId,
+              brand_id: brandId,
+              brand_name: brandName,
+              generic_name: genericName,
+              strength,
+              quantity_requested: quantity,
+              pickup_code: pickupCode,
+              status: 'REQUESTED',
+              requires_prescription: requiresRx,
+              expires_at: expiresAt,
+            })
+            .select('*')
+            .single();
+
+          if (
+            insErr &&
+            insErr.code === '23503' &&
+            String(insErr.message || '').includes('brand_id') &&
+            brandId !== null
+          ) {
+            const retryHold = await supabase
               .from('stock_holds')
               .insert({
                 pharmacy_id: pharmacyId,
-                brand_id: brandId,
+                brand_id: null,
                 brand_name: brandName,
                 generic_name: genericName,
                 strength,
@@ -914,19 +1056,30 @@ export async function POST(req: NextRequest) {
               })
               .select('*')
               .single();
+            insData = retryHold.data;
+            insErr = retryHold.error;
+          }
 
-            if (!insErr && insData) {
-              const raw = insData as Record<string, unknown>;
-              const qty = Number(
-                raw.quantity ?? raw.quantity_requested ?? quantity
-              );
-              createdHold = {
-                ...(raw as unknown as StockHoldRow),
-                quantity: Number.isFinite(qty) && qty > 0 ? qty : quantity,
-              };
-            }
-          } catch {
-            // Fall through to in-memory hold store
+          if (insErr) {
+            console.error(
+              '[pharmacy-radar] Failed to create stock hold:',
+              insErr
+            );
+            return jsonNoStore(
+              { error: insErr.message || 'Could not place stock hold.' },
+              500
+            );
+          }
+
+          if (insData) {
+            const raw = insData as Record<string, unknown>;
+            const qty = Number(
+              raw.quantity ?? raw.quantity_requested ?? quantity
+            );
+            createdHold = {
+              ...(raw as unknown as StockHoldRow),
+              quantity: Number.isFinite(qty) && qty > 0 ? qty : quantity,
+            };
           }
         }
       }
@@ -950,57 +1103,219 @@ export async function POST(req: NextRequest) {
       }
 
       holdsStore.set(createdHold.id, createdHold);
-      return NextResponse.json(
-        { hold: createdHold },
-        { headers: { 'Cache-Control': 'no-store' } }
-      );
+      return jsonNoStore({ hold: createdHold });
     }
 
     // =========================================================================
-    // 1. action: "PING_STOCK"
+    // 1. action: "PING" | "ASK_STOCK" | "PING_STOCK"
     // =========================================================================
-    if (action === 'PING_STOCK') {
-      const pharmacyIds: string[] = Array.isArray(body.pharmacyIds)
-        ? body.pharmacyIds.map(String).filter(Boolean).slice(0, 12)
-        : [];
-      const brandName = String(body.brandName || '').trim();
-      const genericName = body.genericName
+    if (
+      action === 'PING' ||
+      action === 'ASK_STOCK' ||
+      action === 'PING_STOCK'
+    ) {
+      const singlePharmacyId =
+        typeof body?.pharmacyId === 'string' ? body.pharmacyId.trim() : '';
+      const pharmacyIds: string[] = singlePharmacyId
+        ? [singlePharmacyId]
+        : Array.isArray(body?.pharmacyIds)
+          ? Array.from(
+              new Set<string>(
+                body.pharmacyIds
+                  .map((id: unknown) => String(id || '').trim())
+                  .filter(Boolean)
+              )
+            ).slice(0, 12)
+          : [];
+
+      const brandName = String(body?.brandName || '').trim();
+      const genericName = body?.genericName
         ? String(body.genericName).trim()
-        : null;
-      const strength = body.strength ? String(body.strength).trim() : '';
-      const dosageForm = body.dosageForm
-        ? String(body.dosageForm).trim()
-        : null;
+        : '';
+      const strength = body?.strength ? String(body.strength).trim() : '';
+      const dosageForm = body?.dosageForm ? String(body.dosageForm).trim() : '';
+      const rawBrandId = Number(body?.brandId);
       const brandId =
-        typeof body.brandId === 'number' && Number.isFinite(body.brandId)
-          ? body.brandId
+        body?.brandId !== null &&
+        body?.brandId !== undefined &&
+        Number.isFinite(rawBrandId)
+          ? rawBrandId
           : null;
-      const patientLat = Number.isFinite(Number(body.patientLat))
-        ? Number(body.patientLat)
-        : DEFAULT_PATIENT_COORDS.lat;
-      const patientLng = Number.isFinite(Number(body.patientLng))
-        ? Number(body.patientLng)
-        : DEFAULT_PATIENT_COORDS.lng;
+
+      const rawLat = body?.lat ?? body?.patientLat;
+      const rawLng = body?.lng ?? body?.patientLng;
+      const patientLat =
+        rawLat !== null &&
+        rawLat !== undefined &&
+        rawLat !== '' &&
+        Number.isFinite(Number(rawLat))
+          ? Number(rawLat)
+          : null;
+      const patientLng =
+        rawLng !== null &&
+        rawLng !== undefined &&
+        rawLng !== '' &&
+        Number.isFinite(Number(rawLng))
+          ? Number(rawLng)
+          : null;
 
       if (!brandName || pharmacyIds.length === 0) {
-        return NextResponse.json(
+        return jsonNoStore(
           {
             error:
-              'অনুগ্রহ করে ঔষধের নাম এবং অন্তত একটি ফার্মেসি নির্বাচন করুন (brandName and pharmacyIds are required).',
+              'অনুগ্রহ করে ঔষধের নাম এবং অন্তত একটি ফার্মেসি নির্বাচন করুন (brandName and pharmacyId are required).',
           },
-          { status: 400 }
+          400
         );
       }
 
       const results: PharmacyStockStatusRow[] = [];
       const cacheHits: PharmacyStockStatusRow[] = [];
       const livePings: PharmacyStockStatusRow[] = [];
+
+      if (supabase) {
+        // Strictly check live `is_open` status in `public.pharmacies` before pinging
+        const { data: pharmRows, error: pharmErr } = await supabase
+          .from('pharmacies')
+          .select('id, is_open')
+          .in('id', pharmacyIds);
+
+        if (pharmErr) {
+          console.error(
+            '[pharmacy-radar] Failed to check pharmacy open status:',
+            pharmErr
+          );
+          return jsonNoStore(
+            { error: pharmErr.message || 'Failed to check pharmacy status.' },
+            500
+          );
+        }
+
+        const pharmById = new Map<string, boolean>();
+        for (const pr of pharmRows || []) {
+          pharmById.set(String(pr.id), Boolean(pr.is_open));
+        }
+
+        const openTargetIds: string[] = [];
+        for (const pid of pharmacyIds) {
+          if (!pharmById.has(pid)) {
+            if (pharmacyIds.length === 1) {
+              return jsonNoStore({ error: 'Pharmacy not found.' }, 404);
+            }
+            continue;
+          }
+          if (!pharmById.get(pid)) {
+            if (pharmacyIds.length === 1) {
+              return jsonNoStore({ error: 'PHARMACY_CLOSED' }, 400);
+            }
+            continue;
+          }
+          openTargetIds.push(pid);
+        }
+
+        if (openTargetIds.length === 0) {
+          return jsonNoStore({ error: 'PHARMACY_CLOSED' }, 400);
+        }
+
+        for (const pharmacyId of openTargetIds) {
+          let { data: rpcData, error: rpcErr } = await supabase.rpc(
+            'ping_pharmacy_stock',
+            {
+              p_pharmacy_id: pharmacyId,
+              p_brand_id: brandId,
+              p_brand_name: brandName,
+              p_generic_name: genericName,
+              p_strength: strength,
+              p_dosage_form: dosageForm,
+              p_patient_lat: patientLat,
+              p_patient_lng: patientLng,
+            }
+          );
+
+          // If a synthetic/offline catalog brandId isn't present in `public.brands`,
+          // retry with `p_brand_id: null` (name + strength snapshots remain authoritative).
+          if (
+            rpcErr &&
+            rpcErr.code === '23503' &&
+            String(rpcErr.message || '').includes('brand_id') &&
+            brandId !== null
+          ) {
+            const retryRes = await supabase.rpc('ping_pharmacy_stock', {
+              p_pharmacy_id: pharmacyId,
+              p_brand_id: null,
+              p_brand_name: brandName,
+              p_generic_name: genericName,
+              p_strength: strength,
+              p_dosage_form: dosageForm,
+              p_patient_lat: patientLat,
+              p_patient_lng: patientLng,
+            });
+            rpcData = retryRes.data;
+            rpcErr = retryRes.error;
+          }
+
+          if (rpcErr) {
+            console.error(
+              '[pharmacy-radar] ping_pharmacy_stock RPC failed:',
+              {
+                pharmacyId,
+                brandName,
+                strength,
+                code: rpcErr.code,
+                message: rpcErr.message,
+                details: rpcErr.details,
+              }
+            );
+            const isClientErr =
+              rpcErr.message?.includes('PHARMACY_CLOSED') ||
+              rpcErr.code === '22P02' ||
+              rpcErr.code === '23503';
+            return jsonNoStore(
+              { error: rpcErr.message || 'Failed to ping pharmacy stock.' },
+              isClientErr ? 400 : 500
+            );
+          }
+
+          const rowCandidate = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+          if (!rowCandidate || !rowCandidate.id) {
+            console.error(
+              '[pharmacy-radar] ping_pharmacy_stock returned empty result:',
+              { pharmacyId, brandName, rpcData }
+            );
+            return jsonNoStore(
+              { error: 'Stock request did not return a valid status row.' },
+              500
+            );
+          }
+
+          const resolvedRow = rowCandidate as PharmacyStockStatusRow;
+          stockStore.set(resolvedRow.id, resolvedRow);
+          results.push(resolvedRow);
+          if (resolvedRow.status !== 'PENDING') {
+            cacheHits.push(resolvedRow);
+          } else {
+            livePings.push(resolvedRow);
+          }
+        }
+
+        return jsonNoStore({
+          stockStatus: results[0] ?? null,
+          results,
+          cacheHits,
+          livePings,
+        });
+      }
+
+      // Offline / no-Supabase fallback only
       const normTargetStrength = normalizeStrengthKey(strength);
-
       for (const pharmacyId of pharmacyIds) {
-        let resolvedRow: PharmacyStockStatusRow | null = null;
-        let wasCacheHit = false;
-
+        const localPharm = pharmaciesStore.get(pharmacyId);
+        if (localPharm && !localPharm.is_open) {
+          if (pharmacyIds.length === 1) {
+            return jsonNoStore({ error: 'PHARMACY_CLOSED' }, 400);
+          }
+          continue;
+        }
         const existingLocal = Array.from(stockStore.values()).find(
           (r) =>
             r.pharmacy_id === pharmacyId &&
@@ -1010,72 +1325,32 @@ export async function POST(req: NextRequest) {
               !normalizeStrengthKey(r.strength_snapshot) ||
               normalizeStrengthKey(r.strength_snapshot) === normTargetStrength)
         );
-
-        if (
-          existingLocal &&
-          existingLocal.status !== 'PENDING' &&
-          new Date(existingLocal.expires_at).getTime() > nowMs
-        ) {
-          resolvedRow = existingLocal;
-          wasCacheHit = true;
-        }
-
-        if (!wasCacheHit && supabase) {
-          try {
-            const { data: rpcData, error: rpcErr } = await supabase.rpc(
-              'ping_pharmacy_stock',
-              {
-                p_pharmacy_id: pharmacyId,
-                p_brand_id: brandId,
-                p_brand_name: brandName,
-                p_generic_name: genericName,
-                p_strength: strength,
-                p_dosage_form: dosageForm,
-                p_patient_lat: patientLat,
-                p_patient_lng: patientLng,
-              }
-            );
-
-            const rowCandidate = Array.isArray(rpcData) ? rpcData[0] : rpcData;
-            if (!rpcErr && rowCandidate && rowCandidate.id) {
-              resolvedRow = rowCandidate as PharmacyStockStatusRow;
-              wasCacheHit = resolvedRow.status !== 'PENDING';
-              stockStore.set(resolvedRow.id, resolvedRow);
-            }
-          } catch {
-            // Fall through
-          }
-        }
-
-        if (!resolvedRow) {
-          const evaluated = evaluateAntiSpamPing(
-            existingLocal,
-            {
-              pharmacyId,
-              brandId,
-              brandName,
-              genericName,
-              strength,
-              dosageForm,
-              patientLat,
-              patientLng,
-            },
-            nowMs
-          );
-          resolvedRow = evaluated.row;
-          wasCacheHit = evaluated.cacheHit;
-          stockStore.set(resolvedRow.id, resolvedRow);
-        }
-
+        const evaluated = evaluateAntiSpamPing(
+          existingLocal,
+          {
+            pharmacyId,
+            brandId,
+            brandName,
+            genericName: genericName || null,
+            strength,
+            dosageForm: dosageForm || null,
+            patientLat: patientLat ?? DEFAULT_PATIENT_COORDS.lat,
+            patientLng: patientLng ?? DEFAULT_PATIENT_COORDS.lng,
+          },
+          nowMs
+        );
+        const resolvedRow = evaluated.row;
+        stockStore.set(resolvedRow.id, resolvedRow);
         results.push(resolvedRow);
-        if (wasCacheHit || resolvedRow.status !== 'PENDING') {
+        if (evaluated.cacheHit || resolvedRow.status !== 'PENDING') {
           cacheHits.push(resolvedRow);
         } else {
           livePings.push(resolvedRow);
         }
       }
 
-      return NextResponse.json({
+      return jsonNoStore({
+        stockStatus: results[0] ?? null,
         results,
         cacheHits,
         livePings,
@@ -1087,17 +1362,11 @@ export async function POST(req: NextRequest) {
     // =========================================================================
     if (action === 'PARTNER_RESPOND_BATCH') {
       if (!verifyPartnerSameOriginOrAjax(req)) {
-        return NextResponse.json(
-          { error: 'Invalid request origin.' },
-          { status: 403 }
-        );
+        return jsonNoStore({ error: 'Invalid request origin.' }, 403);
       }
       const session = await verifyPartnerSession();
       if (!session) {
-        return NextResponse.json(
-          { error: 'Unauthorized partner session.' },
-          { status: 401 }
-        );
+        return jsonNoStore({ error: 'Unauthorized partner session.' }, 401);
       }
 
       const rawResponses = Array.isArray(body?.responses)
@@ -1125,9 +1394,9 @@ export async function POST(req: NextRequest) {
       }
 
       if (validResponses.length === 0) {
-        return NextResponse.json(
+        return jsonNoStore(
           { error: 'At least one valid response is required.' },
-          { status: 400 }
+          400
         );
       }
 
@@ -1208,13 +1477,10 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      return NextResponse.json(
-        {
-          rows: updatedRows,
-          stockStatuses: updatedRows,
-        },
-        { headers: { 'Cache-Control': 'no-store' } }
-      );
+      return jsonNoStore({
+        rows: updatedRows,
+        stockStatuses: updatedRows,
+      });
     }
 
     // =========================================================================
@@ -1222,17 +1488,11 @@ export async function POST(req: NextRequest) {
     // =========================================================================
     if (action === 'PARTNER_RESPOND') {
       if (!verifyPartnerSameOriginOrAjax(req)) {
-        return NextResponse.json(
-          { error: 'Invalid request origin.' },
-          { status: 403 }
-        );
+        return jsonNoStore({ error: 'Invalid request origin.' }, 403);
       }
       const session = await verifyPartnerSession();
       if (!session) {
-        return NextResponse.json(
-          { error: 'Unauthorized partner session.' },
-          { status: 401 }
-        );
+        return jsonNoStore({ error: 'Unauthorized partner session.' }, 401);
       }
 
       const requestId = String(body.requestId || '').trim();
@@ -1241,10 +1501,7 @@ export async function POST(req: NextRequest) {
       ).trim() as PharmacyStockStatusType;
 
       if (!requestId || !VALID_STOCK_STATUSES.includes(newStatus)) {
-        return NextResponse.json(
-          { error: 'Invalid requestId or newStatus.' },
-          { status: 400 }
-        );
+        return jsonNoStore({ error: 'Invalid requestId or newStatus.' }, 400);
       }
 
       const expiresIso = computeTtlExpiryIso(newStatus, nowMs);
@@ -1275,7 +1532,7 @@ export async function POST(req: NextRequest) {
       if (!updatedRow) {
         const existingReq = stockStore.get(requestId);
         if (existingReq && existingReq.pharmacy_id !== session.pharmacyId) {
-          return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+          return jsonNoStore({ error: 'Forbidden.' }, 403);
         }
         updatedRow = existingReq
           ? {
@@ -1317,10 +1574,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      return NextResponse.json(
-        { stockStatus: updatedRow },
-        { headers: { 'Cache-Control': 'no-store' } }
-      );
+      return jsonNoStore({ stockStatus: updatedRow });
     }
 
     // =========================================================================
@@ -1328,17 +1582,11 @@ export async function POST(req: NextRequest) {
     // =========================================================================
     if (action === 'PARTNER_TOGGLE_OPEN') {
       if (!verifyPartnerSameOriginOrAjax(req)) {
-        return NextResponse.json(
-          { error: 'Invalid request origin.' },
-          { status: 403 }
-        );
+        return jsonNoStore({ error: 'Invalid request origin.' }, 403);
       }
       const session = await verifyPartnerSession();
       if (!session) {
-        return NextResponse.json(
-          { error: 'Unauthorized partner session.' },
-          { status: 401 }
-        );
+        return jsonNoStore({ error: 'Unauthorized partner session.' }, 401);
       }
 
       const isOpen = Boolean(body.isOpen);
@@ -1372,10 +1620,7 @@ export async function POST(req: NextRequest) {
               secret_pin: existing?.secret_pin || '',
               created_at: existing?.created_at || nowIso,
             });
-            return NextResponse.json(
-              { pharmacy: safe },
-              { headers: { 'Cache-Control': 'no-store' } }
-            );
+            return jsonNoStore({ pharmacy: safe });
           }
         } catch {
           // Fall through to in-memory update
@@ -1392,38 +1637,29 @@ export async function POST(req: NextRequest) {
             : {}),
         };
         pharmaciesStore.set(nextLocal.id, nextLocal);
-        return NextResponse.json(
-          { pharmacy: sanitizePatientPharmacyRow(nextLocal) },
-          { headers: { 'Cache-Control': 'no-store' } }
-        );
+        return jsonNoStore({ pharmacy: sanitizePatientPharmacyRow(nextLocal) });
       }
 
-      return NextResponse.json(
-        {
-          pharmacy: {
-            id: session.pharmacyId,
-            partner_code: session.partnerCode,
-            name: session.shopName,
-            owner_name: null,
-            phone: null,
-            address: session.areaName,
-            lat: hasCoords ? Number(body.lat) : DEFAULT_PATIENT_COORDS.lat,
-            lng: hasCoords ? Number(body.lng) : DEFAULT_PATIENT_COORDS.lng,
-            is_claimed: true,
-            is_open: isOpen,
-          },
+      return jsonNoStore({
+        pharmacy: {
+          id: session.pharmacyId,
+          partner_code: session.partnerCode,
+          name: session.shopName,
+          owner_name: null,
+          phone: null,
+          address: session.areaName,
+          lat: hasCoords ? Number(body.lat) : DEFAULT_PATIENT_COORDS.lat,
+          lng: hasCoords ? Number(body.lng) : DEFAULT_PATIENT_COORDS.lng,
+          is_claimed: true,
+          is_open: isOpen,
         },
-        { headers: { 'Cache-Control': 'no-store' } }
-      );
+      });
     }
 
-    return NextResponse.json(
-      { error: `Unsupported action: ${action}` },
-      { status: 400 }
-    );
+    return jsonNoStore({ error: `Unsupported action: ${action}` }, 400);
   } catch (err: unknown) {
     const message =
       err instanceof Error ? err.message : 'Internal pharmacy radar error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return jsonNoStore({ error: message }, 500);
   }
 }

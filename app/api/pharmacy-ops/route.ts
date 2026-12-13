@@ -39,7 +39,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const NO_STORE_HEADERS = {
-  'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+  'Cache-Control': 'no-store, max-age=0',
 };
 
 const STOCK_STATUS_COLUMNS =
@@ -416,13 +416,15 @@ export async function GET() {
 
   const statusMap = new Map<string, PharmacyStockStatusRow>();
   for (const st of dbStatuses) statusMap.set(st.id, st);
-  for (const st of stockStore.values()) {
-    if (
-      st.pharmacy_id === pharmacyId &&
-      new Date(st.expires_at).getTime() > nowMs &&
-      !statusMap.has(st.id)
-    ) {
-      statusMap.set(st.id, st);
+  if (!supabaseAdmin) {
+    for (const st of stockStore.values()) {
+      if (
+        st.pharmacy_id === pharmacyId &&
+        new Date(st.expires_at).getTime() > nowMs &&
+        !statusMap.has(st.id)
+      ) {
+        statusMap.set(st.id, st);
+      }
     }
   }
 
@@ -434,10 +436,12 @@ export async function GET() {
   const antibioticSales = Array.from(salesMap.values()).sort(
     (a, b) => new Date(b.sold_at).getTime() - new Date(a.sold_at).getTime()
   );
-  const stockStatuses = Array.from(statusMap.values()).sort(
-    (a, b) =>
-      new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-  );
+  const stockStatuses = Array.from(statusMap.values()).sort((a, b) => {
+    const aPending = a.status === 'PENDING' ? 0 : 1;
+    const bPending = b.status === 'PENDING' ? 0 : 1;
+    if (aPending !== bPending) return aPending - bPending;
+    return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+  });
 
   return jsonNoStore({
     batches,

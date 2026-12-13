@@ -65,6 +65,7 @@ export interface SampleInStockMedicine {
 }
 
 export interface RadarPharmacyItem extends PublicPharmacy {
+  isOpen?: boolean;
   distance_meters: number;
   isLockedShop?: boolean;
   activeStockCount?: number;
@@ -80,6 +81,7 @@ export interface RadarPharmacyItem extends PublicPharmacy {
 }
 
 export interface BatchRadarPharmacyItem extends PublicPharmacy {
+  isOpen?: boolean;
   distance_meters: number;
   isLockedShop?: boolean;
   stock_status?: RadarPharmacyItem['stock_status'];

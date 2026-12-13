@@ -136,6 +136,7 @@ export default function MedicinesDatabasePage() {
     RadarTargetMedicine[] | null
   >(null);
   const [lockedShopCode, setLockedShopCode] = useState<string | null>(null);
+  const [lockedShopName, setLockedShopName] = useState<string | null>(null);
   const [verifiedPharmacies, setVerifiedPharmacies] = useState<
     RadarPharmacyItem[]
   >([]);
@@ -144,42 +145,52 @@ export default function MedicinesDatabasePage() {
     setLockedShopCode(code);
   }, []);
 
-  // Fetch live Verified Nearby Pharmacies stock showcase (including lockedShopCode when scanned via Counter QR)
+  // Fetch live Verified Nearby Pharmacies stock showcase (strictly open pharmacies, no-store)
   useEffect(() => {
     let cancelled = false;
     const params = new URLSearchParams({ radiusKm: '2' });
     if (lockedShopCode) {
       params.set('lockedShopCode', lockedShopCode);
     }
-    fetch(`/api/pharmacy-radar?${params.toString()}`)
+    fetch(`/api/pharmacy-radar?${params.toString()}`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (cancelled || !Array.isArray(data?.pharmacies)) return;
-        const list = (data.pharmacies as RadarPharmacyItem[]).filter(
+        if (cancelled) return;
+        const rawList = Array.isArray(data?.pharmacies)
+          ? (data.pharmacies as RadarPharmacyItem[])
+          : [];
+
+        if (lockedShopCode) {
+          const matchedLocked = rawList.find(
+            (p) =>
+              p.partner_code.toUpperCase() === lockedShopCode.toUpperCase()
+          );
+          setLockedShopName(matchedLocked?.name || lockedShopCode);
+        } else {
+          setLockedShopName(null);
+        }
+
+        // Only open pharmacies with active stock preview chips belong in the preview strip
+        const openPreviewList = rawList.filter(
           (p) =>
-            p.isLockedShop ||
-            (Array.isArray(p.sampleInStockMedicines) &&
-              p.sampleInStockMedicines.length > 0)
+            p.is_open !== false &&
+            p.isOpen !== false &&
+            Array.isArray(p.sampleInStockMedicines) &&
+            p.sampleInStockMedicines.length > 0
         );
-        setVerifiedPharmacies(list.slice(0, 3));
+        setVerifiedPharmacies(openPreviewList.slice(0, 3));
       })
       .catch(() => {
-        // Ignore showcase load failure
+        if (!cancelled) {
+          setVerifiedPharmacies([]);
+        }
       });
     return () => {
       cancelled = true;
     };
   }, [lockedShopCode]);
 
-  const lockedShopDisplayName =
-    verifiedPharmacies.find(
-      (p) =>
-        lockedShopCode &&
-        p.partner_code.toUpperCase() === lockedShopCode.toUpperCase()
-    )?.name ||
-    (lockedShopCode === 'NDX-DEMO'
-      ? 'Nirnoy Model Pharmacy (Demo)'
-      : lockedShopCode || '');
+  const lockedShopDisplayName = lockedShopName || lockedShopCode || '';
 
   // Search by Prescription state
   const rxFileInputRef = useRef<HTMLInputElement | null>(null);

@@ -18,7 +18,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 const NO_STORE_HEADERS = {
-  'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+  'Cache-Control': 'no-store, max-age=0',
 };
 
 const PUBLIC_PHARMACY_COLUMNS =

@@ -30,6 +30,8 @@ export const PARTNER_RESPONSE_BUTTONS: {
   status: Exclude<PharmacyStockStatusType, 'PENDING'>;
   labelBn: string;
   labelEn: string;
+  pingLabelBn: string;
+  pingLabelEn: string;
   ttlBn: string;
   ttlEn: string;
   btnClass: string;
@@ -40,6 +42,8 @@ export const PARTNER_RESPONSE_BUTTONS: {
     status: 'ENOUGH',
     labelBn: 'পর্যাপ্ত আছে',
     labelEn: 'In Stock',
+    pingLabelBn: '🟢 পর্যাপ্ত আছে',
+    pingLabelEn: '🟢 In Stock',
     ttlBn: '৬ ঘণ্টা',
     ttlEn: '6h',
     btnClass: 'bg-emerald-50 hover:bg-emerald-100/80 text-[#143D2B]',
@@ -50,6 +54,8 @@ export const PARTNER_RESPONSE_BUTTONS: {
     status: 'LOW',
     labelBn: 'অল্প আছে',
     labelEn: 'Low Stock',
+    pingLabelBn: '🟡 অল্প আছে',
+    pingLabelEn: '🟡 Low Stock',
     ttlBn: '২৫ মি.',
     ttlEn: '25m',
     btnClass: 'bg-amber-50 hover:bg-amber-100/80 text-amber-800',
@@ -60,6 +66,8 @@ export const PARTNER_RESPONSE_BUTTONS: {
     status: 'OUT',
     labelBn: 'নেই',
     labelEn: 'Out of Stock',
+    pingLabelBn: '🔴 নেই',
+    pingLabelEn: '🔴 Out of Stock',
     ttlBn: '৮ ঘণ্টা',
     ttlEn: '8h',
     btnClass: 'bg-red-50 hover:bg-red-100/80 text-red-700',
@@ -70,6 +78,8 @@ export const PARTNER_RESPONSE_BUTTONS: {
     status: 'ALT_AVAILABLE',
     labelBn: 'বিকল্প আছে',
     labelEn: 'Alt Available',
+    pingLabelBn: '🔄 বিকল্প আছে',
+    pingLabelEn: '🔄 Alt Available',
     ttlBn: '৬ ঘণ্টা',
     ttlEn: '6h',
     btnClass: 'bg-sky-50 hover:bg-sky-100/80 text-sky-800',
@@ -419,8 +429,8 @@ export function LiveCounterTab({
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 shrink-0" />
               <span className="tabular-nums">
                 {language === 'bn'
-                  ? `সক্রিয় রিকোয়েস্ট (${groupedIncoming.length})`
-                  : `Active Requests (${groupedIncoming.length})`}
+                  ? `আগত স্টক রিকোয়েস্ট (${groupedIncoming.length})`
+                  : `Incoming Stock Requests (${groupedIncoming.length})`}
               </span>
             </h3>
           </div>
@@ -645,7 +655,7 @@ export function LiveCounterTab({
                             btn.btnClass
                           )}
                         >
-                          {language === 'bn' ? btn.labelBn : btn.labelEn}
+                          {language === 'bn' ? btn.pingLabelBn : btn.pingLabelEn}
                         </button>
                       ))}
                     </div>

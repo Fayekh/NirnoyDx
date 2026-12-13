@@ -343,6 +343,7 @@ export function PharmacyRadarDrawer({
   const [isPingingAll, setIsPingingAll] = useState<boolean>(false);
   const [pingingPharmacyIds, setPingingPharmacyIds] = useState<string[]>([]);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [radarError, setRadarError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const activeBatchIdRef = useRef<string | null>(null);
   const [holdsByPharmacyId, setHoldsByPharmacyId] = useState<
@@ -415,6 +416,7 @@ export function PharmacyRadarDrawer({
         if (isMultiMode) {
           const res = await fetch('/api/pharmacy-radar', {
             method: 'POST',
+            cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               action: 'LOOKUP_BATCH',
@@ -468,7 +470,9 @@ export function PharmacyRadarDrawer({
           params.set('lockedShopCode', lockedShopCode);
         }
 
-        const res = await fetch(`/api/pharmacy-radar?${params.toString()}`);
+        const res = await fetch(`/api/pharmacy-radar?${params.toString()}`, {
+          cache: 'no-store',
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (Array.isArray(data.pharmacies)) {
@@ -515,11 +519,20 @@ export function PharmacyRadarDrawer({
   // Place 30-Minute Medicine Hold Reservation
   const handleRequestHold = useCallback(
     async (pharm: RadarPharmacyItem) => {
-      if (!medicine?.brandName || holdingPharmacyIds.includes(pharm.id)) return;
+      if (
+        !medicine?.brandName ||
+        holdingPharmacyIds.includes(pharm.id) ||
+        pharm.is_open === false ||
+        pharm.isOpen === false
+      ) {
+        return;
+      }
+      setRadarError(null);
       setHoldingPharmacyIds((prev) => [...prev, pharm.id]);
       try {
         const res = await fetch('/api/pharmacy-radar', {
           method: 'POST',
+          cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'REQUEST_HOLD',
@@ -531,16 +544,26 @@ export function PharmacyRadarDrawer({
             quantity: 1,
           }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (res.ok && data?.hold) {
           const created = data.hold as StockHoldRow;
           setHoldsByPharmacyId((prev) => ({ ...prev, [pharm.id]: created }));
           emitLocalHoldRealtimeEvent({ type: 'HOLD_CREATED', hold: created });
-        } else if (data?.error) {
-          setStatusFeedback(data.error);
+        } else {
+          const errMsg = String(data?.error || 'Could not place hold.');
+          if (errMsg.includes('PHARMACY_CLOSED')) {
+            setRadarError(
+              language === 'bn'
+                ? 'এই ফার্মেসিটি এইমাত্র বন্ধ হয়ে গেছে।'
+                : 'This pharmacy just closed.'
+            );
+            void fetchRadarPharmacies(coords.lat, coords.lng, radiusKm, true);
+          } else {
+            setRadarError(errMsg);
+          }
         }
       } catch {
-        setStatusFeedback(
+        setRadarError(
           language === 'bn'
             ? 'হোল্ড রিকোয়েস্ট পাঠানো যায়নি। আবার চেষ্টা করুন।'
             : 'Could not place hold. Please try again.'
@@ -549,7 +572,15 @@ export function PharmacyRadarDrawer({
         setHoldingPharmacyIds((prev) => prev.filter((id) => id !== pharm.id));
       }
     },
-    [holdingPharmacyIds, language, medicine]
+    [
+      coords.lat,
+      coords.lng,
+      fetchRadarPharmacies,
+      holdingPharmacyIds,
+      language,
+      medicine,
+      radiusKm,
+    ]
   );
 
   // Subscribe to live status updates for any active 30-min holds placed by this user
@@ -730,6 +761,7 @@ export function PharmacyRadarDrawer({
     if (!isOpen || !hasTarget) return;
     const timer = window.setTimeout(() => {
       setStatusFeedback(null);
+      setRadarError(null);
       setSelectedPharmacyId(null);
       void fetchRadarPharmacies(coords.lat, coords.lng, radiusKm);
       void requestUserGps(false);
@@ -896,43 +928,85 @@ export function PharmacyRadarDrawer({
     });
   };
 
-  // Single-medicine ping handler
+  // Single-medicine ping handler (sends clean action: "PING" for single shop, "PING_STOCK" for broadcast)
   const handlePingSinglePharmacies = async (targetIds: string[]) => {
     if (!medicine?.brandName || targetIds.length === 0) return;
 
-    const isBroadcast = targetIds.length > 1;
+    const openTargetIds = targetIds.filter((id) => {
+      const match = pharmacies.find((p) => p.id === id);
+      return !match || (match.is_open !== false && match.isOpen !== false);
+    });
+    if (openTargetIds.length === 0) {
+      setRadarError(
+        language === 'bn'
+          ? 'এই ফার্মেসিটি বর্তমানে বন্ধ আছে।'
+          : 'This pharmacy is currently closed.'
+      );
+      return;
+    }
+
+    const isBroadcast = openTargetIds.length > 1;
     if (isBroadcast) {
       setIsPingingAll(true);
     } else {
-      setPingingPharmacyIds((prev) => [...prev, ...targetIds]);
+      setPingingPharmacyIds((prev) => [...prev, ...openTargetIds]);
     }
     setStatusFeedback(null);
+    setRadarError(null);
 
     try {
+      const payload = isBroadcast
+        ? {
+            action: 'PING_STOCK',
+            pharmacyIds: openTargetIds,
+            brandId: medicine.brandId ?? null,
+            brandName: medicine.brandName,
+            genericName: medicine.genericName ?? '',
+            strength: medicine.strength ?? '',
+            dosageForm: medicine.dosageForm ?? '',
+            patientLat: coords.lat ?? null,
+            patientLng: coords.lng ?? null,
+          }
+        : {
+            action: 'PING',
+            pharmacyId: openTargetIds[0],
+            brandId: medicine.brandId ?? null,
+            brandName: medicine.brandName,
+            genericName: medicine.genericName ?? '',
+            strength: medicine.strength ?? '',
+            dosageForm: medicine.dosageForm ?? '',
+            lat: coords.lat ?? null,
+            lng: coords.lng ?? null,
+          };
+
       const res = await fetch('/api/pharmacy-radar', {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'PING_STOCK',
-          pharmacyIds: targetIds,
-          brandId: medicine.brandId ?? null,
-          brandName: medicine.brandName,
-          genericName: medicine.genericName || '',
-          strength: medicine.strength || '',
-          dosageForm: medicine.dosageForm || 'Tablet',
-          patientLat: coords.lat,
-          patientLng: coords.lng,
-        }),
+        body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Could not check pharmacy stock');
+        const errMsg = String(data?.error || 'Could not check pharmacy stock');
+        if (errMsg.includes('PHARMACY_CLOSED')) {
+          setRadarError(
+            language === 'bn'
+              ? 'এই ফার্মেসিটি এইমাত্র বন্ধ হয়ে গেছে।'
+              : 'This pharmacy just closed.'
+          );
+          void fetchRadarPharmacies(coords.lat, coords.lng, radiusKm, true);
+        } else {
+          setRadarError(errMsg);
+        }
+        return;
       }
 
       const returnedRows: PharmacyStockStatusRow[] = Array.isArray(data.results)
         ? data.results
-        : [];
+        : data.stockStatus
+          ? [data.stockStatus as PharmacyStockStatusRow]
+          : [];
       for (const r of returnedRows) {
         applyRealtimeRowToState(r);
         emitLocalStockRealtimeEvent({
@@ -943,10 +1017,10 @@ export function PharmacyRadarDrawer({
 
       const liveCount = Array.isArray(data.livePings)
         ? data.livePings.length
-        : 0;
+        : returnedRows.filter((r) => r.status === 'PENDING').length;
       const cacheCount = Array.isArray(data.cacheHits)
         ? data.cacheHits.length
-        : 0;
+        : returnedRows.filter((r) => r.status !== 'PENDING').length;
 
       if (liveCount > 0 && cacheCount > 0) {
         setStatusFeedback(
@@ -970,13 +1044,13 @@ export function PharmacyRadarDrawer({
         );
       }
     } catch (err: unknown) {
-      setStatusFeedback(
+      setRadarError(
         err instanceof Error ? err.message : 'Could not check pharmacy stock'
       );
     } finally {
       setIsPingingAll(false);
       setPingingPharmacyIds((prev) =>
-        prev.filter((id) => !targetIds.includes(id))
+        prev.filter((id) => !openTargetIds.includes(id))
       );
     }
   };
@@ -985,13 +1059,27 @@ export function PharmacyRadarDrawer({
   const handlePingBatchPharmacies = async (targetIds: string[]) => {
     if (activeSelectedMedicines.length === 0 || targetIds.length === 0) return;
 
-    const isBroadcast = targetIds.length > 1;
+    const openTargetIds = targetIds.filter((id) => {
+      const match = batchPharmacies.find((p) => p.id === id);
+      return !match || (match.is_open !== false && match.isOpen !== false);
+    });
+    if (openTargetIds.length === 0) {
+      setRadarError(
+        language === 'bn'
+          ? 'এই ফার্মেসিটি বর্তমানে বন্ধ আছে।'
+          : 'This pharmacy is currently closed.'
+      );
+      return;
+    }
+
+    const isBroadcast = openTargetIds.length > 1;
     if (isBroadcast) {
       setIsPingingAll(true);
     } else {
-      setPingingPharmacyIds((prev) => [...prev, ...targetIds]);
+      setPingingPharmacyIds((prev) => [...prev, ...openTargetIds]);
     }
     setStatusFeedback(null);
+    setRadarError(null);
 
     try {
       const batchId =
@@ -1005,10 +1093,11 @@ export function PharmacyRadarDrawer({
 
       const res = await fetch('/api/pharmacy-radar', {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'PING_BATCH',
-          pharmacyIds: targetIds.slice(0, 10),
+          pharmacyIds: openTargetIds.slice(0, 10),
           medicines: activeSelectedMedicines,
           patientLat: coords.lat,
           patientLng: coords.lng,
@@ -1016,9 +1105,20 @@ export function PharmacyRadarDrawer({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Could not check nearby pharmacies');
+        const errMsg = String(data?.error || 'Could not check nearby pharmacies');
+        if (errMsg.includes('PHARMACY_CLOSED')) {
+          setRadarError(
+            language === 'bn'
+              ? 'এই ফার্মেসিটি এইমাত্র বন্ধ হয়ে গেছে।'
+              : 'This pharmacy just closed.'
+          );
+          void fetchRadarPharmacies(coords.lat, coords.lng, radiusKm, true);
+        } else {
+          setRadarError(errMsg);
+        }
+        return;
       }
 
       if (data.batchId) {
@@ -1069,13 +1169,13 @@ export function PharmacyRadarDrawer({
         );
       }
     } catch (err: unknown) {
-      setStatusFeedback(
+      setRadarError(
         err instanceof Error ? err.message : 'Could not check nearby pharmacies'
       );
     } finally {
       setIsPingingAll(false);
       setPingingPharmacyIds((prev) =>
-        prev.filter((id) => !targetIds.includes(id))
+        prev.filter((id) => !openTargetIds.includes(id))
       );
     }
   };
@@ -1105,10 +1205,31 @@ export function PharmacyRadarDrawer({
     ? rankedBatchPharmacies.length
     : pharmacies.length;
 
+  const openSinglePharmacyIds = useMemo(
+    () =>
+      pharmacies
+        .filter((p) => p.is_open !== false && p.isOpen !== false)
+        .map((p) => p.id),
+    [pharmacies]
+  );
+
+  const openBatchPharmacyIds = useMemo(
+    () =>
+      rankedBatchPharmacies
+        .filter((p) => p.is_open !== false && p.isOpen !== false)
+        .map((p) => p.id),
+    [rankedBatchPharmacies]
+  );
+
   const uncachedSinglePharmacyIds = useMemo(
     () =>
       pharmacies
-        .filter((p) => !p.stock_status || p.stock_status.status === 'PENDING')
+        .filter(
+          (p) =>
+            p.is_open !== false &&
+            p.isOpen !== false &&
+            (!p.stock_status || p.stock_status.status === 'PENDING')
+        )
         .map((p) => p.id),
     [pharmacies]
   );
@@ -1117,6 +1238,7 @@ export function PharmacyRadarDrawer({
     if (!isMultiMode) return [];
     return rankedBatchPharmacies
       .filter((p) => {
+        if (p.is_open === false || p.isOpen === false) return false;
         const sum = summarizePharmacyBatchMatch(p, activeSelectedMedicines);
         return sum.unknownCount > 0;
       })
@@ -1304,9 +1426,14 @@ export function PharmacyRadarDrawer({
                     {language === 'bn' ? locationLabelBn : locationLabelEn}
                   </span>
                   <span className="text-[11px] text-[#64706A] tabular-nums">
-                    {language === 'bn'
-                      ? `${radiusKm} কি.মি. এর মধ্যে ${displayedPharmacyCount}টি খোলা ফার্মেসি · ${verifiedStockCount}টিতে পাওয়া গেছে`
-                      : `${displayedPharmacyCount} open pharmacies within ${radiusKm} km · ${verifiedStockCount} with stock`}
+                    {(() => {
+                      const openCount = isMultiMode
+                        ? openBatchPharmacyIds.length
+                        : openSinglePharmacyIds.length;
+                      return language === 'bn'
+                        ? `${radiusKm} কি.মি. এর মধ্যে ${openCount}টি খোলা ফার্মেসি · ${verifiedStockCount}টিতে পাওয়া গেছে`
+                        : `${openCount} open ${openCount === 1 ? 'pharmacy' : 'pharmacies'} within ${radiusKm} km · ${verifiedStockCount} with stock`;
+                    })()}
                   </span>
                 </div>
               </div>
@@ -1402,29 +1529,34 @@ export function PharmacyRadarDrawer({
                   type="button"
                   disabled={
                     isPingingAll ||
-                    displayedPharmacyCount === 0 ||
-                    (isMultiMode && activeSelectedMedicines.length === 0)
+                    (isMultiMode
+                      ? openBatchPharmacyIds.length === 0 ||
+                        activeSelectedMedicines.length === 0
+                      : openSinglePharmacyIds.length === 0)
                   }
                   onClick={() => {
                     if (isMultiMode) {
                       const idsToPing =
                         uncachedBatchPharmacyIds.length > 0
                           ? uncachedBatchPharmacyIds
-                          : rankedBatchPharmacies.map((p) => p.id);
+                          : openBatchPharmacyIds;
                       void handlePingBatchPharmacies(idsToPing);
                     } else {
                       void handlePingSinglePharmacies(
                         uncachedSinglePharmacyIds.length > 0
                           ? uncachedSinglePharmacyIds
-                          : pharmacies.map((p) => p.id)
+                          : openSinglePharmacyIds
                       );
                     }
                   }}
                   className={cn(
-                    'w-full py-3.5 px-4 rounded-2xl text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer',
-                    isPingingAll
-                      ? 'bg-[#DCE2DF] text-[#53645C]'
-                      : 'bg-[#133829] text-white hover:bg-[#0e2a1f]'
+                    'w-full py-3.5 px-4 rounded-2xl text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors',
+                    isPingingAll ||
+                      (isMultiMode
+                        ? openBatchPharmacyIds.length === 0
+                        : openSinglePharmacyIds.length === 0)
+                      ? 'bg-[#DCE2DF] text-[#53645C] cursor-not-allowed'
+                      : 'bg-[#133829] text-white hover:bg-[#0e2a1f] cursor-pointer'
                   )}
                 >
                   <RefreshCw
@@ -1445,6 +1577,18 @@ export function PharmacyRadarDrawer({
                   </span>
                 </button>
 
+                {radarError && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    role="alert"
+                    className="rounded-xl bg-[#FDE2E2] border border-[#F5B7B7] px-3.5 py-2.5 text-[12px] text-[#9B1C1C] font-semibold leading-snug flex items-start gap-2"
+                  >
+                    <AlertTriangle className="w-4 h-4 text-[#C53030] shrink-0 mt-0.5" />
+                    <span>{radarError}</span>
+                  </motion.div>
+                )}
+
                 {statusFeedback && (
                   <motion.div
                     initial={{ opacity: 0, y: 4 }}
@@ -1463,6 +1607,20 @@ export function PharmacyRadarDrawer({
                     {language === 'bn'
                       ? 'নিকটস্থ ফার্মেসি খোঁজা হচ্ছে...'
                       : 'Finding nearby pharmacies...'}
+                  </div>
+                ) : displayedPharmacyCount === 0 ? (
+                  <div className="bg-white rounded-2xl p-8 border border-[#E4EAE6] text-center space-y-1.5">
+                    <Store className="w-5 h-5 text-[#8B9791] mx-auto" />
+                    <p className="text-[13.5px] font-semibold text-[#111815]">
+                      {language === 'bn'
+                        ? 'এই মুহূর্তে কাছে কোনো খোলা পার্টনার ফার্মেসি নেই'
+                        : 'No open partner pharmacies nearby right now'}
+                    </p>
+                    <p className="text-[12px] text-[#64706A]">
+                      {language === 'bn'
+                        ? 'কিছুক্ষণ পর আবার চেষ্টা করুন বা দূরত্ব বাড়িয়ে দেখুন।'
+                        : 'Please check again shortly or try a wider radius.'}
+                    </p>
                   </div>
                 ) : isMultiMode ? (
                   /* ==========================================================
@@ -1533,9 +1691,13 @@ export function PharmacyRadarDrawer({
                                 Icon: Store,
                               };
 
-                    const SummaryIcon = summaryBadge.Icon;
+                    const isShopClosed =
+                      pharm.is_open === false || pharm.isOpen === false;
+                    const SummaryIcon = isShopClosed
+                      ? XCircle
+                      : summaryBadge.Icon;
                     const canAskShop =
-                      !isPingingThis && summary.unknownCount > 0;
+                      !isShopClosed && !isPingingThis && summary.unknownCount > 0;
 
                     return (
                       <motion.div
@@ -1578,11 +1740,19 @@ export function PharmacyRadarDrawer({
                           <span
                             className={cn(
                               'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-semibold border shrink-0 tabular-nums',
-                              summaryBadge.cls
+                              isShopClosed
+                                ? 'bg-[#FDE2E2] text-[#C53030] border-[#F5B7B7]'
+                                : summaryBadge.cls
                             )}
                           >
                             <SummaryIcon className="w-3.5 h-3.5 shrink-0" />
-                            <span>{summaryBadge.label}</span>
+                            <span>
+                              {isShopClosed
+                                ? language === 'bn'
+                                  ? 'বর্তমানে বন্ধ'
+                                  : 'Currently Closed'
+                                : summaryBadge.label}
+                            </span>
                           </span>
                         </div>
 
@@ -1722,9 +1892,12 @@ export function PharmacyRadarDrawer({
                     const isCachedHit =
                       statusObj && statusObj.status !== 'PENDING';
 
+                    const isShopClosed =
+                      pharm.is_open === false || pharm.isOpen === false;
                     const activeHold = holdsByPharmacyId[pharm.id] || null;
                     const isHoldingThis = holdingPharmacyIds.includes(pharm.id);
                     const canHold =
+                      !isShopClosed &&
                       !activeHold &&
                       (statusObj?.status === 'ENOUGH' ||
                         statusObj?.status === 'LOW');
@@ -1779,18 +1952,29 @@ export function PharmacyRadarDrawer({
                             </p>
                           </div>
 
-                          {/* Live Stock Badge */}
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold border shrink-0',
-                              presentation.bgClass,
-                              presentation.textClass,
-                              presentation.borderClass
-                            )}
-                          >
-                            <StatusIcon className="w-3.5 h-3.5 shrink-0" />
-                            <span>{presentation.label}</span>
-                          </span>
+                          {/* Live Stock Badge or Currently Closed Badge */}
+                          {isShopClosed ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold border shrink-0 bg-[#FDE2E2] text-[#C53030] border-[#F5B7B7]">
+                              <XCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {language === 'bn'
+                                  ? 'বর্তমানে বন্ধ'
+                                  : 'Currently Closed'}
+                              </span>
+                            </span>
+                          ) : (
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-semibold border shrink-0',
+                                presentation.bgClass,
+                                presentation.textClass,
+                                presentation.borderClass
+                              )}
+                            >
+                              <StatusIcon className="w-3.5 h-3.5 shrink-0" />
+                              <span>{presentation.label}</span>
+                            </span>
+                          )}
                         </div>
 
                         {/* Live 30-Minute Hold Ticket Confirmation */}
@@ -1944,12 +2128,12 @@ export function PharmacyRadarDrawer({
                             {canHold && (
                               <button
                                 type="button"
-                                disabled={isHoldingThis}
+                                disabled={isHoldingThis || isShopClosed}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   void handleRequestHold(pharm);
                                 }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#133829] hover:bg-[#0e2a1f] text-white font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#133829] hover:bg-[#0e2a1f] text-white font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
                               >
                                 <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
                                 <span>
@@ -1968,6 +2152,7 @@ export function PharmacyRadarDrawer({
                               <button
                                 type="button"
                                 disabled={
+                                  isShopClosed ||
                                   isPingingThis ||
                                   Boolean(isCachedHit) ||
                                   statusObj?.status === 'PENDING'
@@ -1977,29 +2162,35 @@ export function PharmacyRadarDrawer({
                                   void handlePingSinglePharmacies([pharm.id]);
                                 }}
                                 className={cn(
-                                  'px-3 py-1.5 rounded-xl font-semibold transition-colors cursor-pointer whitespace-nowrap',
-                                  isCachedHit
-                                    ? 'bg-[#EAF0EC] text-[#133829] cursor-default'
-                                    : statusObj?.status === 'PENDING'
-                                      ? 'bg-[#DCE2DF] text-[#53645C] cursor-default'
-                                      : 'bg-[#133829] text-white hover:bg-[#0e2a1f]'
+                                  'px-3 py-1.5 rounded-xl font-semibold transition-colors whitespace-nowrap',
+                                  isShopClosed
+                                    ? 'bg-[#DCE2DF] text-[#53645C] cursor-not-allowed'
+                                    : isCachedHit
+                                      ? 'bg-[#EAF0EC] text-[#133829] cursor-default'
+                                      : statusObj?.status === 'PENDING'
+                                        ? 'bg-[#DCE2DF] text-[#53645C] cursor-default'
+                                        : 'bg-[#133829] text-white hover:bg-[#0e2a1f] cursor-pointer'
                                 )}
                               >
-                                {isPingingThis
+                                {isShopClosed
                                   ? language === 'bn'
-                                    ? 'পাঠানো হচ্ছে...'
-                                    : 'Pinging...'
-                                  : isCachedHit
+                                    ? 'বর্তমানে বন্ধ'
+                                    : 'Currently Closed'
+                                  : isPingingThis
                                     ? language === 'bn'
-                                      ? 'আপডেটকৃত'
-                                      : 'Updated'
-                                    : statusObj?.status === 'PENDING'
+                                      ? 'পাঠানো হচ্ছে...'
+                                      : 'Pinging...'
+                                    : isCachedHit
                                       ? language === 'bn'
-                                        ? 'অপেক্ষমাণ...'
-                                        : 'Pending...'
-                                      : language === 'bn'
-                                        ? 'স্টক জানুন'
-                                        : 'Ask Stock'}
+                                        ? 'আপডেটকৃত'
+                                        : 'Updated'
+                                      : statusObj?.status === 'PENDING'
+                                        ? language === 'bn'
+                                          ? 'অপেক্ষমাণ...'
+                                          : 'Pending...'
+                                        : language === 'bn'
+                                          ? 'স্টক জানুন'
+                                          : 'Ask Stock'}
                               </button>
                             )}
                           </div>

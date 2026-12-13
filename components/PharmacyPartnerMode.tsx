@@ -155,8 +155,15 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
       }
       if (Array.isArray(data.stockStatuses)) {
         const nextStatuses = data.stockStatuses as PharmacyStockStatusRow[];
+        let discoveredNewPending = false;
         for (const st of nextStatuses) {
-          if (st.status === 'PENDING') seenPendingIdsRef.current.add(st.id);
+          if (st.status === 'PENDING' && !seenPendingIdsRef.current.has(st.id)) {
+            seenPendingIdsRef.current.add(st.id);
+            if (silent) discoveredNewPending = true;
+          }
+        }
+        if (discoveredNewPending) {
+          playPharmacyCounterChime();
         }
         setStockStatuses(nextStatuses);
       }
@@ -263,21 +270,26 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
           .subscribe()
       : null;
 
-    // Gentle 20s fallback poll
-    const pollTimer = window.setInterval(() => {
-      void fetchPartnerOps(true);
-    }, 20000);
-
     return () => {
       window.clearTimeout(initTimer);
       unsubLocalStock();
       unsubLocalHold();
-      window.clearInterval(pollTimer);
       if (browserSb && channel) {
         void browserSb.removeChannel(channel);
       }
     };
   }, [activePharmacyId, fetchPartnerOps]);
+
+  // Lightweight 5-second polling while Tab 1 (Live Counter & Holds) is open so incoming pings
+  // appear reliably even if WebSocket reconnects; 20-second background poll on other tabs.
+  useEffect(() => {
+    if (!activePharmacyId) return;
+    const intervalMs = activeTab === 'counter' ? 5000 : 20000;
+    const pollTimer = window.setInterval(() => {
+      void fetchPartnerOps(true);
+    }, intervalMs);
+    return () => window.clearInterval(pollTimer);
+  }, [activePharmacyId, activeTab, fetchPartnerOps]);
 
   // 3. Partner Auth Login (supports form submit & 1-tap NDX-DEMO button)
   const submitPartnerLogin = async (code: string, pin: string) => {
