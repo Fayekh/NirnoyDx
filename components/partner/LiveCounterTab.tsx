@@ -721,7 +721,7 @@ export function LiveCounterTab({
             </div>
           ) : (
             /* State B: Calm Standby Mode (Quiet so active emerald hero pops immediately) */
-            <div className="rounded-2xl bg-neutral-50/70 border border-neutral-200/70 p-8 text-center space-y-2">
+            <div className="rounded-2xl bg-neutral-50/70 border border-neutral-200/70 p-8 text-center">
               <div className="inline-flex items-center justify-center gap-2">
                 <span className="relative flex h-2.5 w-2.5 shrink-0">
                   <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
@@ -729,15 +729,10 @@ export function LiveCounterTab({
                 </span>
                 <p className="text-sm font-semibold text-neutral-700">
                   {language === 'bn'
-                    ? 'নিকটস্থ রোগীদের রিকোয়েস্টের জন্য অপেক্ষা করা হচ্ছে'
-                    : 'Listening for nearby patient requests'}
+                    ? 'নিকটস্থ রিকোয়েস্টের জন্য অপেক্ষা করা হচ্ছে'
+                    : 'Waiting for nearby requests'}
                 </p>
               </div>
-              <p className="text-xs text-neutral-500 max-w-sm mx-auto leading-relaxed">
-                {language === 'bn'
-                  ? 'আশেপাশের রোগীরা ঔষধের স্টক জানতে চাইলে এখানে স্বয়ংক্রিয়ভাবে দেখাবে।'
-                  : 'New medicine checks from nearby patients will appear here automatically.'}
-              </p>
             </div>
           )}
 
