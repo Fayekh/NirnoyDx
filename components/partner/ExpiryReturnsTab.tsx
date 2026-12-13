@@ -1,12 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import {
-  Check,
-  Copy,
-  FileText,
-  Printer,
-} from 'lucide-react';
+import { Check, Copy, FileText, Printer } from 'lucide-react';
 import {
   formatMpoReturnWhatsAppText,
   groupBatchesForMpoReturnSheet,
@@ -38,27 +33,27 @@ function getBucketBadge(bucket: ExpiryBucket, language: 'bn' | 'en') {
     case 'EXPIRED':
       return {
         label: language === 'bn' ? 'মেয়াদোত্তীর্ণ' : 'Expired',
-        cls: 'bg-red-50 text-[#C53030] border-red-200',
+        cls: 'bg-red-50/90 text-[#C53030]',
       };
     case 'CLEARANCE_UNDER_60':
       return {
         label: language === 'bn' ? '<৬০ দিন ঝুঁকি' : '<60d Risk',
-        cls: 'bg-red-50 text-[#C53030] border-red-200',
+        cls: 'bg-red-50/90 text-[#C53030]',
       };
     case 'URGENT_60_90':
       return {
         label: language === 'bn' ? '৬০–৯০ দিন জরুরি' : '60–90d Urgent',
-        cls: 'bg-amber-50 text-[#B46914] border-amber-200',
+        cls: 'bg-amber-50/90 text-[#B46914]',
       };
     case 'RETURN_WINDOW_90_120':
       return {
         label: language === 'bn' ? '৯০–১২০ দিন রিটার্ন' : '90–120d Return',
-        cls: 'bg-sky-50 text-[#0369A1] border-sky-200',
+        cls: 'bg-sky-50/90 text-[#0369A1]',
       };
     default:
       return {
         label: language === 'bn' ? 'সচল' : 'Healthy',
-        cls: 'bg-emerald-50 text-[#157F4B] border-emerald-200',
+        cls: 'bg-emerald-50/90 text-[#157F4B]',
       };
   }
 }
@@ -124,20 +119,20 @@ export function ExpiryReturnsTab({
   }[] = [
     {
       key: 'RETURN_WINDOW_90_120',
-      labelEn: '90–120d Return Window',
-      labelBn: '৯০–১২০ দিন রিটার্ন',
+      labelEn: '90–120d',
+      labelBn: '৯০–১২০ দিন',
       count: counts.RETURN_WINDOW_90_120,
     },
     {
       key: 'URGENT_60_90',
-      labelEn: '60–90d Urgent Cutoff',
-      labelBn: '৬০–৯০ দিন জরুরি',
+      labelEn: '60–90d',
+      labelBn: '৬০–৯০ দিন',
       count: counts.URGENT_60_90,
     },
     {
       key: 'CLEARANCE_UNDER_60',
-      labelEn: '<60d Clearance Risk',
-      labelBn: '<৬০ দিন ঝুঁকি',
+      labelEn: '<60d',
+      labelBn: '<৬০ দিন',
       count: counts.CLEARANCE_UNDER_60,
     },
     {
@@ -148,8 +143,8 @@ export function ExpiryReturnsTab({
     },
     {
       key: 'ALL_ACTIVE',
-      labelEn: 'All Active',
-      labelBn: 'সব সক্রিয়',
+      labelEn: 'All',
+      labelBn: 'সব',
       count: counts.ALL_ACTIVE,
     },
   ];
@@ -185,10 +180,10 @@ export function ExpiryReturnsTab({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Filter Toolbar (Soft-Tinted Filter Buttons + Secondary MPO Return Sheet) */}
+    <div className="space-y-6">
+      {/* Segmented Filter Rail + Tonal MPO Return Sheet Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <div className="inline-flex flex-wrap items-center gap-0.5 bg-neutral-100/80 p-1 rounded-xl self-start">
           {filterPills.map((pill) => {
             const isActive = activeFilter === pill.key && !showReturnSheet;
             return (
@@ -200,10 +195,10 @@ export function ExpiryReturnsTab({
                   setShowReturnSheet(false);
                 }}
                 className={cn(
-                  'h-8 px-3 rounded-lg text-xs border transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums tracking-normal',
+                  'h-7 px-3 rounded-lg text-xs transition-all duration-150 whitespace-nowrap cursor-pointer tabular-nums',
                   isActive
-                    ? 'bg-emerald-50 text-[#143D2B] border-emerald-200 font-medium'
-                    : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50 font-normal'
+                    ? 'bg-white text-neutral-950 font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                    : 'text-neutral-500 hover:text-neutral-900 font-normal'
                 )}
               >
                 {language === 'bn' ? pill.labelBn : pill.labelEn} ({pill.count})
@@ -216,10 +211,10 @@ export function ExpiryReturnsTab({
           type="button"
           onClick={() => setShowReturnSheet((prev) => !prev)}
           className={cn(
-            'h-8 px-3 rounded-lg text-xs font-medium tracking-normal border inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer shrink-0 whitespace-nowrap tabular-nums',
+            'h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer shrink-0 whitespace-nowrap tabular-nums self-start sm:self-auto',
             showReturnSheet
-              ? 'bg-emerald-50 text-[#143D2B] border-emerald-300'
-              : 'bg-white border-neutral-300 text-neutral-700 hover:bg-neutral-50'
+              ? 'bg-emerald-50 text-[#143D2B]'
+              : 'bg-neutral-100 hover:bg-neutral-200/70 text-neutral-800'
           )}
         >
           <FileText className="w-3.5 h-3.5" />
@@ -242,15 +237,15 @@ export function ExpiryReturnsTab({
           /* ===================================================================
              VIEW A: MPO RETURN SHEET GROUPED BY MANUFACTURER
              =================================================================== */
-          <div className="space-y-4">
+          <div className="space-y-6">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
-                <h3 className="text-sm font-semibold text-neutral-900 tracking-normal">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
                   {language === 'bn'
                     ? 'কোম্পানি অনুযায়ী MPO রিটার্ন শিট'
                     : 'MPO Return Sheet by Manufacturer'}
                 </h3>
-                <p className="text-xs text-neutral-500 mt-0.5">
+                <p className="text-xs text-neutral-500 mt-1">
                   {language === 'bn'
                     ? '৬০–১২০ দিনের মধ্যে মেয়াদ শেষ হবে এমন সক্রিয় ব্যাচগুলো আলাদা করা হয়েছে।'
                     : 'Eligible 60–120 day return-window batches grouped for distributor pickup.'}
@@ -260,7 +255,7 @@ export function ExpiryReturnsTab({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="h-7 px-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-xs font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer print:hidden"
+                  className="h-7 px-2.5 rounded-md text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer print:hidden"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>{language === 'bn' ? 'প্রিন্ট' : 'Print'}</span>
@@ -269,13 +264,13 @@ export function ExpiryReturnsTab({
             </div>
 
             {mpoReturnGroups.length === 0 ? (
-              <div className="border border-dashed border-neutral-200 rounded-lg py-8 px-4 text-center text-xs text-neutral-500">
+              <div className="bg-neutral-50/60 rounded-xl py-10 px-4 text-center text-xs text-neutral-400">
                 {language === 'bn'
                   ? 'এই মুহূর্তে ৬০–১২০ দিনের রিটার্ন তালিকায় কোনো ব্যাচ নেই।'
                   : 'No active batches currently in the 60–120 day MPO return window.'}
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-6">
                 {mpoReturnGroups.map((group) => {
                   const isGroupBusy = group.batchIds.some((id) =>
                     busyIds.includes(id)
@@ -283,11 +278,8 @@ export function ExpiryReturnsTab({
                   const isCopied = copiedMfg === group.manufacturer;
 
                   return (
-                    <div
-                      key={group.manufacturer}
-                      className="border border-neutral-200 rounded-lg bg-white overflow-hidden"
-                    >
-                      <div className="px-4 py-3 bg-neutral-50/70 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
+                    <div key={group.manufacturer} className="space-y-2">
+                      <div className="bg-neutral-50/80 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <h4 className="text-sm font-semibold text-neutral-900">
                             {group.manufacturer}
@@ -299,16 +291,16 @@ export function ExpiryReturnsTab({
                           </p>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 print:hidden">
+                        <div className="flex flex-wrap items-center gap-1 print:hidden">
                           <button
                             type="button"
                             onClick={() => void handleCopyWhatsApp(group)}
-                            className="h-7 px-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-xs font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
+                            className="h-7 px-2.5 rounded-md text-neutral-600 hover:text-neutral-900 hover:bg-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
                           >
                             {isCopied ? (
                               <Check className="w-3.5 h-3.5 text-[#157F4B]" />
                             ) : (
-                              <Copy className="w-3.5 h-3.5 text-neutral-500" />
+                              <Copy className="w-3.5 h-3.5 text-neutral-400" />
                             )}
                             <span>
                               {isCopied
@@ -330,7 +322,7 @@ export function ExpiryReturnsTab({
                                 'RETURN_CLAIMED'
                               )
                             }
-                            className="h-7 px-2.5 rounded-lg bg-neutral-50 border border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:border-neutral-300 text-xs font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                            className="h-7 px-2.5 rounded-md text-neutral-600 hover:text-emerald-800 hover:bg-emerald-50 text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-60"
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>
@@ -344,41 +336,41 @@ export function ExpiryReturnsTab({
 
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
-                          <thead className="bg-neutral-50 text-neutral-500 text-[11px] uppercase tracking-normal border-b border-neutral-200">
+                          <thead className="text-[11px] font-medium uppercase tracking-wider text-neutral-400 border-b border-neutral-100">
                             <tr>
-                              <th className="px-4 py-2 font-medium">
+                              <th className="py-2.5 pr-4 font-medium">
                                 {language === 'bn' ? 'ঔষধ' : 'Medicine'}
                               </th>
-                              <th className="px-4 py-2 font-medium">
+                              <th className="py-2.5 px-4 font-medium">
                                 {language === 'bn' ? 'মাত্রা' : 'Strength'}
                               </th>
-                              <th className="px-4 py-2 font-medium">
+                              <th className="py-2.5 px-4 font-medium">
                                 {language === 'bn' ? 'ব্যাচ নং' : 'Batch No.'}
                               </th>
-                              <th className="px-4 py-2 font-medium">
+                              <th className="py-2.5 px-4 font-medium">
                                 {language === 'bn' ? 'মেয়াদ' : 'Expiry'}
                               </th>
-                              <th className="px-4 py-2 font-medium text-right">
+                              <th className="py-2.5 pl-4 font-medium text-right">
                                 {language === 'bn' ? 'পরিমাণ' : 'Qty'}
                               </th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-neutral-200 bg-white">
+                          <tbody className="divide-y divide-neutral-100">
                             {group.items.map((item) => (
                               <tr
                                 key={item.id}
-                                className="hover:bg-neutral-50/80 transition-colors duration-150"
+                                className="hover:bg-neutral-50/60 transition-colors duration-150"
                               >
-                                <td className="px-4 py-2.5 font-medium text-neutral-900">
+                                <td className="py-3 pr-4 font-medium text-neutral-900">
                                   {item.brand_name}
                                 </td>
-                                <td className="px-4 py-2.5 text-neutral-600 tabular-nums">
+                                <td className="py-3 px-4 text-neutral-600 tabular-nums">
                                   {item.strength || '—'}
                                 </td>
-                                <td className="px-4 py-2.5 font-mono text-neutral-700 tabular-nums">
+                                <td className="py-3 px-4 font-mono text-neutral-600 tabular-nums">
                                   {item.batch_no || '—'}
                                 </td>
-                                <td className="px-4 py-2.5 tabular-nums text-neutral-900">
+                                <td className="py-3 px-4 tabular-nums text-neutral-900">
                                   {item.expiry_date || '—'}
                                   {item.daysToExpiry !== null && (
                                     <span
@@ -393,7 +385,7 @@ export function ExpiryReturnsTab({
                                     </span>
                                   )}
                                 </td>
-                                <td className="px-4 py-2.5 text-right font-medium tabular-nums text-neutral-900">
+                                <td className="py-3 pl-4 text-right font-medium tabular-nums text-neutral-900">
                                   {item.quantity} {item.unit_type}
                                 </td>
                               </tr>
@@ -409,45 +401,45 @@ export function ExpiryReturnsTab({
           </div>
         ) : (
           /* ===================================================================
-             VIEW B: STRUCTURED OPERATIONAL TABLE (STACKED ON MOBILE <768px)
+             VIEW B: BORDERLESS MODERN TABLE (STACKED ON MOBILE <768px)
              =================================================================== */
           <div>
             {filteredBatches.length === 0 ? (
-              <div className="border border-dashed border-neutral-200 rounded-lg py-8 px-4 text-center text-xs text-neutral-500">
+              <div className="bg-neutral-50/60 rounded-xl py-10 px-4 text-center text-xs text-neutral-400">
                 {language === 'bn'
                   ? 'এই বিভাগে কোনো ব্যাচ নেই।'
                   : 'No batches in this expiry window.'}
               </div>
             ) : (
-              <div className="border border-neutral-200 rounded-lg bg-white overflow-hidden">
-                {/* Desktop Operational Table */}
+              <div>
+                {/* Desktop Borderless Modern Table */}
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-neutral-50 text-neutral-500 text-[11px] uppercase tracking-normal border-b border-neutral-200">
+                    <thead className="text-[11px] font-medium uppercase tracking-wider text-neutral-400 border-b border-neutral-100">
                       <tr>
-                        <th className="px-4 py-2.5 font-medium">
+                        <th className="py-2.5 pr-4 font-medium">
                           {language === 'bn'
                             ? 'ঔষধ ও কোম্পানি'
                             : 'Medicine & Manufacturer'}
                         </th>
-                        <th className="px-4 py-2.5 font-medium">
+                        <th className="py-2.5 px-4 font-medium">
                           {language === 'bn' ? 'ব্যাচ' : 'Batch'}
                         </th>
-                        <th className="px-4 py-2.5 font-medium">
+                        <th className="py-2.5 px-4 font-medium">
                           {language === 'bn' ? 'মেয়াদ' : 'Expiry'}
                         </th>
-                        <th className="px-4 py-2.5 font-medium">
+                        <th className="py-2.5 px-4 font-medium">
                           {language === 'bn' ? 'পরিমাণ' : 'Qty'}
                         </th>
-                        <th className="px-4 py-2.5 font-medium">
+                        <th className="py-2.5 px-4 font-medium">
                           {language === 'bn' ? 'উইন্ডো' : 'Window'}
                         </th>
-                        <th className="px-4 py-2.5 font-medium text-right">
+                        <th className="py-2.5 pl-4 font-medium text-right">
                           {language === 'bn' ? 'অ্যাকশন' : 'Actions'}
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-neutral-200">
+                    <tbody className="divide-y divide-neutral-100">
                       {filteredBatches.map((batch) => {
                         const badge = getBucketBadge(batch.expiryBucket, language);
                         const isBusy = busyIds.includes(batch.id);
@@ -455,53 +447,52 @@ export function ExpiryReturnsTab({
                         return (
                           <tr
                             key={batch.id}
-                            className="hover:bg-neutral-50/80 transition-colors duration-150"
+                            className="hover:bg-neutral-50/60 transition-colors duration-150"
                           >
-                            <td className="px-4 py-3">
+                            <td className="py-3.5 pr-4">
                               <p className="text-sm font-medium text-neutral-900">
                                 {batch.brand_name}{' '}
                                 {batch.strength && (
-                                  <span className="text-neutral-600 font-normal tabular-nums">
+                                  <span className="text-neutral-500 font-normal tabular-nums">
                                     {batch.strength}
                                   </span>
                                 )}
                               </p>
-                              <p className="text-xs text-neutral-500">
+                              <p className="text-xs text-neutral-500 mt-0.5">
                                 {batch.manufacturer ||
                                   (language === 'bn'
                                     ? 'কোম্পানি অনির্দিষ্ট'
                                     : 'Manufacturer N/A')}
                               </p>
                             </td>
-                            <td className="px-4 py-3 font-mono text-xs text-neutral-700 tabular-nums whitespace-nowrap">
+                            <td className="py-3.5 px-4 font-mono text-xs text-neutral-600 tabular-nums whitespace-nowrap">
                               {batch.batch_no || '—'}
                             </td>
-                            <td className="px-4 py-3 tabular-nums whitespace-nowrap">
+                            <td className="py-3.5 px-4 tabular-nums whitespace-nowrap">
                               <span className="text-neutral-900 font-medium">
-                                {language === 'bn' ? 'মেয়াদ: ' : 'Exp: '}
                                 {batch.expiry_date || 'N/A'}
                               </span>
                               {batch.daysToExpiry !== null && (
-                                <span className="ml-1 text-neutral-500">
+                                <span className="ml-1.5 text-neutral-400">
                                   ({batch.daysToExpiry}d)
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-3 font-medium text-neutral-900 tabular-nums whitespace-nowrap">
+                            <td className="py-3.5 px-4 font-medium text-neutral-900 tabular-nums whitespace-nowrap">
                               {batch.quantity} {batch.unit_type}
                             </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
+                            <td className="py-3.5 px-4 whitespace-nowrap">
                               <span
                                 className={cn(
-                                  'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border tracking-normal',
+                                  'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium',
                                   badge.cls
                                 )}
                               >
                                 {badge.label}
                               </span>
                             </td>
-                            <td className="px-4 py-3 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center justify-end gap-1.5">
+                            <td className="py-3.5 pl-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1">
                                 {batch.return_status !== 'RETURN_CLAIMED' && (
                                   <button
                                     type="button"
@@ -512,7 +503,7 @@ export function ExpiryReturnsTab({
                                         'RETURN_CLAIMED'
                                       )
                                     }
-                                    className="h-7 px-2.5 rounded-lg bg-neutral-50 border border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:border-neutral-300 text-xs font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                                    className="h-7 px-2.5 rounded-md text-xs font-medium text-neutral-500 hover:text-emerald-800 hover:bg-emerald-50 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
                                   >
                                     {language === 'bn'
                                       ? 'রিটার্ন ক্লেইম'
@@ -529,7 +520,7 @@ export function ExpiryReturnsTab({
                                         'CLEARED'
                                       )
                                     }
-                                    className="h-7 px-2.5 rounded-lg bg-neutral-50 border border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:border-neutral-300 text-xs font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                                    className="h-7 px-2.5 rounded-md text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
                                   >
                                     {language === 'bn' ? 'ক্লিয়ার্ড' : 'Cleared'}
                                   </button>
@@ -543,25 +534,25 @@ export function ExpiryReturnsTab({
                   </table>
                 </div>
 
-                {/* Mobile (<768px) Clean Stacked Rows */}
-                <div className="md:hidden divide-y divide-neutral-200">
+                {/* Mobile (<768px) Borderless Stacked Rows */}
+                <div className="md:hidden divide-y divide-neutral-100">
                   {filteredBatches.map((batch) => {
                     const badge = getBucketBadge(batch.expiryBucket, language);
                     const isBusy = busyIds.includes(batch.id);
 
                     return (
-                      <div key={batch.id} className="p-3.5 space-y-2.5">
+                      <div key={batch.id} className="py-4 space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="text-sm font-medium text-neutral-900">
                               {batch.brand_name}{' '}
                               {batch.strength && (
-                                <span className="text-neutral-600 font-normal tabular-nums">
+                                <span className="text-neutral-500 font-normal tabular-nums">
                                   {batch.strength}
                                 </span>
                               )}
                             </p>
-                            <p className="text-xs text-neutral-500">
+                            <p className="text-xs text-neutral-500 mt-0.5">
                               {batch.manufacturer ||
                                 (language === 'bn'
                                   ? 'কোম্পানি অনির্দিষ্ট'
@@ -570,7 +561,7 @@ export function ExpiryReturnsTab({
                           </div>
                           <span
                             className={cn(
-                              'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border shrink-0 tracking-normal',
+                              'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0',
                               badge.cls
                             )}
                           >
@@ -580,25 +571,29 @@ export function ExpiryReturnsTab({
 
                         <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
                           <div>
-                            <span className="block text-[10px] uppercase text-neutral-400">
+                            <span className="block text-[10px] uppercase tracking-wider text-neutral-400">
                               {language === 'bn' ? 'ব্যাচ' : 'Batch'}
                             </span>
-                            <span className="font-mono text-neutral-700">
+                            <span className="font-mono text-neutral-600">
                               {batch.batch_no || '—'}
                             </span>
                           </div>
                           <div>
-                            <span className="block text-[10px] uppercase text-neutral-400">
+                            <span className="block text-[10px] uppercase tracking-wider text-neutral-400">
                               {language === 'bn' ? 'মেয়াদ' : 'Expiry'}
                             </span>
                             <span className="text-neutral-900 font-medium">
                               {batch.expiry_date || 'N/A'}
-                              {batch.daysToExpiry !== null &&
-                                ` (${batch.daysToExpiry}d)`}
+                              {batch.daysToExpiry !== null && (
+                                <span className="text-neutral-400 font-normal">
+                                  {' '}
+                                  ({batch.daysToExpiry}d)
+                                </span>
+                              )}
                             </span>
                           </div>
                           <div className="text-right">
-                            <span className="block text-[10px] uppercase text-neutral-400">
+                            <span className="block text-[10px] uppercase tracking-wider text-neutral-400">
                               {language === 'bn' ? 'পরিমাণ' : 'Qty'}
                             </span>
                             <span className="font-medium text-neutral-900">
@@ -607,7 +602,7 @@ export function ExpiryReturnsTab({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-end gap-1.5 pt-1">
+                        <div className="flex items-center justify-end gap-1 pt-0.5">
                           {batch.return_status !== 'RETURN_CLAIMED' && (
                             <button
                               type="button"
@@ -618,7 +613,7 @@ export function ExpiryReturnsTab({
                                   'RETURN_CLAIMED'
                                 )
                               }
-                              className="h-7 px-2.5 rounded-lg bg-neutral-50 border border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:border-neutral-300 text-xs font-medium tracking-normal transition-colors duration-150 cursor-pointer disabled:opacity-60"
+                              className="h-7 px-2.5 rounded-md text-xs font-medium text-neutral-500 hover:text-emerald-800 hover:bg-emerald-50 transition-colors duration-150 cursor-pointer disabled:opacity-60"
                             >
                               {language === 'bn'
                                 ? 'রিটার্ন ক্লেইম'
@@ -632,7 +627,7 @@ export function ExpiryReturnsTab({
                               onClick={() =>
                                 void handleMarkStatus([batch.id], 'CLEARED')
                               }
-                              className="h-7 px-2.5 rounded-lg bg-neutral-50 border border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:border-neutral-300 text-xs font-medium tracking-normal transition-colors duration-150 cursor-pointer disabled:opacity-60"
+                              className="h-7 px-2.5 rounded-md text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors duration-150 cursor-pointer disabled:opacity-60"
                             >
                               {language === 'bn' ? 'ক্লিয়ার্ড' : 'Cleared'}
                             </button>

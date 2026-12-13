@@ -650,290 +650,302 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
 
   if (!hasHydrated) {
     return (
-      <div className="bg-white border border-neutral-200 rounded-xl shadow-none p-6 text-center text-sm text-neutral-500">
+      <div className="bg-white rounded-2xl ring-1 ring-black/[0.05] shadow-[0_4px_24px_-4px_rgba(0,0,0,0.04)] p-6 sm:p-7 text-center text-sm text-neutral-500">
         {language === 'bn' ? 'লোড হচ্ছে...' : 'Loading...'}
       </div>
     );
   }
 
   return (
-    <div className="bg-white border border-neutral-200 rounded-xl shadow-none">
+    <div className="bg-white rounded-2xl ring-1 ring-black/[0.05] shadow-[0_4px_24px_-4px_rgba(0,0,0,0.04)] p-6 sm:p-7">
       {!pharmacy ? (
         /* ====================================================================
            STATE A: PARTNER LOGIN + 1-TAP DEMO PHARMACY LAUNCH
            ==================================================================== */
-        <div>
-          <div className="p-5 sm:p-6 border-b border-neutral-200">
-            <h2 className="text-lg font-semibold text-neutral-900 leading-snug">
+        <div className="space-y-6">
+          <div className="pb-5 border-b border-neutral-100">
+            <h2 className="text-xl font-semibold tracking-tight text-neutral-950 leading-snug">
               {language === 'bn'
                 ? 'ফার্মেসি কাউন্টার লগইন'
                 : 'Pharmacy Counter Login'}
             </h2>
-            <p className="text-xs text-neutral-500 mt-0.5 tracking-normal">
+            <p className="text-xs text-neutral-500 mt-1">
               {language === 'bn'
                 ? 'পার্টনার আইডি ও ৬-ডিজিট পিন দিয়ে আপনার কাউন্টার চালু করুন'
                 : 'Sign in with your Partner ID and 6-digit counter PIN'}
             </p>
           </div>
 
-          <div className="p-5 sm:p-6 space-y-5">
-            {/* 1-Tap Demo Pharmacy Launch Strip */}
-            <div className="bg-neutral-50 rounded-lg p-4 border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <p className="text-sm font-semibold text-neutral-900">
-                  Nirnoy Model Pharmacy (Demo)
-                </p>
-                <p className="text-xs text-neutral-500 font-mono tabular-nums">
-                  ID: NDX-DEMO · PIN: 202600
-                </p>
+          {/* 1-Tap Demo Pharmacy Launch Strip */}
+          <div className="bg-neutral-50/90 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-neutral-950">
+                Nirnoy Model Pharmacy (Demo)
+              </p>
+              <p className="text-xs text-neutral-500 font-mono tabular-nums">
+                ID: NDX-DEMO · PIN: 202600
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isLoggingIn}
+              onClick={() => void handleLaunchDemoPharmacy()}
+              className="h-8 px-3.5 rounded-lg bg-[#143D2B] hover:bg-[#1B4F38] text-white text-xs font-medium transition-colors duration-150 active:scale-[0.98] cursor-pointer shrink-0 disabled:opacity-60"
+            >
+              {isLoggingIn
+                ? language === 'bn'
+                  ? 'চালু হচ্ছে...'
+                  : 'Opening...'
+                : language === 'bn'
+                  ? 'ডেমো ফার্মেসি চালু করুন (NDX-DEMO)'
+                  : 'Launch Demo Pharmacy (NDX-DEMO)'}
+            </button>
+          </div>
+
+          <form onSubmit={handlePartnerFormLogin} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium text-neutral-600 mb-1.5">
+                  {language === 'bn' ? 'পার্টনার আইডি' : 'Partner ID'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={partnerCodeInput}
+                  onChange={(e) => setPartnerCodeInput(e.target.value)}
+                  placeholder="NDX-DEMO"
+                  className="w-full h-9 px-3 rounded-lg bg-neutral-50/70 border border-neutral-200 text-sm font-mono uppercase text-neutral-900 placeholder:text-neutral-400 focus:bg-white focus:border-[#143D2B] focus:outline-none transition-colors"
+                />
               </div>
-              <button
-                type="button"
-                disabled={isLoggingIn}
-                onClick={() => void handleLaunchDemoPharmacy()}
-                className="h-9 px-3.5 rounded-lg bg-[#143D2B] hover:bg-[#1B4F38] text-white text-sm font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] cursor-pointer shrink-0 disabled:opacity-60"
-              >
-                {isLoggingIn
-                  ? language === 'bn'
-                    ? 'চালু হচ্ছে...'
-                    : 'Opening...'
-                  : language === 'bn'
-                    ? 'ডেমো ফার্মেসি চালু করুন (NDX-DEMO)'
-                    : 'Launch Demo Pharmacy (NDX-DEMO)'}
-              </button>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-600 mb-1.5">
+                  {language === 'bn' ? '৬-ডিজিট গোপন পিন' : '6-Digit Secret PIN'}
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  required
+                  value={secretPinInput}
+                  onChange={(e) => setSecretPinInput(e.target.value)}
+                  placeholder="••••••"
+                  className="w-full h-9 px-3 rounded-lg bg-neutral-50/70 border border-neutral-200 text-sm font-mono text-neutral-900 placeholder:text-neutral-400 focus:bg-white focus:border-[#143D2B] focus:outline-none tabular-nums transition-colors"
+                />
+              </div>
             </div>
 
-            <form onSubmit={handlePartnerFormLogin} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
-                    {language === 'bn' ? 'পার্টনার আইডি' : 'Partner ID'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={partnerCodeInput}
-                    onChange={(e) => setPartnerCodeInput(e.target.value)}
-                    placeholder="NDX-DEMO"
-                    className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm font-mono uppercase text-neutral-900 placeholder:text-neutral-400 focus:border-[#143D2B] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
-                    {language === 'bn' ? '৬-ডিজিট গোপন পিন' : '6-Digit Secret PIN'}
-                  </label>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    required
-                    value={secretPinInput}
-                    onChange={(e) => setSecretPinInput(e.target.value)}
-                    placeholder="••••••"
-                    className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm font-mono text-neutral-900 placeholder:text-neutral-400 focus:border-[#143D2B] focus:outline-none tabular-nums"
-                  />
-                </div>
-              </div>
-
-              {loginError && (
-                <div
-                  role="alert"
-                  className="rounded-lg bg-red-50 border border-red-200 text-[#C53030] px-3.5 py-2.5 text-xs font-medium"
-                >
-                  {loginError}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={isLoggingIn}
-                className="w-full sm:w-auto h-9 px-4 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-sm font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            {loginError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-red-50 text-[#C53030] px-3.5 py-2.5 text-xs font-medium"
               >
-                <KeyRound className="w-4 h-4 text-neutral-500" />
-                <span>
-                  {isLoggingIn
-                    ? language === 'bn'
-                      ? 'যাচাই করা হচ্ছে...'
-                      : 'Verifying...'
-                    : language === 'bn'
-                      ? 'ফার্মেসি কাউন্টার চালু করুন'
-                      : 'Sign In to Counter'}
-                </span>
-              </button>
-            </form>
-          </div>
+                {loginError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isLoggingIn}
+              className="w-full sm:w-auto h-9 px-4 rounded-lg bg-neutral-100 hover:bg-neutral-200/70 text-neutral-800 text-xs font-medium transition-colors duration-150 active:scale-[0.98] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-neutral-500" />
+              <span>
+                {isLoggingIn
+                  ? language === 'bn'
+                    ? 'যাচাই করা হচ্ছে...'
+                    : 'Verifying...'
+                  : language === 'bn'
+                    ? 'ফার্মেসি কাউন্টার চালু করুন'
+                    : 'Sign In to Counter'}
+              </span>
+            </button>
+          </form>
         </div>
       ) : (
         /* ====================================================================
-           STATE B: CONSOLIDATED FLAT COUNTER WORKSPACE
+           STATE B: MINIMALIST COUNTER WORKSPACE
            ==================================================================== */
         <div>
-          {/* 1. CONSOLIDATED WORKSPACE HEADER (NO REDUNDANT EYEBROW, NO GREY WRAPPER) */}
-          <div className="p-5 sm:p-6 border-b border-neutral-200 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
-              {/* Left: Shop Name + Address & ID */}
+          {/* 1. REBALANCED MINIMALIST HEADER */}
+          <div className="pb-6 border-b border-neutral-100">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+              {/* Left Column: Shop Name, Address/ID, Quiet Ghost Utility Bar */}
               <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-neutral-900 leading-snug truncate">
+                <h2 className="text-xl font-semibold tracking-tight text-neutral-950 leading-snug truncate">
                   {pharmacy.name}
                 </h2>
-                <p className="text-xs text-neutral-500 mt-0.5 tracking-normal tabular-nums">
+                <p className="text-xs text-neutral-500 mt-0.5 tabular-nums">
                   {pharmacy.address || 'Partner Pharmacy'} · ID:{' '}
                   <span className="font-mono font-medium text-neutral-700">
                     {pharmacy.partner_code}
                   </span>
                 </p>
-              </div>
 
-              {/* Right: Utility Action Cluster */}
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsQrDrawerOpen(true)}
-                  className="h-9 px-3.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-sm font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
-                >
-                  <QrCode className="w-4 h-4 text-neutral-500" />
-                  <span>{language === 'bn' ? 'শপ QR' : 'Shop QR'}</span>
-                </button>
+                {/* Quiet Borderless Ghost Utility Bar */}
+                <div className="mt-2.5 -ml-2.5 flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsQrDrawerOpen(true)}
+                    className="h-7 px-2.5 rounded-md text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100/80 transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>{language === 'bn' ? 'শপ QR' : 'Shop QR'}</span>
+                  </button>
 
-                <button
-                  type="button"
-                  disabled={isLockingGps}
-                  onClick={handleLockCounterGps}
-                  className="h-9 px-3.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-sm font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
-                >
-                  <Navigation
-                    className={cn(
-                      'w-4 h-4 text-neutral-500',
-                      isLockingGps && 'animate-spin'
+                  <button
+                    type="button"
+                    disabled={isLockingGps}
+                    onClick={handleLockCounterGps}
+                    className="h-7 px-2.5 rounded-md text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100/80 transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Navigation
+                      className={cn(
+                        'w-3.5 h-3.5',
+                        isLockingGps && 'animate-spin'
+                      )}
+                    />
+                    <span>
+                      {language === 'bn' ? 'জিপিএস আপডেট' : 'Update GPS'}
+                    </span>
+                  </button>
+
+                  {typeof window !== 'undefined' &&
+                    'Notification' in window &&
+                    Notification.permission === 'default' && (
+                      <button
+                        type="button"
+                        onClick={() => void Notification.requestPermission()}
+                        className="h-7 px-2.5 rounded-md text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100/80 transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Bell className="w-3.5 h-3.5" />
+                        <span>
+                          {language === 'bn' ? 'অ্যালার্ট' : 'Alerts'}
+                        </span>
+                      </button>
                     )}
+
+                  <button
+                    type="button"
+                    onClick={() => void fetchPartnerOps(false)}
+                    title={
+                      language === 'bn'
+                        ? 'তথ্য রিফ্রেশ করুন'
+                        : 'Refresh counter data'
+                    }
+                    aria-label="Refresh counter data"
+                    className="h-7 px-2.5 rounded-md text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100/80 transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={cn(
+                        'w-3.5 h-3.5',
+                        isLoadingOps && 'animate-spin'
+                      )}
+                    />
+                    <span>{language === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
+                  </button>
+
+                  <span
+                    aria-hidden="true"
+                    className="hidden sm:inline-block h-3.5 w-px bg-neutral-200 mx-1"
                   />
-                  <span>
-                    {language === 'bn' ? 'জিপিএস আপডেট' : 'Update Shop GPS'}
-                  </span>
-                </button>
 
-                {typeof window !== 'undefined' &&
-                  'Notification' in window &&
-                  Notification.permission === 'default' && (
-                    <button
-                      type="button"
-                      onClick={() => void Notification.requestPermission()}
-                      className="h-9 px-3.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-sm font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
-                    >
-                      <Bell className="w-4 h-4 text-neutral-500" />
-                      <span>
-                        {language === 'bn' ? 'অ্যালার্ট চালু' : 'Enable Alerts'}
-                      </span>
-                    </button>
-                  )}
-
-                <button
-                  type="button"
-                  onClick={() => void fetchPartnerOps(false)}
-                  aria-label="Refresh counter data"
-                  className="h-9 w-9 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 inline-flex items-center justify-center transition-colors duration-150 active:scale-[0.98] cursor-pointer"
-                >
-                  <RefreshCw
-                    className={cn('w-4 h-4', isLoadingOps && 'animate-spin')}
-                  />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  className="h-9 px-3 rounded-lg bg-white border border-neutral-300 text-neutral-600 hover:text-red-700 hover:border-red-200 hover:bg-red-50/40 text-sm font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>{language === 'bn' ? 'সাইন আউট' : 'Sign Out'}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    className="h-7 px-2.5 rounded-md text-xs font-medium text-neutral-500 hover:text-red-600 hover:bg-red-50/70 transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>{language === 'bn' ? 'সাইন আউট' : 'Sign Out'}</span>
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {/* PRESERVED Shop Open / Shop Closed Toggle Button (Unchanged Visual Design) */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <button
-                type="button"
-                disabled={isTogglingOpen}
-                onClick={handleToggleShopOpen}
-                className={cn(
-                  'relative overflow-hidden w-full sm:w-auto rounded-2xl transition-all duration-150 cursor-pointer active:scale-[0.99] disabled:opacity-70 group',
-                  pharmacy.is_open
-                    ? 'p-[2px] bg-[#0F5C36] shadow-[0_8px_22px_rgba(21,127,75,0.26)]'
-                    : 'p-0 bg-[#C53030] hover:bg-[#A62626] border border-[#9B2222] shadow-[0_8px_22px_rgba(197,48,48,0.24)]'
-                )}
-              >
-                {pharmacy.is_open && (
-                  <span aria-hidden="true" className="shop-open-border-ring" />
-                )}
-                <span
+              {/* Right Column: PRESERVED Shop Open / Shop Closed Toggle Button */}
+              <div className="shrink-0">
+                <button
+                  type="button"
+                  disabled={isTogglingOpen}
+                  onClick={handleToggleShopOpen}
                   className={cn(
-                    'relative z-10 w-full inline-flex items-center justify-between sm:justify-start gap-3.5 px-5 sm:px-6 py-3.5 min-h-[54px] text-[15px] sm:text-[16px] font-bold text-white transition-colors duration-150',
+                    'relative overflow-hidden w-full md:w-auto rounded-2xl transition-all duration-150 cursor-pointer active:scale-[0.99] disabled:opacity-70 group',
                     pharmacy.is_open
-                      ? 'rounded-[14px] bg-[#157F4B] group-hover:bg-[#11683D]'
-                      : 'rounded-2xl bg-transparent'
+                      ? 'p-[2px] bg-[#0F5C36] shadow-[0_8px_22px_rgba(21,127,75,0.26)]'
+                      : 'p-0 bg-[#C53030] hover:bg-[#A62626] border border-[#9B2222] shadow-[0_8px_22px_rgba(197,48,48,0.24)]'
                   )}
                 >
-                  <span className="inline-flex items-center gap-3">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/18 shrink-0">
-                      <Power className="w-5 h-5 stroke-[2.4]" />
-                    </span>
-                    <span className="text-left leading-tight">
-                      <span className="block">
-                        {pharmacy.is_open
-                          ? language === 'bn'
-                            ? 'দোকান খোলা'
-                            : 'Shop Open'
-                          : language === 'bn'
-                            ? 'দোকান বন্ধ'
-                            : 'Shop Closed'}
-                      </span>
-                      <span className="block text-[11px] font-medium text-white/85">
-                        {pharmacy.is_open
-                          ? language === 'bn'
-                            ? 'রোগীদের রিকোয়েস্ট চালু আছে'
-                            : 'Receiving patient requests'
-                          : language === 'bn'
-                            ? 'চালু করতে ট্যাপ করুন'
-                            : 'Tap to open your counter'}
-                      </span>
-                    </span>
-                  </span>
+                  {pharmacy.is_open && (
+                    <span aria-hidden="true" className="shop-open-border-ring" />
+                  )}
                   <span
                     className={cn(
-                      'px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider shrink-0',
+                      'relative z-10 w-full inline-flex items-center justify-between md:justify-start gap-3.5 px-5 sm:px-6 py-3.5 min-h-[54px] text-[15px] sm:text-[16px] font-bold text-white transition-colors duration-150',
                       pharmacy.is_open
-                        ? 'bg-white text-[#157F4B]'
-                        : 'bg-white/20 text-white border border-white/30'
+                        ? 'rounded-[14px] bg-[#157F4B] group-hover:bg-[#11683D]'
+                        : 'rounded-2xl bg-transparent'
                     )}
                   >
-                    {pharmacy.is_open
-                      ? language === 'bn'
-                        ? 'চালু'
-                        : 'ON'
-                      : language === 'bn'
-                        ? 'বন্ধ'
-                        : 'OFF'}
+                    <span className="inline-flex items-center gap-3">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/18 shrink-0">
+                        <Power className="w-5 h-5 stroke-[2.4]" />
+                      </span>
+                      <span className="text-left leading-tight">
+                        <span className="block">
+                          {pharmacy.is_open
+                            ? language === 'bn'
+                              ? 'দোকান খোলা'
+                              : 'Shop Open'
+                            : language === 'bn'
+                              ? 'দোকান বন্ধ'
+                              : 'Shop Closed'}
+                        </span>
+                        <span className="block text-[11px] font-medium text-white/85">
+                          {pharmacy.is_open
+                            ? language === 'bn'
+                              ? 'রোগীদের রিকোয়েস্ট চালু আছে'
+                              : 'Receiving patient requests'
+                            : language === 'bn'
+                              ? 'চালু করতে ট্যাপ করুন'
+                              : 'Tap to open your counter'}
+                        </span>
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        'px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider shrink-0',
+                        pharmacy.is_open
+                          ? 'bg-white text-[#157F4B]'
+                          : 'bg-white/20 text-white border border-white/30'
+                      )}
+                    >
+                      {pharmacy.is_open
+                        ? language === 'bn'
+                          ? 'চালু'
+                          : 'ON'
+                        : language === 'bn'
+                          ? 'বন্ধ'
+                          : 'OFF'}
+                    </span>
                   </span>
-                </span>
-              </button>
-
-              {counterNotice && (
-                <div className="flex-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[#143D2B] px-3.5 py-2 text-xs font-medium flex items-center justify-between gap-2">
-                  <span>{counterNotice}</span>
-                  <span className="font-mono text-[11px] tabular-nums shrink-0">
-                    {pharmacy.lat.toFixed(4)}, {pharmacy.lng.toFixed(4)}
-                  </span>
-                </div>
-              )}
+                </button>
+              </div>
             </div>
+
+            {counterNotice && (
+              <div className="mt-4 rounded-xl bg-emerald-50/80 text-[#143D2B] px-3.5 py-2 text-xs font-medium flex items-center justify-between gap-2">
+                <span>{counterNotice}</span>
+                <span className="font-mono text-[11px] tabular-nums shrink-0 text-emerald-800/80">
+                  {pharmacy.lat.toFixed(4)}, {pharmacy.lng.toFixed(4)}
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* 2. HORIZONTAL UNDERLINE TAB BAR + RIGHT-SIDE `+ Add Stock` ACTION */}
-          <div className="px-5 sm:px-6 border-b border-neutral-200 flex flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          {/* 2. CONSISTENT HORIZONTAL TAB BAR + ALWAYS-CONSISTENT `+ Add Stock` */}
+          <div className="mt-1 border-b border-neutral-100 flex flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-3">
             <div
               role="tablist"
               aria-label="Pharmacy partner workspace tabs"
-              className="flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar -mx-5 px-5 sm:mx-0 sm:px-0 border-b border-neutral-200 sm:border-b-0 sm:-mb-px"
+              className="flex items-center gap-6 overflow-x-auto no-scrollbar -mx-6 px-6 sm:mx-0 sm:px-0 border-b border-neutral-100 sm:border-b-0 sm:-mb-px"
             >
               {(
                 [
@@ -969,10 +981,10 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
                     aria-selected={isSelected}
                     onClick={() => setActiveTab(tab.key)}
                     className={cn(
-                      'py-3.5 text-sm tracking-normal border-b-2 -mb-px sm:mb-0 inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer',
+                      'py-3.5 text-sm border-b-2 -mb-px sm:mb-0 inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer',
                       isSelected
-                        ? 'text-[#143D2B] font-semibold border-[#143D2B]'
-                        : 'text-neutral-500 font-medium border-transparent hover:text-neutral-800'
+                        ? 'text-neutral-950 font-medium border-[#143D2B]'
+                        : 'text-neutral-400 font-normal border-transparent hover:text-neutral-700'
                     )}
                   >
                     <span>
@@ -981,12 +993,12 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
                     {tab.badge > 0 && (
                       <span
                         className={cn(
-                          'px-1.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums leading-none border',
+                          'px-1.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums leading-none',
                           tab.badgeTone === 'amber'
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            ? 'bg-amber-50 text-amber-700'
                             : isSelected
-                              ? 'bg-emerald-50 text-[#143D2B] border-emerald-200'
-                              : 'bg-neutral-100 text-neutral-600 border-neutral-200'
+                              ? 'bg-emerald-50 text-[#143D2B]'
+                              : 'bg-neutral-100 text-neutral-500'
                         )}
                       >
                         {tab.badge}
@@ -1001,21 +1013,16 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
               <button
                 type="button"
                 onClick={() => setIsAddStockOpen(true)}
-                className={cn(
-                  'w-full sm:w-auto h-9 px-3.5 rounded-lg text-sm font-medium tracking-normal inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer',
-                  activeTab === 'antibiotic'
-                    ? 'bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50'
-                    : 'bg-[#143D2B] hover:bg-[#1B4F38] text-white'
-                )}
+                className="w-full sm:w-auto h-8 px-3.5 rounded-lg bg-[#143D2B] hover:bg-[#1B4F38] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>{language === 'bn' ? 'স্টক যোগ করুন' : 'Add Stock'}</span>
               </button>
             </div>
           </div>
 
-          {/* 3. ACTIVE TAB CONTENT PANEL (CRISP 150ms CSS FADE + MICRO-TRANSLATE) */}
-          <div className="p-5 sm:p-6">
+          {/* 3. ACTIVE TAB CONTENT PANEL (SUBTLE 150ms FADE) */}
+          <div className="pt-6">
             <div
               key={activeTab}
               className="animate-in fade-in slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
@@ -1059,10 +1066,10 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
               )}
             </div>
 
-            {/* 4. SUBTLE SESSION FOOTER */}
-            <div className="pt-3 mt-6 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500">
+            {/* 4. ULTRA-SUBTLE SESSION FOOTER */}
+            <div className="pt-5 mt-6 border-t border-neutral-100 flex items-center justify-between text-[11px] text-neutral-400">
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#143D2B]" />
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700/70" />
                 {language === 'bn'
                   ? 'সুরক্ষিত ফার্মেসি সেশন চালু আছে'
                   : 'Verified partner session active'}

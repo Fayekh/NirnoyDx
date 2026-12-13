@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   BookmarkCheck,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Clock,
   MapPin,
@@ -41,9 +42,8 @@ export const PARTNER_RESPONSE_BUTTONS: {
     labelEn: 'In Stock',
     ttlBn: '৬ ঘণ্টা',
     ttlEn: '6h',
-    btnClass:
-      'bg-emerald-50 hover:bg-emerald-100 text-[#143D2B] border-emerald-200',
-    activeBadgeClass: 'bg-emerald-50 text-[#157F4B] border-emerald-200',
+    btnClass: 'bg-emerald-50 hover:bg-emerald-100/80 text-[#143D2B]',
+    activeBadgeClass: 'bg-emerald-50/90 text-[#157F4B]',
     dotClass: 'bg-[#157F4B]',
   },
   {
@@ -52,9 +52,8 @@ export const PARTNER_RESPONSE_BUTTONS: {
     labelEn: 'Low Stock',
     ttlBn: '২৫ মি.',
     ttlEn: '25m',
-    btnClass:
-      'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200',
-    activeBadgeClass: 'bg-amber-50 text-[#B46914] border-amber-200',
+    btnClass: 'bg-amber-50 hover:bg-amber-100/80 text-amber-800',
+    activeBadgeClass: 'bg-amber-50/90 text-[#B46914]',
     dotClass: 'bg-[#B46914]',
   },
   {
@@ -63,8 +62,8 @@ export const PARTNER_RESPONSE_BUTTONS: {
     labelEn: 'Out of Stock',
     ttlBn: '৮ ঘণ্টা',
     ttlEn: '8h',
-    btnClass: 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200',
-    activeBadgeClass: 'bg-red-50 text-[#C53030] border-red-200',
+    btnClass: 'bg-red-50 hover:bg-red-100/80 text-red-700',
+    activeBadgeClass: 'bg-red-50/90 text-[#C53030]',
     dotClass: 'bg-[#C53030]',
   },
   {
@@ -73,8 +72,8 @@ export const PARTNER_RESPONSE_BUTTONS: {
     labelEn: 'Alt Available',
     ttlBn: '৬ ঘণ্টা',
     ttlEn: '6h',
-    btnClass: 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200',
-    activeBadgeClass: 'bg-sky-50 text-[#0369A1] border-sky-200',
+    btnClass: 'bg-sky-50 hover:bg-sky-100/80 text-sky-800',
+    activeBadgeClass: 'bg-sky-50/90 text-[#0369A1]',
     dotClass: 'bg-[#0369A1]',
   },
 ];
@@ -177,18 +176,18 @@ export function LiveCounterTab({
   return (
     <div className="space-y-6">
       {/* =====================================================================
-          SECTION 1: COMPACT 30-MINUTE STOCK HOLDS STRIP / ROWS
+          SECTION 1: BORDERLESS TINTED 30-MINUTE STOCK HOLDS BAR / ROWS
          ===================================================================== */}
       {activeHolds.length === 0 ? (
-        <div className="py-2.5 px-3.5 bg-neutral-50 border border-neutral-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-2 text-xs text-neutral-600 tracking-normal">
-            <BookmarkCheck className="w-4 h-4 text-[#143D2B] shrink-0" />
-            <span className="font-medium text-neutral-900 tabular-nums">
+        <div className="bg-neutral-50/90 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 text-xs text-neutral-500">
+            <BookmarkCheck className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+            <span className="font-medium text-neutral-700 tabular-nums">
               {language === 'bn'
-                ? '৩০-মিনিট হোল্ড রিকোয়েস্ট (0)'
+                ? '৩০-মিনিট স্টক হোল্ড (0)'
                 : '30-Min Stock Holds (0)'}
             </span>
-            <span className="text-neutral-400">—</span>
+            <span className="text-neutral-300">—</span>
             <span>
               {language === 'bn' ? 'কোনো সক্রিয় হোল্ড নেই' : 'No active holds'}
             </span>
@@ -199,9 +198,9 @@ export function LiveCounterTab({
               {recentClosedHolds.map((h) => (
                 <span
                   key={h.id}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-neutral-200 text-[11px] text-neutral-600 tabular-nums tracking-normal"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/90 text-[11px] text-neutral-600 tabular-nums shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
                 >
-                  <span className="font-mono font-semibold text-neutral-900">
+                  <span className="font-mono font-medium text-neutral-800">
                     {h.pickup_code}
                   </span>
                   <span>{h.brand_name}</span>
@@ -228,13 +227,13 @@ export function LiveCounterTab({
           )}
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-neutral-900 flex items-center gap-2 tracking-normal">
-              <BookmarkCheck className="w-4 h-4 text-[#143D2B]" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400 flex items-center gap-2">
+              <BookmarkCheck className="w-3.5 h-3.5 text-[#143D2B]" />
               <span className="tabular-nums">
                 {language === 'bn'
-                  ? `৩০-মিনিট হোল্ড রিকোয়েস্ট (${activeHolds.length})`
+                  ? `৩০-মিনিট স্টক হোল্ড (${activeHolds.length})`
                   : `30-Min Stock Holds (${activeHolds.length})`}
               </span>
             </h3>
@@ -244,9 +243,9 @@ export function LiveCounterTab({
                 {recentClosedHolds.slice(0, 3).map((h) => (
                   <span
                     key={h.id}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-neutral-50 border border-neutral-200 text-[11px] text-neutral-600 tabular-nums tracking-normal"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-neutral-100/80 text-[11px] text-neutral-600 tabular-nums"
                   >
-                    <span className="font-mono font-semibold text-neutral-900">
+                    <span className="font-mono font-medium text-neutral-800">
                       {h.pickup_code}
                     </span>
                     <span>{h.brand_name}</span>
@@ -273,7 +272,7 @@ export function LiveCounterTab({
             )}
           </div>
 
-          <div className="border border-neutral-200 rounded-lg divide-y divide-neutral-200 bg-white overflow-hidden">
+          <div className="divide-y divide-neutral-100 bg-neutral-50/60 rounded-xl px-4">
             {activeHolds.map((hold) => {
               const remMins = computeRemainingMinutes(hold.expires_at, nowTick);
               const isBusy = respondingHoldIds.includes(hold.id);
@@ -282,19 +281,19 @@ export function LiveCounterTab({
               return (
                 <div
                   key={hold.id}
-                  className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-neutral-50/80 transition-colors duration-150"
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2 py-0.5 rounded-lg bg-neutral-900 text-white font-mono text-xs font-semibold tabular-nums tracking-normal">
+                      <span className="px-2 py-0.5 rounded-md bg-neutral-900 text-white font-mono text-xs font-medium tabular-nums">
                         {hold.pickup_code}
                       </span>
                       <span
                         className={cn(
-                          'px-2 py-0.5 rounded-full text-[11px] font-medium border tracking-normal',
+                          'px-2 py-0.5 rounded-full text-[11px] font-medium',
                           isConfirmed
-                            ? 'bg-emerald-50 text-[#157F4B] border-emerald-200'
-                            : 'bg-amber-50 text-[#B46914] border-amber-200'
+                            ? 'bg-emerald-50 text-[#157F4B]'
+                            : 'bg-amber-50 text-[#B46914]'
                         )}
                       >
                         {isConfirmed
@@ -305,10 +304,10 @@ export function LiveCounterTab({
                             ? 'নতুন হোল্ড'
                             : 'Requested'}
                       </span>
-                      <span className="text-sm font-semibold text-neutral-900">
+                      <span className="text-sm font-medium text-neutral-900">
                         {hold.brand_name}{' '}
                         {hold.strength && (
-                          <span className="text-neutral-600 font-medium tabular-nums">
+                          <span className="text-neutral-500 font-normal tabular-nums">
                             {hold.strength}
                           </span>
                         )}
@@ -342,7 +341,7 @@ export function LiveCounterTab({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {!isConfirmed ? (
                       <>
                         <button
@@ -351,7 +350,7 @@ export function LiveCounterTab({
                           onClick={() =>
                             void onRespondHold(hold.id, 'CONFIRMED')
                           }
-                          className="h-7 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#143D2B] text-xs font-medium tracking-normal inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                          className="h-7 px-2.5 rounded-md bg-emerald-50 hover:bg-emerald-100/80 text-[#143D2B] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>
@@ -366,7 +365,7 @@ export function LiveCounterTab({
                           onClick={() =>
                             void onRespondHold(hold.id, 'REJECTED_OUT')
                           }
-                          className="h-7 px-2.5 rounded-lg bg-neutral-50 hover:bg-red-50 border border-neutral-200 hover:border-red-200 text-neutral-700 hover:text-red-700 text-xs font-medium tracking-normal inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                          className="h-7 px-2.5 rounded-md text-neutral-500 hover:text-red-700 hover:bg-red-50/70 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
                         >
                           <XCircle className="w-3.5 h-3.5" />
                           <span>
@@ -382,7 +381,7 @@ export function LiveCounterTab({
                           onClick={() =>
                             void onRespondHold(hold.id, 'PICKED_UP')
                           }
-                          className="h-7 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#157F4B] text-xs font-medium tracking-normal inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                          className="h-7 px-2.5 rounded-md bg-emerald-50 hover:bg-emerald-100/80 text-[#157F4B] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
                         >
                           <PackageCheck className="w-3.5 h-3.5" />
                           <span>
@@ -395,7 +394,7 @@ export function LiveCounterTab({
                           onClick={() =>
                             void onRespondHold(hold.id, 'REJECTED_OUT')
                           }
-                          className="h-7 px-2.5 rounded-lg bg-neutral-50 hover:bg-red-50 border border-neutral-200 hover:border-red-200 text-neutral-700 hover:text-red-700 text-xs font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                          className="h-7 px-2.5 rounded-md text-neutral-500 hover:text-red-700 hover:bg-red-50/70 text-xs font-medium transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
                         >
                           {language === 'bn' ? 'স্টক নেই' : 'Out of Stock'}
                         </button>
@@ -410,14 +409,14 @@ export function LiveCounterTab({
       )}
 
       {/* =====================================================================
-          SECTION 2: OPERATIONAL 2-COLUMN SPLIT (5 / 7 COLS ON DESKTOP)
+          SECTION 2: CLEAN 2-COLUMN SPLIT (5 / 7 COLS WITH GENEROUS GAP)
          ===================================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* LEFT (5 COLS): ACTIVE REQUESTS */}
         <div className="lg:col-span-5 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-neutral-900 flex items-center gap-2 tracking-normal">
-              <span className="h-2 w-2 rounded-full bg-[#157F4B] shrink-0" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400 flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 shrink-0" />
               <span className="tabular-nums">
                 {language === 'bn'
                   ? `সক্রিয় রিকোয়েস্ট (${groupedIncoming.length})`
@@ -427,12 +426,12 @@ export function LiveCounterTab({
           </div>
 
           {groupedIncoming.length === 0 ? (
-            <div className="border border-dashed border-neutral-200 rounded-lg py-8 px-4 text-center">
-              <Radio className="w-4 h-4 text-neutral-400 mx-auto mb-1.5" />
-              <p className="text-xs font-medium text-neutral-500">
+            <div className="bg-neutral-50/60 rounded-xl py-10 px-4 text-center">
+              <Radio className="w-4 h-4 text-neutral-300 mx-auto mb-2" />
+              <p className="text-xs text-neutral-400">
                 {language === 'bn'
-                  ? 'এই মুহূর্তে কোনো অপেক্ষমাণ রিকোয়েস্ট নেই'
-                  : 'No pending stock requests right now'}
+                  ? 'কোনো অপেক্ষমাণ রিকোয়েস্ট নেই'
+                  : 'No pending stock requests'}
               </p>
             </div>
           ) : (
@@ -460,11 +459,11 @@ export function LiveCounterTab({
                   return (
                     <div
                       key={`batch-${group.batchId}`}
-                      className="bg-white rounded-lg p-3.5 border border-neutral-200 space-y-3"
+                      className="bg-neutral-50/70 rounded-xl p-4 space-y-3"
                     >
                       <div className="flex items-start justify-between gap-2 flex-wrap">
                         <div className="space-y-0.5">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#143D2B] tracking-normal">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#143D2B]">
                             <ClipboardList className="w-3.5 h-3.5" />
                             <span className="tabular-nums">
                               {language === 'bn'
@@ -502,19 +501,19 @@ export function LiveCounterTab({
                               allEnough
                             );
                           }}
-                          className="h-7 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#157F4B] border border-emerald-200 text-xs font-medium tracking-normal transition-colors duration-150 cursor-pointer disabled:opacity-60"
+                          className="h-7 px-2.5 rounded-md bg-emerald-50 hover:bg-emerald-100/80 text-[#157F4B] text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-60"
                         >
                           {language === 'bn' ? 'সবগুলো আছে' : 'All Available'}
                         </button>
                       </div>
 
-                      <div className="divide-y divide-neutral-200 border border-neutral-200 rounded-lg overflow-hidden">
+                      <div className="divide-y divide-neutral-100 bg-white rounded-lg px-3">
                         {group.rows.map((row) => {
                           const picked = draftMap[row.id];
                           return (
                             <div
                               key={row.id}
-                              className="p-2.5 bg-white flex flex-col gap-2"
+                              className="py-2.5 flex flex-col gap-2"
                             >
                               <p className="text-xs font-medium text-neutral-900 truncate">
                                 {row.brand_name_snapshot}{' '}
@@ -540,10 +539,10 @@ export function LiveCounterTab({
                                         }))
                                       }
                                       className={cn(
-                                        'h-7 px-2 rounded-lg border text-xs font-medium tracking-normal transition-colors duration-150 cursor-pointer whitespace-nowrap',
+                                        'h-7 px-2 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap',
                                         isPicked
-                                          ? 'bg-emerald-50 text-[#143D2B] border-emerald-300'
-                                          : 'bg-neutral-50 text-neutral-700 border-neutral-200 hover:bg-neutral-100'
+                                          ? 'bg-emerald-50 text-[#143D2B] ring-1 ring-emerald-300'
+                                          : 'bg-neutral-100/80 text-neutral-600 hover:bg-neutral-200/70'
                                       )}
                                     >
                                       {btn.status === 'ENOUGH'
@@ -581,10 +580,10 @@ export function LiveCounterTab({
                           )
                         }
                         className={cn(
-                          'w-full h-9 px-3.5 rounded-lg text-sm font-medium tracking-normal inline-flex items-center justify-center gap-2 transition-colors duration-150 active:scale-[0.98]',
+                          'w-full h-8 px-3.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98]',
                           pickedCount === 0 || isSubmittingBatch
-                            ? 'bg-neutral-100 text-neutral-400 border border-neutral-200 cursor-not-allowed'
-                            : 'bg-white border border-neutral-300 text-neutral-800 hover:bg-neutral-50 cursor-pointer'
+                            ? 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
+                            : 'bg-[#143D2B] hover:bg-[#1B4F38] text-white cursor-pointer'
                         )}
                       >
                         <Send className="w-3.5 h-3.5" />
@@ -610,13 +609,13 @@ export function LiveCounterTab({
                 return (
                   <div
                     key={row.id}
-                    className="bg-white rounded-lg p-3.5 border border-neutral-200 space-y-3"
+                    className="bg-neutral-50/70 rounded-xl p-4 space-y-3"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-neutral-900">
+                        <p className="text-sm font-medium text-neutral-900">
                           {row.brand_name_snapshot}{' '}
-                          <span className="text-neutral-600 font-medium tabular-nums">
+                          <span className="text-neutral-500 font-normal tabular-nums">
                             {row.strength_snapshot}
                           </span>
                         </p>
@@ -642,7 +641,7 @@ export function LiveCounterTab({
                           type="button"
                           onClick={() => void onRespondSinglePing(row, btn.status)}
                           className={cn(
-                            'h-7 px-2.5 rounded-lg border text-xs font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] cursor-pointer text-center',
+                            'h-7 px-2.5 rounded-md text-xs font-medium transition-colors duration-150 active:scale-[0.98] cursor-pointer text-center',
                             btn.btnClass
                           )}
                         >
@@ -657,27 +656,26 @@ export function LiveCounterTab({
           )}
         </div>
 
-        {/* RIGHT (7 COLS): ANSWERED MEDICINES (FLAT DIVIDED LIST) */}
+        {/* RIGHT (7 COLS): ANSWERED MEDICINES (BORDERLESS LIST + INTERACTIVE STATUS PILLS) */}
         <div className="lg:col-span-7 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-neutral-900 flex items-center gap-2 tracking-normal">
-              <CheckCircle2 className="w-4 h-4 text-[#157F4B]" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400 flex items-center gap-2">
               <span className="tabular-nums">
                 {language === 'bn'
                   ? `উত্তর দেওয়া ঔষধ (${answeredMedicines.length})`
-                  : `Answered medicines (${answeredMedicines.length})`}
+                  : `Answered Medicines (${answeredMedicines.length})`}
               </span>
             </h3>
           </div>
 
           {answeredMedicines.length === 0 ? (
-            <div className="border border-dashed border-neutral-200 rounded-lg py-8 px-4 text-center text-xs text-neutral-500">
+            <div className="bg-neutral-50/60 rounded-xl py-10 px-4 text-center text-xs text-neutral-400">
               {language === 'bn'
                 ? 'কোনো সক্রিয় উত্তর নেই'
                 : 'No active answered medicines'}
             </div>
           ) : (
-            <div className="border border-neutral-200 rounded-lg bg-white divide-y divide-neutral-200 max-h-[420px] overflow-y-auto">
+            <div className="divide-y divide-neutral-100 max-h-[420px] overflow-y-auto pr-1">
               {answeredMedicines.map((row) => {
                 const btnMeta = PARTNER_RESPONSE_BUTTONS.find(
                   (b) => b.status === row.status
@@ -688,56 +686,61 @@ export function LiveCounterTab({
                 return (
                   <div
                     key={row.id}
-                    className="px-3.5 py-2.5 hover:bg-neutral-50/80 transition-colors duration-150 space-y-2"
+                    className="py-3 px-2 -mx-2 rounded-lg hover:bg-neutral-50/70 transition-colors duration-150 space-y-2.5"
                   >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-neutral-900 sm:truncate">
+                        <p className="text-sm font-medium text-neutral-900 truncate">
                           {row.brand_name_snapshot}{' '}
-                          <span className="text-neutral-600 font-normal tabular-nums">
+                          <span className="text-neutral-500 font-normal tabular-nums">
                             {row.strength_snapshot}
                           </span>
                         </p>
-                        <p className="text-xs text-neutral-500 tabular-nums">
+                        <p className="text-xs text-neutral-400 tabular-nums mt-0.5">
                           {formatCompactTtl(remMins, language)}
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                        {btnMeta && (
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border tracking-normal',
-                              btnMeta.activeBadgeClass
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                'w-1.5 h-1.5 rounded-full shrink-0',
-                                btnMeta.dotClass
-                              )}
-                            />
-                            <span>
-                              {language === 'bn'
-                                ? btnMeta.labelBn
-                                : btnMeta.labelEn}
-                            </span>
-                          </span>
-                        )}
+                      {btnMeta && (
                         <button
                           type="button"
+                          aria-expanded={isEditing}
+                          title={
+                            language === 'bn'
+                              ? 'স্ট্যাটাস পরিবর্তন করতে ট্যাপ করুন'
+                              : 'Click to change stock status'
+                          }
                           onClick={() =>
                             setEditingAnsweredId(isEditing ? null : row.id)
                           }
-                          className="h-7 px-2.5 rounded-lg bg-neutral-50 border border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:border-neutral-300 text-xs font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] cursor-pointer"
+                          className={cn(
+                            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer hover:ring-2 hover:ring-black/5 transition shrink-0',
+                            btnMeta.activeBadgeClass
+                          )}
                         >
-                          {language === 'bn' ? 'পরিবর্তন' : 'Change Status'}
+                          <span
+                            className={cn(
+                              'w-1.5 h-1.5 rounded-full shrink-0',
+                              btnMeta.dotClass
+                            )}
+                          />
+                          <span>
+                            {language === 'bn'
+                              ? btnMeta.labelBn
+                              : btnMeta.labelEn}
+                          </span>
+                          <ChevronDown
+                            className={cn(
+                              'w-3 h-3 opacity-65 transition-transform duration-150',
+                              isEditing && 'rotate-180'
+                            )}
+                          />
                         </button>
-                      </div>
+                      )}
                     </div>
 
                     {isEditing && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5 animate-in fade-in duration-150">
                         {PARTNER_RESPONSE_BUTTONS.map((btn) => (
                           <button
                             key={btn.status}
@@ -747,8 +750,10 @@ export function LiveCounterTab({
                               void onRespondSinglePing(row, btn.status);
                             }}
                             className={cn(
-                              'h-7 px-2.5 rounded-lg border text-xs font-medium tracking-normal transition-colors duration-150 cursor-pointer',
-                              btn.btnClass
+                              'h-7 px-2.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer',
+                              btn.btnClass,
+                              btn.status === row.status &&
+                                'ring-1 ring-inset ring-black/15'
                             )}
                           >
                             {language === 'bn' ? btn.labelBn : btn.labelEn}
