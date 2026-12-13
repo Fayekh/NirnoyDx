@@ -892,11 +892,11 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
                         <span className="block">
                           {pharmacy.is_open
                             ? language === 'bn'
-                              ? 'দোকান খোলা'
-                              : 'Shop Open'
+                              ? 'ফার্মেসি খোলা'
+                              : 'Pharmacy Open'
                             : language === 'bn'
-                              ? 'দোকান বন্ধ'
-                              : 'Shop Closed'}
+                              ? 'ফার্মেসি বন্ধ'
+                              : 'Pharmacy Closed'}
                         </span>
                         <span className="block text-[11px] font-medium text-white/85">
                           {pharmacy.is_open
