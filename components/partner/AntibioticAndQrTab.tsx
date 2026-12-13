@@ -1,18 +1,9 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import QRCode from 'qrcode';
-import {
-  Check,
-  Copy,
-  Download,
-  Plus,
-  Printer,
-  QrCode,
-  ShieldCheck,
-} from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { Download, Plus, Printer, ShieldCheck } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
 import {
   generateAntibioticRegisterCsv,
@@ -49,14 +40,10 @@ export function AntibioticAndQrTab({
   language,
   shopName,
   partnerCode,
-  shopAddress,
   batches,
   antibioticSales,
   onLogAntibioticSale,
 }: AntibioticAndQrTabProps) {
-  const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
-
   // Log Antibiotic Sale Modal State
   const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string>('');
@@ -78,38 +65,6 @@ export function AntibioticAndQrTab({
     () => batches.filter((b) => b.is_antibiotic),
     [batches]
   );
-
-  const shopLockedUrl = useMemo(() => {
-    if (typeof window === 'undefined') {
-      return `/medicines?shop=${encodeURIComponent(partnerCode)}`;
-    }
-    return `${window.location.origin}/medicines?shop=${encodeURIComponent(partnerCode)}`;
-  }, [partnerCode]);
-
-  // Render crisp scannable Counter QR on canvas
-  useEffect(() => {
-    const canvas = qrCanvasRef.current;
-    if (!canvas || !shopLockedUrl) return;
-    void QRCode.toCanvas(canvas, shopLockedUrl, {
-      width: 196,
-      margin: 2,
-      color: {
-        dark: '#133829',
-        light: '#FFFFFF',
-      },
-      errorCorrectionLevel: 'M',
-    });
-  }, [shopLockedUrl]);
-
-  const handleCopyShopUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(shopLockedUrl);
-      setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      // Ignore clipboard failures
-    }
-  };
 
   const handleDownloadCsv = () => {
     const csv = generateAntibioticRegisterCsv(
@@ -197,96 +152,97 @@ export function AntibioticAndQrTab({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* LEFT 7 COLS: DGDA ANTIBIOTIC PURCHASE & SALES REGISTER */}
-      <div className="lg:col-span-7 space-y-5">
-        {/* Antibiotic Sales Log */}
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E4EAE6] space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-[15px] font-bold text-[#111815] flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#133829]" />
-                <span>
-                  {language === 'bn'
-                    ? `অ্যান্টিবায়োটিক বিক্রয় রেজিস্টার (${antibioticSales.length})`
-                    : `Antibiotic Sales Log (${antibioticSales.length})`}
-                </span>
-              </h3>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-              <button
-                type="button"
-                onClick={handleDownloadCsv}
-                disabled={antibioticSales.length === 0}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F4F6F4] hover:bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold cursor-pointer disabled:opacity-50"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>CSV</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F4F6F4] hover:bg-[#EAF0EC] text-[#133829] text-[12px] font-semibold cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{language === 'bn' ? 'প্রিন্ট' : 'Print'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsSaleModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[12px] font-semibold cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>
-                  {language === 'bn' ? 'বিক্রয় লিপিবদ্ধ' : 'Log Antibiotic Sale'}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {antibioticSales.length === 0 ? (
-            <div className="bg-[#F4F6F4] rounded-xl p-5 text-center text-[13px] text-[#53645C]">
+    <div className="space-y-6">
+      {/* =====================================================================
+          TOP SECTION: FULL-WIDTH ANTIBIOTIC SALES LOG
+         ===================================================================== */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <h3 className="text-sm font-semibold text-neutral-900 flex items-center gap-2 tracking-normal">
+            <ShieldCheck className="w-4 h-4 text-[#143D2B]" />
+            <span className="tabular-nums">
               {language === 'bn'
-                ? 'এখনও কোনো অ্যান্টিবায়োটিক বিক্রয় লিপিবদ্ধ হয়নি।'
-                : 'No antibiotic sales logged yet.'}
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5">
-              {antibioticSales.map((sale) => (
-                <div
-                  key={sale.id}
-                  className="rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] p-3 space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <p className="text-[13.5px] font-bold text-[#111815]">
-                      {sale.brand_name}{' '}
-                      <span className="text-[#133829] font-semibold tabular-nums">
-                        {sale.strength}
-                      </span>{' '}
-                      <span className="text-[12px] font-medium text-[#53645C] tabular-nums">
-                        · {sale.quantity_sold} {sale.unit_type}
-                      </span>
-                    </p>
-                    <span className="text-[11px] text-[#64706A] tabular-nums">
-                      {new Date(sale.sold_at).toLocaleDateString()}
+                ? `অ্যান্টিবায়োটিক বিক্রয় রেজিস্টার (${antibioticSales.length})`
+                : `Antibiotic Sales Log (${antibioticSales.length})`}
+            </span>
+          </h3>
+
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={handleDownloadCsv}
+              disabled={antibioticSales.length === 0}
+              className="h-7 px-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-xs font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="h-7 px-2.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-xs font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{language === 'bn' ? 'প্রিন্ট' : 'Print'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSaleModalOpen(true)}
+              className="h-9 px-3.5 rounded-lg bg-[#143D2B] hover:bg-[#1B4F38] text-white text-sm font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>
+                {language === 'bn' ? 'বিক্রয় লিপিবদ্ধ' : 'Log Antibiotic Sale'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {antibioticSales.length === 0 ? (
+          <div className="border border-dashed border-neutral-200 rounded-lg py-8 px-4 text-center text-xs text-neutral-500">
+            {language === 'bn'
+              ? 'এখনও কোনো অ্যান্টিবায়োটিক বিক্রয় লিপিবদ্ধ হয়নি।'
+              : 'No antibiotic sales logged yet.'}
+          </div>
+        ) : (
+          <div className="border border-neutral-200 rounded-lg bg-white divide-y divide-neutral-200 max-h-[360px] overflow-y-auto">
+            {antibioticSales.map((sale) => (
+              <div
+                key={sale.id}
+                className="px-4 py-3 hover:bg-neutral-50/80 transition-colors duration-150 flex items-start justify-between gap-4"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-medium text-neutral-900">
+                    {sale.brand_name}{' '}
+                    <span className="text-neutral-600 font-normal tabular-nums">
+                      {sale.strength}
+                    </span>{' '}
+                    <span className="text-xs font-normal text-neutral-500 tabular-nums">
+                      · {sale.quantity_sold} {sale.unit_type}
                     </span>
-                  </div>
-                  <p className="text-[12px] text-[#53645C]">
+                  </p>
+                  <p className="text-xs text-neutral-500">
                     {sale.prescriber_name} · BMDC:{' '}
-                    <span className="font-mono font-semibold text-[#111815]">
+                    <span className="font-mono font-medium text-neutral-800 tabular-nums">
                       {sale.prescriber_bmdc}
                     </span>
-                    {sale.cash_memo_no ? ` · Memo: ${sale.cash_memo_no}` : ''}
+                    {sale.cash_memo_no ? (
+                      <span className="tabular-nums">
+                        {' '}
+                        · Memo: {sale.cash_memo_no}
+                      </span>
+                    ) : (
+                      ''
+                    )}
                   </p>
-                  <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                  <div className="flex items-center gap-2 flex-wrap pt-0.5">
                     {sale.batch_no && (
-                      <span className="font-mono text-[#64706A]">
+                      <span className="font-mono text-xs text-neutral-500 tabular-nums">
                         Batch: {sale.batch_no}
                       </span>
                     )}
                     {sale.red_label_verified && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#FDE2E2] text-[#C53030] font-semibold">
+                      <span className="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[#C53030] text-[11px] font-medium tracking-normal">
                         {language === 'bn'
                           ? 'লাল লেবেল যাচাইকৃত'
                           : 'Red-Label Verified'}
@@ -294,141 +250,81 @@ export function AntibioticAndQrTab({
                     )}
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
 
-        {/* Antibiotic Purchase Log */}
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E4EAE6] space-y-3">
-          <h3 className="text-[14.5px] font-bold text-[#111815]">
-            {language === 'bn'
-              ? `অ্যান্টিবায়োটিক ক্রয় তালিকা (${antibioticBatches.length})`
-              : `Antibiotic Purchase Log (${antibioticBatches.length})`}
-          </h3>
-
-          {antibioticBatches.length === 0 ? (
-            <p className="text-[12.5px] text-[#53645C]">
-              {language === 'bn'
-                ? 'কোনো অ্যান্টিবায়োটিক ব্যাচ পাওয়া যায়নি।'
-                : 'No antibiotic batches recorded yet.'}
-            </p>
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-[#E4EAE6]">
-              <table className="w-full text-left text-[12px]">
-                <thead className="bg-[#F4F6F4] text-[#53645C] text-[10.5px] uppercase tracking-wider">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">
-                      {language === 'bn' ? 'ঔষধ' : 'Medicine'}
-                    </th>
-                    <th className="px-3 py-2 font-semibold">
-                      {language === 'bn' ? 'ব্যাচ' : 'Batch'}
-                    </th>
-                    <th className="px-3 py-2 font-semibold">
-                      {language === 'bn' ? 'মেয়াদ' : 'Expiry'}
-                    </th>
-                    <th className="px-3 py-2 font-semibold text-right">
-                      {language === 'bn' ? 'পরিমাণ' : 'Qty'}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EFF3F0]">
-                  {antibioticBatches.map((b) => (
-                    <tr key={b.id}>
-                      <td className="px-3 py-2 font-bold text-[#111815]">
-                        {b.brand_name}{' '}
-                        <span className="font-normal text-[#53645C] tabular-nums">
-                          {b.strength}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 font-mono text-[#53645C]">
-                        {b.batch_no || '—'}
-                      </td>
-                      <td className="px-3 py-2 tabular-nums text-[#53645C]">
-                        {b.expiry_date || '—'}
-                      </td>
-                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-[#133829]">
-                        {b.quantity} {b.unit_type}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                <span className="text-xs text-neutral-500 tabular-nums shrink-0 pt-0.5">
+                  {new Date(sale.sold_at).toLocaleDateString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* RIGHT 5 COLS: SHOP-LOCKED COUNTER QR STANDEE CARD */}
-      <div className="lg:col-span-5">
-        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E4EAE6] text-center space-y-4">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF0EC] text-[#133829] text-[11.5px] font-semibold">
-            <QrCode className="w-3.5 h-3.5" />
-            <span>
-              {language === 'bn' ? 'কাউন্টার কিউআর স্ট্যান্ডি' : 'Counter QR Standee'}
-            </span>
-          </div>
+      {/* Hairline Section Divider */}
+      <div className="border-t border-neutral-200" />
 
-          <div className="space-y-1">
-            <h3 className="text-[18px] font-bold text-[#111815] leading-snug">
-              ওষুধের সঠিক নিয়ম ও স্টক জানতে স্ক্যান করুন
-            </h3>
-            <p className="text-[12.5px] text-[#53645C]">
-              Scan for dosing &amp; live stock
-            </p>
-          </div>
+      {/* =====================================================================
+          BOTTOM SECTION: FULL-WIDTH ANTIBIOTIC PURCHASE LOG TABLE
+         ===================================================================== */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-semibold text-neutral-900 tracking-normal tabular-nums">
+          {language === 'bn'
+            ? `অ্যান্টিবায়োটিক ক্রয় তালিকা (${antibioticBatches.length})`
+            : `Antibiotic Purchase Log (${antibioticBatches.length})`}
+        </h3>
 
-          <div className="inline-flex flex-col items-center justify-center p-4 rounded-2xl bg-[#F4F6F4] border border-[#E4EAE6]">
-            <canvas
-              ref={qrCanvasRef}
-              aria-label={`Counter QR code for ${shopName}`}
-              className="rounded-xl bg-white"
-            />
-            <p className="mt-2.5 text-[14px] font-bold text-[#111815]">
-              {shopName}
-            </p>
-            {shopAddress && (
-              <p className="text-[11.5px] text-[#64706A]">{shopAddress}</p>
-            )}
-            <span className="mt-1 font-mono text-[11px] font-semibold text-[#133829] tabular-nums">
-              ID: {partnerCode}
-            </span>
+        {antibioticBatches.length === 0 ? (
+          <div className="border border-dashed border-neutral-200 rounded-lg py-6 px-4 text-center text-xs text-neutral-500">
+            {language === 'bn'
+              ? 'কোনো অ্যান্টিবায়োটিক ব্যাচ পাওয়া যায়নি।'
+              : 'No antibiotic batches recorded yet.'}
           </div>
-
-          <div className="flex items-center justify-center gap-2 print:hidden">
-            <button
-              type="button"
-              onClick={() => void handleCopyShopUrl()}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#F4F6F4] hover:bg-[#EAF0EC] text-[#111815] text-[12.5px] font-semibold cursor-pointer"
-            >
-              {copiedLink ? (
-                <Check className="w-3.5 h-3.5 text-[#157F4B]" />
-              ) : (
-                <Copy className="w-3.5 h-3.5 text-[#133829]" />
-              )}
-              <span>
-                {copiedLink
-                  ? language === 'bn'
-                    ? 'লিংক কপি হয়েছে'
-                    : 'Link Copied'
-                  : language === 'bn'
-                    ? 'শপ লিংক কপি'
-                    : 'Copy Shop Link'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[12.5px] font-semibold cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>
-                {language === 'bn' ? 'স্ট্যান্ডি প্রিন্ট' : 'Print Standee'}
-              </span>
-            </button>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-neutral-50 text-neutral-500 text-xs uppercase tracking-normal border-b border-neutral-200">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">
+                    {language === 'bn' ? 'ঔষধ' : 'Medicine'}
+                  </th>
+                  <th className="px-4 py-2.5 font-medium">
+                    {language === 'bn' ? 'ব্যাচ' : 'Batch'}
+                  </th>
+                  <th className="px-4 py-2.5 font-medium">
+                    {language === 'bn' ? 'মেয়াদ' : 'Expiry'}
+                  </th>
+                  <th className="px-4 py-2.5 font-medium text-right">
+                    {language === 'bn' ? 'পরিমাণ' : 'Qty'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-200">
+                {antibioticBatches.map((b) => (
+                  <tr
+                    key={b.id}
+                    className="hover:bg-neutral-50/80 transition-colors duration-150"
+                  >
+                    <td className="px-4 py-2.5 font-medium text-neutral-900">
+                      {b.brand_name}{' '}
+                      <span className="font-normal text-neutral-500 tabular-nums">
+                        {b.strength}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-neutral-600 tabular-nums">
+                      {b.batch_no || '—'}
+                    </td>
+                    <td className="px-4 py-2.5 tabular-nums text-neutral-600">
+                      {b.expiry_date || '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-medium tabular-nums text-neutral-900">
+                      {b.quantity} {b.unit_type}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
+        )}
       </div>
 
       {/* LOG ANTIBIOTIC SALE MODAL (WITH FLOATING CLOSE BUTTON) */}
@@ -440,15 +336,17 @@ export function AntibioticAndQrTab({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[110] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+                transition={{ duration: 0.16 }}
+                className="fixed inset-0 z-[120] bg-neutral-900/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
                 onClick={() => setIsSaleModalOpen(false)}
               >
                 <motion.div
-                  initial={{ opacity: 0, y: 20, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 16, scale: 0.98 }}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 10 }}
+                  transition={{ duration: 0.18, ease: 'easeOut' }}
                   onClick={(e) => e.stopPropagation()}
-                  className="relative w-full max-w-[520px] bg-white rounded-t-3xl sm:rounded-3xl border border-[#E4EAE6] max-h-[90dvh] overflow-hidden flex flex-col shadow-2xl"
+                  className="relative w-full max-w-[520px] bg-white rounded-t-2xl sm:rounded-xl border border-neutral-200 max-h-[90dvh] overflow-hidden flex flex-col shadow-2xl"
                 >
                   <FloatingModalCloseButton
                     onClick={() => setIsSaleModalOpen(false)}
@@ -460,7 +358,7 @@ export function AntibioticAndQrTab({
                     className="overflow-y-auto p-5 sm:p-6 space-y-4"
                   >
                     <div className="pr-10">
-                      <h3 className="text-[19px] font-bold text-[#111815]">
+                      <h3 className="text-lg font-semibold text-neutral-900">
                         {language === 'bn'
                           ? 'অ্যান্টিবায়োটিক বিক্রয় লিপিবদ্ধ করুন'
                           : 'Log Antibiotic Sale'}
@@ -470,7 +368,7 @@ export function AntibioticAndQrTab({
                     {saleError && (
                       <div
                         role="alert"
-                        className="rounded-xl bg-[#FDE2E2] text-[#C53030] px-3 py-2 text-[12px] font-semibold"
+                        className="rounded-lg bg-red-50 border border-red-200 text-[#C53030] px-3 py-2 text-xs font-medium"
                       >
                         {saleError}
                       </div>
@@ -478,7 +376,7 @@ export function AntibioticAndQrTab({
 
                     {antibioticBatches.length > 0 && (
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
+                        <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
                           {language === 'bn'
                             ? 'স্টক ব্যাচ থেকে বাছাই (ঐচ্ছিক)'
                             : 'Select from Antibiotic Stock (optional)'}
@@ -488,7 +386,7 @@ export function AntibioticAndQrTab({
                           onChange={(e) =>
                             handleSelectBatchOption(e.target.value)
                           }
-                          className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815]"
+                          className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 focus:border-[#143D2B] focus:outline-none"
                         >
                           <option value="">
                             {language === 'bn'
@@ -507,7 +405,7 @@ export function AntibioticAndQrTab({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div className="col-span-2 sm:col-span-1">
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
+                        <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
                           {language === 'bn' ? 'ঔষধের নাম' : 'Brand Name'} *
                         </label>
                         <input
@@ -516,12 +414,12 @@ export function AntibioticAndQrTab({
                           value={brandName}
                           onChange={(e) => setBrandName(e.target.value)}
                           placeholder="Azin 500 mg"
-                          className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815]"
+                          className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 focus:border-[#143D2B] focus:outline-none"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
+                        <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
                           {language === 'bn' ? 'মাত্রা' : 'Strength'}
                         </label>
                         <input
@@ -529,12 +427,12 @@ export function AntibioticAndQrTab({
                           value={strength}
                           onChange={(e) => setStrength(e.target.value)}
                           placeholder="500 mg"
-                          className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815] tabular-nums"
+                          className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 tabular-nums focus:border-[#143D2B] focus:outline-none"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
+                        <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
                           {language === 'bn' ? 'পরিমাণ' : 'Qty'} *
                         </label>
                         <div className="flex items-center gap-1.5">
@@ -544,14 +442,14 @@ export function AntibioticAndQrTab({
                             required
                             value={quantitySold}
                             onChange={(e) => setQuantitySold(e.target.value)}
-                            className="w-20 px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815] tabular-nums"
+                            className="w-20 h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 tabular-nums focus:border-[#143D2B] focus:outline-none"
                           />
                           <select
                             value={unitType}
                             onChange={(e) =>
                               setUnitType(e.target.value as BatchUnitType)
                             }
-                            className="flex-1 px-2.5 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815]"
+                            className="flex-1 h-9 px-2.5 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 focus:border-[#143D2B] focus:outline-none"
                           >
                             <option value="strip">Strip</option>
                             <option value="box">Box</option>
@@ -562,19 +460,19 @@ export function AntibioticAndQrTab({
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
+                        <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
                           {language === 'bn' ? 'ব্যাচ নং' : 'Batch No.'}
                         </label>
                         <input
                           type="text"
                           value={batchNo}
                           onChange={(e) => setBatchNo(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] font-mono text-[#111815]"
+                          className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm font-mono text-neutral-900 tabular-nums focus:border-[#143D2B] focus:outline-none"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
+                        <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
                           {language === 'bn' ? 'ডাক্তারের নাম' : 'Doctor Name'} *
                         </label>
                         <input
@@ -583,12 +481,12 @@ export function AntibioticAndQrTab({
                           value={prescriberName}
                           onChange={(e) => setPrescriberName(e.target.value)}
                           placeholder="Dr. ..."
-                          className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815]"
+                          className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 focus:border-[#143D2B] focus:outline-none"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
+                        <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
                           {language === 'bn'
                             ? 'BMDC রেজি. নং'
                             : 'BMDC Reg. No.'}{' '}
@@ -600,12 +498,12 @@ export function AntibioticAndQrTab({
                           value={prescriberBmdc}
                           onChange={(e) => setPrescriberBmdc(e.target.value)}
                           placeholder="A-54821"
-                          className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] font-mono text-[#111815]"
+                          className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm font-mono text-neutral-900 tabular-nums focus:border-[#143D2B] focus:outline-none"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
+                        <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
                           {language === 'bn'
                             ? 'রোগীর রেফারেন্স'
                             : 'Patient Ref'}
@@ -615,12 +513,12 @@ export function AntibioticAndQrTab({
                           value={patientRef}
                           onChange={(e) => setPatientRef(e.target.value)}
                           placeholder="Initials / Age"
-                          className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815]"
+                          className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 focus:border-[#143D2B] focus:outline-none"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
+                        <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
                           {language === 'bn' ? 'ক্যাশ মেমো নং' : 'Cash Memo No.'}
                         </label>
                         <input
@@ -628,17 +526,17 @@ export function AntibioticAndQrTab({
                           value={cashMemoNo}
                           onChange={(e) => setCashMemoNo(e.target.value)}
                           placeholder="CM-2026-105"
-                          className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] font-mono text-[#111815]"
+                          className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm font-mono text-neutral-900 tabular-nums focus:border-[#143D2B] focus:outline-none"
                         />
                       </div>
                     </div>
 
-                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] font-semibold text-[#111815] cursor-pointer select-none">
+                    <label className="flex items-center gap-2.5 p-3 rounded-lg bg-neutral-50 border border-neutral-200 text-xs font-medium text-neutral-900 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={redLabelVerified}
                         onChange={(e) => setRedLabelVerified(e.target.checked)}
-                        className="w-4 h-4 accent-[#133829]"
+                        className="w-4 h-4 accent-[#143D2B]"
                       />
                       <span>
                         {language === 'bn'
@@ -651,10 +549,10 @@ export function AntibioticAndQrTab({
                       type="submit"
                       disabled={isSubmittingSale}
                       className={cn(
-                        'w-full py-3 rounded-2xl text-[14px] font-semibold transition-colors cursor-pointer',
+                        'w-full h-9 px-3.5 rounded-lg text-sm font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] cursor-pointer',
                         isSubmittingSale
-                          ? 'bg-[#DCE2DF] text-[#53645C]'
-                          : 'bg-[#133829] hover:bg-[#0e2a1f] text-white'
+                          ? 'bg-neutral-200 text-neutral-500'
+                          : 'bg-[#143D2B] hover:bg-[#1B4F38] text-white'
                       )}
                     >
                       {isSubmittingSale

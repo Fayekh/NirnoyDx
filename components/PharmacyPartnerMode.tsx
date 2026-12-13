@@ -1,20 +1,16 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
-  CalendarClock,
   KeyRound,
   LogOut,
   Navigation,
-  PackagePlus,
+  Plus,
   Power,
   QrCode,
-  Radio,
   RefreshCw,
   ShieldCheck,
-  Store,
 } from 'lucide-react';
 import {
   type PharmacyStockStatusRow,
@@ -41,17 +37,12 @@ import { LiveCounterTab } from '@/components/partner/LiveCounterTab';
 import { AddStockTab } from '@/components/partner/AddStockTab';
 import { ExpiryReturnsTab } from '@/components/partner/ExpiryReturnsTab';
 import { AntibioticAndQrTab } from '@/components/partner/AntibioticAndQrTab';
+import { SideDrawer } from '@/components/partner/SideDrawer';
+import { CounterQrDrawer } from '@/components/partner/CounterQrDrawer';
 
 const LEGACY_STORAGE_KEY = 'nirnoydx_pharmacy_partner_session';
 
-type PartnerTabKey = 'counter' | 'add_stock' | 'expiry' | 'register_qr';
-
-const PARTNER_TAB_ORDER: readonly PartnerTabKey[] = [
-  'counter',
-  'add_stock',
-  'expiry',
-  'register_qr',
-];
+type PartnerTabKey = 'counter' | 'expiry' | 'antibiotic';
 
 export interface PharmacyPartnerModeProps {
   language: 'bn' | 'en';
@@ -68,19 +59,11 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  // 4-Tab Counter Workspace State
+  // 3-Tab Counter Workspace + 2 Slide-Over Drawers
   const [activeTab, setActiveTab] = useState<PartnerTabKey>('counter');
-  const [tabDirection, setTabDirection] = useState<1 | -1>(1);
+  const [isAddStockOpen, setIsAddStockOpen] = useState(false);
+  const [isQrDrawerOpen, setIsQrDrawerOpen] = useState(false);
 
-  const handleSelectTab = useCallback((nextTab: PartnerTabKey) => {
-    setActiveTab((prev) => {
-      if (prev === nextTab) return prev;
-      const prevIdx = PARTNER_TAB_ORDER.indexOf(prev);
-      const nextIdx = PARTNER_TAB_ORDER.indexOf(nextTab);
-      setTabDirection(nextIdx >= prevIdx ? 1 : -1);
-      return nextTab;
-    });
-  }, []);
   const [batches, setBatches] = useState<AnnotatedPharmacyBatch[]>([]);
   const [holds, setHolds] = useState<StockHoldRow[]>([]);
   const [antibioticSales, setAntibioticSales] = useState<AntibioticSaleRow[]>(
@@ -373,6 +356,8 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
     setAntibioticSales([]);
     setStockStatuses([]);
     setCounterNotice(null);
+    setIsAddStockOpen(false);
+    setIsQrDrawerOpen(false);
   };
 
   // 4. Shop Open / Closed Toggle (cookie-authenticated)
@@ -665,150 +650,207 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
 
   if (!hasHydrated) {
     return (
-      <div className="bg-white rounded-3xl p-6 border border-[#E4EAE6] text-center text-[13px] text-[#53645C]">
+      <div className="bg-white border border-neutral-200 rounded-xl shadow-none p-6 text-center text-sm text-neutral-500">
         {language === 'bn' ? 'লোড হচ্ছে...' : 'Loading...'}
       </div>
     );
   }
 
   return (
-    <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E4EAE6] shadow-2xs space-y-5">
-      {/* Top Partner Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#133829]">
-            <Store className="w-4 h-4" />
-            <span>
-              {language === 'bn' ? 'ফার্মেসি পার্টনার' : 'Pharmacy Partner'}
-            </span>
-          </div>
-          <h2 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[#111815] leading-tight">
-            {pharmacy
-              ? pharmacy.name
-              : language === 'bn'
-                ? 'ফার্মেসি কাউন্টার লগইন'
-                : 'Pharmacy Counter Login'}
-          </h2>
-          {pharmacy && (
-            <p className="text-[12.5px] text-[#64706A]">
-              {pharmacy.address || 'Partner Pharmacy'} · ID:{' '}
-              <span className="font-mono font-semibold text-[#133829]">
-                {pharmacy.partner_code}
-              </span>
-            </p>
-          )}
-        </div>
-
-        {pharmacy && (
-          <button
-            type="button"
-            onClick={() => void handleSignOut()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F6F4] hover:bg-[#EAF0EC] text-[#53645C] hover:text-[#111815] text-[12px] font-semibold transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>{language === 'bn' ? 'সাইন আউট' : 'Sign Out'}</span>
-          </button>
-        )}
-      </div>
-
+    <div className="bg-white border border-neutral-200 rounded-xl shadow-none">
       {!pharmacy ? (
         /* ====================================================================
            STATE A: PARTNER LOGIN + 1-TAP DEMO PHARMACY LAUNCH
            ==================================================================== */
-        <div className="space-y-5">
-          {/* 1-Tap Demo Pharmacy Launch Card */}
-          <div className="bg-[#EAF0EC] rounded-2xl p-4 sm:p-5 border border-[#133829]/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <p className="text-[14.5px] font-bold text-[#111815]">
-                Nirnoy Model Pharmacy (Demo)
-              </p>
-              <p className="text-[12px] text-[#53645C] font-mono tabular-nums">
-                ID: NDX-DEMO · PIN: 202600
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={isLoggingIn}
-              onClick={() => void handleLaunchDemoPharmacy()}
-              className="px-5 py-3 rounded-2xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[13.5px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-60"
-            >
-              {isLoggingIn
-                ? language === 'bn'
-                  ? 'চালু হচ্ছে...'
-                  : 'Opening...'
-                : language === 'bn'
-                  ? 'ডেমো ফার্মেসি চালু করুন (NDX-DEMO)'
-                  : 'Launch Demo Pharmacy (NDX-DEMO)'}
-            </button>
+        <div>
+          <div className="p-5 sm:p-6 border-b border-neutral-200">
+            <h2 className="text-lg font-semibold text-neutral-900 leading-snug">
+              {language === 'bn'
+                ? 'ফার্মেসি কাউন্টার লগইন'
+                : 'Pharmacy Counter Login'}
+            </h2>
+            <p className="text-xs text-neutral-500 mt-0.5 tracking-normal">
+              {language === 'bn'
+                ? 'পার্টনার আইডি ও ৬-ডিজিট পিন দিয়ে আপনার কাউন্টার চালু করুন'
+                : 'Sign in with your Partner ID and 6-digit counter PIN'}
+            </p>
           </div>
 
-          <form onSubmit={handlePartnerFormLogin} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
-                  {language === 'bn' ? 'পার্টনার আইডি' : 'Partner ID'}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={partnerCodeInput}
-                  onChange={(e) => setPartnerCodeInput(e.target.value)}
-                  placeholder="NDX-DEMO"
-                  className="w-full px-4 py-3 rounded-2xl bg-[#F4F6F4] border border-[#E4EAE6] text-[14px] font-mono uppercase text-[#111815] focus:bg-white focus:border-[#133829] focus:outline-none"
-                />
+          <div className="p-5 sm:p-6 space-y-5">
+            {/* 1-Tap Demo Pharmacy Launch Strip */}
+            <div className="bg-neutral-50 rounded-lg p-4 border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-sm font-semibold text-neutral-900">
+                  Nirnoy Model Pharmacy (Demo)
+                </p>
+                <p className="text-xs text-neutral-500 font-mono tabular-nums">
+                  ID: NDX-DEMO · PIN: 202600
+                </p>
               </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
-                  {language === 'bn' ? '৬-ডিজিট গোপন পিন' : '6-Digit Secret PIN'}
-                </label>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  required
-                  value={secretPinInput}
-                  onChange={(e) => setSecretPinInput(e.target.value)}
-                  placeholder="••••••"
-                  className="w-full px-4 py-3 rounded-2xl bg-[#F4F6F4] border border-[#E4EAE6] text-[14px] font-mono text-[#111815] focus:bg-white focus:border-[#133829] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {loginError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-[#FDE2E2] text-[#C53030] px-3.5 py-2.5 text-[12.5px] font-semibold"
+              <button
+                type="button"
+                disabled={isLoggingIn}
+                onClick={() => void handleLaunchDemoPharmacy()}
+                className="h-9 px-3.5 rounded-lg bg-[#143D2B] hover:bg-[#1B4F38] text-white text-sm font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] cursor-pointer shrink-0 disabled:opacity-60"
               >
-                {loginError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isLoggingIn}
-              className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[14px] font-semibold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-            >
-              <KeyRound className="w-4 h-4" />
-              <span>
                 {isLoggingIn
                   ? language === 'bn'
-                    ? 'যাচাই করা হচ্ছে...'
-                    : 'Verifying...'
+                    ? 'চালু হচ্ছে...'
+                    : 'Opening...'
                   : language === 'bn'
-                    ? 'ফার্মেসি কাউন্টার চালু করুন'
-                    : 'Sign In to Counter'}
-              </span>
-            </button>
-          </form>
+                    ? 'ডেমো ফার্মেসি চালু করুন (NDX-DEMO)'
+                    : 'Launch Demo Pharmacy (NDX-DEMO)'}
+              </button>
+            </div>
+
+            <form onSubmit={handlePartnerFormLogin} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
+                    {language === 'bn' ? 'পার্টনার আইডি' : 'Partner ID'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={partnerCodeInput}
+                    onChange={(e) => setPartnerCodeInput(e.target.value)}
+                    placeholder="NDX-DEMO"
+                    className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm font-mono uppercase text-neutral-900 placeholder:text-neutral-400 focus:border-[#143D2B] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
+                    {language === 'bn' ? '৬-ডিজিট গোপন পিন' : '6-Digit Secret PIN'}
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    required
+                    value={secretPinInput}
+                    onChange={(e) => setSecretPinInput(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm font-mono text-neutral-900 placeholder:text-neutral-400 focus:border-[#143D2B] focus:outline-none tabular-nums"
+                  />
+                </div>
+              </div>
+
+              {loginError && (
+                <div
+                  role="alert"
+                  className="rounded-lg bg-red-50 border border-red-200 text-[#C53030] px-3.5 py-2.5 text-xs font-medium"
+                >
+                  {loginError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isLoggingIn}
+                className="w-full sm:w-auto h-9 px-4 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-sm font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <KeyRound className="w-4 h-4 text-neutral-500" />
+                <span>
+                  {isLoggingIn
+                    ? language === 'bn'
+                      ? 'যাচাই করা হচ্ছে...'
+                      : 'Verifying...'
+                    : language === 'bn'
+                      ? 'ফার্মেসি কাউন্টার চালু করুন'
+                      : 'Sign In to Counter'}
+                </span>
+              </button>
+            </form>
+          </div>
         </div>
       ) : (
         /* ====================================================================
-           STATE B: 4-TAB COUNTER WORKSPACE
+           STATE B: CONSOLIDATED FLAT COUNTER WORKSPACE
            ==================================================================== */
-        <div className="space-y-5">
-          {/* Counter Controls Strip: Prominent Shop Open Button + GPS + Refresh */}
-          <div className="bg-[#F4F6F4] rounded-2xl p-4 border border-[#E4EAE6] flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 w-full sm:w-auto">
+        <div>
+          {/* 1. CONSOLIDATED WORKSPACE HEADER (NO REDUNDANT EYEBROW, NO GREY WRAPPER) */}
+          <div className="p-5 sm:p-6 border-b border-neutral-200 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+              {/* Left: Shop Name + Address & ID */}
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold text-neutral-900 leading-snug truncate">
+                  {pharmacy.name}
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5 tracking-normal tabular-nums">
+                  {pharmacy.address || 'Partner Pharmacy'} · ID:{' '}
+                  <span className="font-mono font-medium text-neutral-700">
+                    {pharmacy.partner_code}
+                  </span>
+                </p>
+              </div>
+
+              {/* Right: Utility Action Cluster */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsQrDrawerOpen(true)}
+                  className="h-9 px-3.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-sm font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
+                >
+                  <QrCode className="w-4 h-4 text-neutral-500" />
+                  <span>{language === 'bn' ? 'শপ QR' : 'Shop QR'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isLockingGps}
+                  onClick={handleLockCounterGps}
+                  className="h-9 px-3.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-sm font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
+                >
+                  <Navigation
+                    className={cn(
+                      'w-4 h-4 text-neutral-500',
+                      isLockingGps && 'animate-spin'
+                    )}
+                  />
+                  <span>
+                    {language === 'bn' ? 'জিপিএস আপডেট' : 'Update Shop GPS'}
+                  </span>
+                </button>
+
+                {typeof window !== 'undefined' &&
+                  'Notification' in window &&
+                  Notification.permission === 'default' && (
+                    <button
+                      type="button"
+                      onClick={() => void Notification.requestPermission()}
+                      className="h-9 px-3.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 text-sm font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
+                    >
+                      <Bell className="w-4 h-4 text-neutral-500" />
+                      <span>
+                        {language === 'bn' ? 'অ্যালার্ট চালু' : 'Enable Alerts'}
+                      </span>
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  onClick={() => void fetchPartnerOps(false)}
+                  aria-label="Refresh counter data"
+                  className="h-9 w-9 rounded-lg bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50 inline-flex items-center justify-center transition-colors duration-150 active:scale-[0.98] cursor-pointer"
+                >
+                  <RefreshCw
+                    className={cn('w-4 h-4', isLoadingOps && 'animate-spin')}
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  className="h-9 px-3 rounded-lg bg-white border border-neutral-300 text-neutral-600 hover:text-red-700 hover:border-red-200 hover:bg-red-50/40 text-sm font-medium tracking-normal inline-flex items-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>{language === 'bn' ? 'সাইন আউট' : 'Sign Out'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* PRESERVED Shop Open / Shop Closed Toggle Button (Unchanged Visual Design) */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <button
                 type="button"
                 disabled={isTogglingOpen}
@@ -875,215 +917,186 @@ export function PharmacyPartnerMode({ language }: PharmacyPartnerModeProps) {
                 </span>
               </button>
 
+              {counterNotice && (
+                <div className="flex-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[#143D2B] px-3.5 py-2 text-xs font-medium flex items-center justify-between gap-2">
+                  <span>{counterNotice}</span>
+                  <span className="font-mono text-[11px] tabular-nums shrink-0">
+                    {pharmacy.lat.toFixed(4)}, {pharmacy.lng.toFixed(4)}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 2. HORIZONTAL UNDERLINE TAB BAR + RIGHT-SIDE `+ Add Stock` ACTION */}
+          <div className="px-5 sm:px-6 border-b border-neutral-200 flex flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <div
+              role="tablist"
+              aria-label="Pharmacy partner workspace tabs"
+              className="flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar -mx-5 px-5 sm:mx-0 sm:px-0 border-b border-neutral-200 sm:border-b-0 sm:-mb-px"
+            >
+              {(
+                [
+                  {
+                    key: 'counter' as PartnerTabKey,
+                    labelEn: 'Live Counter & Holds',
+                    labelBn: 'কাউন্টার ও হোল্ড',
+                    badge: activeCounterBadge,
+                    badgeTone: 'neutral' as const,
+                  },
+                  {
+                    key: 'expiry' as PartnerTabKey,
+                    labelEn: 'Expiry & MPO Returns',
+                    labelBn: 'মেয়াদ ও রিটার্ন',
+                    badge: urgentExpiryCount,
+                    badgeTone: 'amber' as const,
+                  },
+                  {
+                    key: 'antibiotic' as PartnerTabKey,
+                    labelEn: 'Antibiotic Log',
+                    labelBn: 'অ্যান্টিবায়োটিক লগ',
+                    badge: 0,
+                    badgeTone: 'neutral' as const,
+                  },
+                ] as const
+              ).map((tab) => {
+                const isSelected = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setActiveTab(tab.key)}
+                    className={cn(
+                      'py-3.5 text-sm tracking-normal border-b-2 -mb-px sm:mb-0 inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer',
+                      isSelected
+                        ? 'text-[#143D2B] font-semibold border-[#143D2B]'
+                        : 'text-neutral-500 font-medium border-transparent hover:text-neutral-800'
+                    )}
+                  >
+                    <span>
+                      {language === 'bn' ? tab.labelBn : tab.labelEn}
+                    </span>
+                    {tab.badge > 0 && (
+                      <span
+                        className={cn(
+                          'px-1.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums leading-none border',
+                          tab.badgeTone === 'amber'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : isSelected
+                              ? 'bg-emerald-50 text-[#143D2B] border-emerald-200'
+                              : 'bg-neutral-100 text-neutral-600 border-neutral-200'
+                        )}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="py-2.5 sm:py-2 shrink-0">
               <button
                 type="button"
-                disabled={isLockingGps}
-                onClick={handleLockCounterGps}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E4EAE6] text-[#133829] hover:bg-[#EAF0EC] text-[12px] font-semibold transition-colors cursor-pointer"
-              >
-                <Navigation
-                  className={cn('w-3.5 h-3.5', isLockingGps && 'animate-spin')}
-                />
-                <span>
-                  {language === 'bn' ? 'জিপিএস আপডেট' : 'Update Shop GPS'}
-                </span>
-              </button>
-
-              {typeof window !== 'undefined' &&
-                'Notification' in window &&
-                Notification.permission === 'default' && (
-                  <button
-                    type="button"
-                    onClick={() => void Notification.requestPermission()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#E4EAE6] text-[#53645C] hover:text-[#111815] text-[12px] font-medium cursor-pointer"
-                  >
-                    <Bell className="w-3.5 h-3.5 text-[#133829]" />
-                    <span>
-                      {language === 'bn' ? 'অ্যালার্ট চালু' : 'Enable Alerts'}
-                    </span>
-                  </button>
+                onClick={() => setIsAddStockOpen(true)}
+                className={cn(
+                  'w-full sm:w-auto h-9 px-3.5 rounded-lg text-sm font-medium tracking-normal inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer',
+                  activeTab === 'antibiotic'
+                    ? 'bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50'
+                    : 'bg-[#143D2B] hover:bg-[#1B4F38] text-white'
                 )}
+              >
+                <Plus className="w-4 h-4" />
+                <span>{language === 'bn' ? 'স্টক যোগ করুন' : 'Add Stock'}</span>
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => void fetchPartnerOps(false)}
-              className="self-end sm:self-auto p-2 rounded-xl bg-white border border-[#E4EAE6] text-[#133829] hover:bg-[#EAF0EC] transition-colors cursor-pointer"
-              aria-label="Refresh counter data"
-            >
-              <RefreshCw
-                className={cn('w-4 h-4', isLoadingOps && 'animate-spin')}
-              />
-            </button>
           </div>
 
-          {counterNotice && (
-            <div className="rounded-xl bg-[#EAF0EC] text-[#133829] px-3.5 py-2.5 text-[12px] font-semibold flex items-center justify-between gap-2">
-              <span>{counterNotice}</span>
-              <span className="font-mono text-[11px] tabular-nums">
-                {pharmacy.lat.toFixed(4)}, {pharmacy.lng.toFixed(4)}
+          {/* 3. ACTIVE TAB CONTENT PANEL (CRISP 150ms CSS FADE + MICRO-TRANSLATE) */}
+          <div className="p-5 sm:p-6">
+            <div
+              key={activeTab}
+              className="animate-in fade-in slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
+            >
+              {activeTab === 'counter' && (
+                <LiveCounterTab
+                  language={language}
+                  shopLat={pharmacy.lat}
+                  shopLng={pharmacy.lng}
+                  nowTick={nowTick}
+                  holds={holds}
+                  stockStatuses={stockStatuses}
+                  respondingHoldIds={respondingHoldIds}
+                  submittingBatchIds={submittingBatchIds}
+                  onRespondHold={handleRespondHold}
+                  onRespondSinglePing={handleRespondSinglePing}
+                  onRespondBatchPings={handleRespondBatchPings}
+                />
+              )}
+
+              {activeTab === 'expiry' && (
+                <ExpiryReturnsTab
+                  language={language}
+                  shopName={pharmacy.name}
+                  partnerCode={pharmacy.partner_code}
+                  batches={batches}
+                  onUpdateReturnStatus={handleUpdateReturnStatus}
+                />
+              )}
+
+              {activeTab === 'antibiotic' && (
+                <AntibioticAndQrTab
+                  language={language}
+                  shopName={pharmacy.name}
+                  partnerCode={pharmacy.partner_code}
+                  shopAddress={pharmacy.address}
+                  batches={batches}
+                  antibioticSales={antibioticSales}
+                  onLogAntibioticSale={handleLogAntibioticSale}
+                />
+              )}
+            </div>
+
+            {/* 4. SUBTLE SESSION FOOTER */}
+            <div className="pt-3 mt-6 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#143D2B]" />
+                {language === 'bn'
+                  ? 'সুরক্ষিত ফার্মেসি সেশন চালু আছে'
+                  : 'Verified partner session active'}
               </span>
             </div>
-          )}
+          </div>
 
-          {/* 4-Tab Bar */}
-          <div
-            role="tablist"
-            aria-label="Pharmacy partner workspace tabs"
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-[#E4EAE6] pb-3"
+          {/* 5. SLIDE-OVER DRAWERS */}
+          <SideDrawer
+            open={isAddStockOpen}
+            onClose={() => setIsAddStockOpen(false)}
+            title={language === 'bn' ? 'স্টক যোগ করুন' : 'Add Stock'}
+            subtitle={
+              language === 'bn'
+                ? 'চালানের ছবি স্ক্যান করুন অথবা দ্রুত ম্যানুয়ালি যুক্ত করুন'
+                : 'Scan a distributor bill or enter medicine stock manually'
+            }
           >
-            {(
-              [
-                {
-                  key: 'counter' as PartnerTabKey,
-                  labelEn: 'Live Counter & Holds',
-                  labelBn: 'কাউন্টার ও হোল্ড',
-                  Icon: Radio,
-                  badge: activeCounterBadge,
-                },
-                {
-                  key: 'add_stock' as PartnerTabKey,
-                  labelEn: 'Add Stock',
-                  labelBn: 'স্টক যোগ করুন',
-                  Icon: PackagePlus,
-                  badge: 0,
-                },
-                {
-                  key: 'expiry' as PartnerTabKey,
-                  labelEn: 'Expiry & MPO Returns',
-                  labelBn: 'মেয়াদ ও রিটার্ন',
-                  Icon: CalendarClock,
-                  badge: urgentExpiryCount,
-                },
-                {
-                  key: 'register_qr' as PartnerTabKey,
-                  labelEn: 'Antibiotic & QR',
-                  labelBn: 'অ্যান্টিবায়োটিক ও QR',
-                  Icon: QrCode,
-                  badge: 0,
-                },
-              ] as const
-            ).map((tab) => {
-              const isSelected = activeTab === tab.key;
-              const TabIcon = tab.Icon;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => handleSelectTab(tab.key)}
-                  className={cn(
-                    'relative inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[12.5px] sm:text-[13px] font-semibold border transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer overflow-hidden',
-                    isSelected
-                      ? 'text-white border-[#133829]'
-                      : 'bg-[#F4F6F4] text-[#53645C] border-[#E4EAE6] hover:text-[#111815] hover:bg-[#EAF0EC]'
-                  )}
-                >
-                  {isSelected && (
-                    <motion.span
-                      layoutId="partnerWorkspaceTabBg"
-                      transition={{
-                        type: 'spring',
-                        stiffness: 420,
-                        damping: 34,
-                        mass: 0.8,
-                      }}
-                      className="absolute inset-0 bg-[#133829] rounded-[10px]"
-                    />
-                  )}
-                  <TabIcon className="relative z-10 w-3.5 h-3.5 shrink-0" />
-                  <span className="relative z-10">
-                    {language === 'bn' ? tab.labelBn : tab.labelEn}
-                  </span>
-                  {tab.badge > 0 && (
-                    <span
-                      className={cn(
-                        'relative z-10 px-1.5 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums leading-none transition-colors duration-200',
-                        isSelected
-                          ? 'bg-white/20 text-white'
-                          : 'bg-[#133829] text-white'
-                      )}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+            <AddStockTab
+              language={language}
+              onBatchesSaved={async () => {
+                await fetchPartnerOps(true);
+              }}
+            />
+          </SideDrawer>
 
-          {/* Active Tab Panel with Directional Transition */}
-          <div className="overflow-x-clip">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, x: tabDirection * 18 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: tabDirection * -14 }}
-                transition={{
-                  duration: 0.22,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-              >
-                {activeTab === 'counter' && (
-                  <LiveCounterTab
-                    language={language}
-                    shopLat={pharmacy.lat}
-                    shopLng={pharmacy.lng}
-                    nowTick={nowTick}
-                    holds={holds}
-                    stockStatuses={stockStatuses}
-                    respondingHoldIds={respondingHoldIds}
-                    submittingBatchIds={submittingBatchIds}
-                    onRespondHold={handleRespondHold}
-                    onRespondSinglePing={handleRespondSinglePing}
-                    onRespondBatchPings={handleRespondBatchPings}
-                  />
-                )}
-
-                {activeTab === 'add_stock' && (
-                  <AddStockTab
-                    language={language}
-                    onBatchesSaved={async () => {
-                      await fetchPartnerOps(true);
-                    }}
-                  />
-                )}
-
-                {activeTab === 'expiry' && (
-                  <ExpiryReturnsTab
-                    language={language}
-                    shopName={pharmacy.name}
-                    partnerCode={pharmacy.partner_code}
-                    batches={batches}
-                    onUpdateReturnStatus={handleUpdateReturnStatus}
-                  />
-                )}
-
-                {activeTab === 'register_qr' && (
-                  <AntibioticAndQrTab
-                    language={language}
-                    shopName={pharmacy.name}
-                    partnerCode={pharmacy.partner_code}
-                    shopAddress={pharmacy.address}
-                    batches={batches}
-                    antibioticSales={antibioticSales}
-                    onLogAntibioticSale={handleLogAntibioticSale}
-                  />
-                )}
-              </motion.div>
-            </AnimatePresence>
-          </div>
-
-          <div className="pt-1 flex items-center justify-between text-[11px] text-[#75827B]">
-            <span className="inline-flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#133829]" />
-              {language === 'bn'
-                ? 'সুরক্ষিত ফার্মেসি সেশন চালু আছে'
-                : 'Verified partner session active'}
-            </span>
-          </div>
+          <CounterQrDrawer
+            open={isQrDrawerOpen}
+            onClose={() => setIsQrDrawerOpen(false)}
+            language={language}
+            shopName={pharmacy.name}
+            partnerCode={pharmacy.partner_code}
+            shopAddress={pharmacy.address}
+          />
         </div>
       )}
     </div>

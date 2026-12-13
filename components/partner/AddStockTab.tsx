@@ -6,7 +6,6 @@ import {
   Camera,
   Check,
   FileSpreadsheet,
-  Plus,
   RefreshCw,
   Search,
   Trash2,
@@ -44,25 +43,28 @@ const UNIT_OPTIONS: { value: BatchUnitType; labelEn: string; labelBn: string }[]
 
 const AVAILABILITY_CYCLE: ('ENOUGH' | 'LOW' | 'OUT')[] = ['ENOUGH', 'LOW', 'OUT'];
 
-function getAvailabilityPillMeta(
+function getAvailabilityBadgeMeta(
   status: 'ENOUGH' | 'LOW' | 'OUT',
   language: 'bn' | 'en'
 ) {
   if (status === 'ENOUGH') {
     return {
-      label: language === 'bn' ? '🟢 পর্যাপ্ত আছে' : '🟢 In Stock',
-      cls: 'bg-[#DFF5E8] text-[#157F4B] border-[#B9E6CC]',
+      label: language === 'bn' ? 'স্টকে আছে' : 'In Stock',
+      dotCls: 'bg-emerald-600',
+      cls: 'bg-emerald-50 text-[#143D2B] border-emerald-200 hover:bg-emerald-100/70',
     };
   }
   if (status === 'LOW') {
     return {
-      label: language === 'bn' ? '🟡 অল্প আছে' : '🟡 Low Stock',
-      cls: 'bg-[#FBF0D1] text-[#B46914] border-[#EDD096]',
+      label: language === 'bn' ? 'অল্প স্টক' : 'Low Stock',
+      dotCls: 'bg-amber-500',
+      cls: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/70',
     };
   }
   return {
-    label: language === 'bn' ? '🔴 নেই' : '🔴 Out',
-    cls: 'bg-[#FDE2E2] text-[#C53030] border-[#F5B7B7]',
+    label: language === 'bn' ? 'স্টকে নেই' : 'Out of Stock',
+    dotCls: 'bg-red-600',
+    cls: 'bg-red-50 text-[#C53030] border-red-200 hover:bg-red-100/70',
   };
 }
 
@@ -408,13 +410,13 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
     }
   };
 
-  const manualPill = getAvailabilityPillMeta(effectiveManualStatus, language);
+  const manualBadge = getAvailabilityBadgeMeta(effectiveManualStatus, language);
 
   return (
     <div className="space-y-5">
       {feedbackMsg && (
-        <div className="rounded-2xl bg-[#DFF5E8] border border-[#B9E6CC] px-4 py-3 text-[13px] font-semibold text-[#157F4B] flex items-center gap-2">
-          <Check className="w-4 h-4 shrink-0" />
+        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-medium text-[#143D2B] flex items-center gap-2">
+          <Check className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{feedbackMsg}</span>
         </div>
       )}
@@ -422,26 +424,33 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
       {scanError && (
         <div
           role="alert"
-          className="rounded-2xl bg-[#FDE2E2] border border-[#F5B7B7] px-4 py-3 text-[13px] font-semibold text-[#C53030]"
+          className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-[#C53030]"
         >
           {scanError}
         </div>
       )}
 
       {/* =====================================================================
-          CARD 1: CHALLAN / DISTRIBUTOR BILL PHOTO SCANNER
+          SECTION 1: SCAN CHALLAN / BILL PHOTO (COMPACT DASHED UPLOAD BOX)
          ===================================================================== */}
-      <div className="bg-[#F4F6F4] rounded-2xl p-4 sm:p-5 border border-[#E4EAE6] space-y-4">
+      <div className="border border-dashed border-neutral-300 bg-neutral-50/70 rounded-lg p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-[15px] font-bold text-[#111815] flex items-center gap-2">
-              <FileSpreadsheet className="w-4 h-4 text-[#133829]" />
-              <span>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="h-8 w-8 rounded-lg bg-white border border-neutral-200 flex items-center justify-center shrink-0 text-[#143D2B]">
+              <FileSpreadsheet className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-neutral-900 tracking-normal">
                 {language === 'bn'
-                  ? 'চালান বা বিলের ছবি থেকে স্টক তুলুন'
+                  ? 'চালান বা বিলের ছবি স্ক্যান করুন'
                   : 'Scan Challan / Bill Photo'}
-              </span>
-            </h3>
+              </h3>
+              <p className="text-xs text-neutral-500 mt-0.5 tracking-normal">
+                {language === 'bn'
+                  ? 'বিলের ছবি দিলে ব্যাচ, মেয়াদ ও পরিমাণ স্বয়ংক্রিয়ভাবে পূরণ হবে।'
+                  : 'Auto-fill medicine rows, batch numbers, and expiry dates.'}
+              </p>
+            </div>
           </div>
 
           <input
@@ -461,64 +470,64 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
             disabled={isScanning}
             onClick={() => challanInputRef.current?.click()}
             className={cn(
-              'inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer shrink-0',
+              'h-9 px-3.5 rounded-lg text-sm font-medium tracking-normal inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.98] cursor-pointer shrink-0',
               isScanning
-                ? 'bg-[#DCE2DF] text-[#53645C]'
-                : 'bg-[#133829] hover:bg-[#0e2a1f] text-white'
+                ? 'bg-neutral-200 text-neutral-500 border border-neutral-200'
+                : 'bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50'
             )}
           >
             {isScanning ? (
               <RefreshCw className="w-4 h-4 animate-spin" />
             ) : (
-              <Camera className="w-4 h-4" />
+              <Camera className="w-4 h-4 text-neutral-600" />
             )}
             <span>
               {isScanning
                 ? language === 'bn'
-                  ? 'চালান পড়া হচ্ছে...'
-                  : 'Reading challan...'
+                  ? 'পড়া হচ্ছে...'
+                  : 'Reading...'
                 : language === 'bn'
-                  ? 'চালানের ছবি তুলুন'
+                  ? 'বিলের ছবি দিন'
                   : 'Upload Bill Photo'}
             </span>
           </button>
         </div>
 
         {scanQualityNote && (
-          <div className="rounded-xl bg-[#FBF0D1] border border-[#EDD096] px-3.5 py-2 text-[12px] font-medium text-[#6E3B04] flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-[#B46914] shrink-0" />
+          <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-900 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>{scanQualityNote}</span>
           </div>
         )}
 
         {/* Editable Challan Review List */}
         {challanItems.length > 0 && (
-          <div className="space-y-3 pt-1">
+          <div className="space-y-3 pt-2 border-t border-neutral-200">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-[12.5px] font-bold text-[#111815]">
-                  {language === 'bn'
-                    ? `${challanItems.length}টি ঔষধ পাওয়া গেছে — যাচাই করে সংরক্ষণ করুন`
-                    : `${challanItems.length} items ready for review`}
-                </span>
-              </div>
+              <span className="text-xs font-semibold text-neutral-900 tabular-nums">
+                {language === 'bn'
+                  ? `${challanItems.length}টি ঔষধ পাওয়া গেছে`
+                  : `${challanItems.length} items ready for review`}
+              </span>
               <input
                 type="text"
                 value={invoiceNo}
                 onChange={(e) => setInvoiceNo(e.target.value)}
                 placeholder={
-                  language === 'bn' ? 'চালান নং (ঐচ্ছিক)' : 'Invoice No. (optional)'
+                  language === 'bn'
+                    ? 'চালান নং (ঐচ্ছিক)'
+                    : 'Invoice No. (optional)'
                 }
-                className="px-3 py-1.5 rounded-xl bg-white border border-[#E4EAE6] text-[12px] text-[#111815] focus:outline-none focus:border-[#133829]"
+                className="h-8 px-2.5 rounded-lg bg-white border border-neutral-300 text-xs text-neutral-900 focus:outline-none focus:border-[#143D2B] tabular-nums"
               />
             </div>
 
-            <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-0.5">
+            <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5">
               {challanItems.map((item, idx) => {
                 const expAnn = computeExpiryAnnotation(item.expiryDateIso);
                 const isExpired = expAnn.expiryBucket === 'EXPIRED';
                 const isLowConf = item.confidence === 'LOW';
-                const statusMeta = getAvailabilityPillMeta(
+                const statusMeta = getAvailabilityBadgeMeta(
                   item.availabilityStatus,
                   language
                 );
@@ -527,28 +536,28 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                   <div
                     key={`${item.brandName}-${idx}`}
                     className={cn(
-                      'bg-white rounded-2xl p-3.5 border space-y-2.5',
+                      'bg-white rounded-lg p-3 border space-y-2.5',
                       isExpired
-                        ? 'border-[#F5B7B7] bg-[#FFF8F8]'
+                        ? 'border-red-200 bg-red-50/30'
                         : isLowConf
-                          ? 'border-[#EDD096] bg-[#FFFDF6]'
-                          : 'border-[#E4EAE6]'
+                          ? 'border-amber-200 bg-amber-50/30'
+                          : 'border-neutral-200'
                     )}
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         {isExpired && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#FDE2E2] text-[#C53030] text-[10.5px] font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[#C53030] text-[11px] font-medium">
                             {language === 'bn' ? 'মেয়াদোত্তীর্ণ' : 'Expired'}
                           </span>
                         )}
                         {isLowConf && !isExpired && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#FBF0D1] text-[#B46914] text-[10.5px] font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
                             {language === 'bn' ? 'যাচাই করুন' : 'Check Row'}
                           </span>
                         )}
                         {item.isAntibiotic && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#FDE2E2] text-[#C53030] text-[10.5px] font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[#C53030] text-[11px] font-medium">
                             {language === 'bn' ? 'অ্যান্টিবায়োটিক' : 'Antibiotic'}
                           </span>
                         )}
@@ -569,10 +578,16 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                             });
                           }}
                           className={cn(
-                            'px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer',
+                            'px-2 py-0.5 rounded-full text-[11px] font-medium border inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer',
                             statusMeta.cls
                           )}
                         >
+                          <span
+                            className={cn(
+                              'w-1.5 h-1.5 rounded-full',
+                              statusMeta.dotCls
+                            )}
+                          />
                           {statusMeta.label}
                         </button>
                         <button
@@ -583,14 +598,14 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                               prev.filter((_, i) => i !== idx)
                             )
                           }
-                          className="p-1.5 rounded-lg text-[#64706A] hover:text-[#C53030] hover:bg-[#FDE2E2]/50 cursor-pointer"
+                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-neutral-500 hover:text-[#C53030] hover:bg-red-50 transition-colors duration-150 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <input
                         type="text"
                         value={item.brandName}
@@ -598,7 +613,7 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                           updateChallanRow(idx, { brandName: e.target.value })
                         }
                         placeholder="Brand"
-                        className="sm:col-span-2 px-2.5 py-1.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12.5px] font-semibold text-[#111815]"
+                        className="col-span-2 h-8 px-2.5 rounded-lg bg-white border border-neutral-300 text-xs font-medium text-neutral-900 focus:border-[#143D2B] focus:outline-none"
                       />
                       <input
                         type="text"
@@ -607,7 +622,7 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                           updateChallanRow(idx, { strength: e.target.value })
                         }
                         placeholder="Strength"
-                        className="px-2.5 py-1.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] tabular-nums"
+                        className="h-8 px-2.5 rounded-lg bg-white border border-neutral-300 text-xs text-neutral-900 tabular-nums focus:border-[#143D2B] focus:outline-none"
                       />
                       <input
                         type="text"
@@ -616,7 +631,7 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                           updateChallanRow(idx, { batchNo: e.target.value })
                         }
                         placeholder="Batch No"
-                        className="px-2.5 py-1.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] font-mono text-[#111815]"
+                        className="h-8 px-2.5 rounded-lg bg-white border border-neutral-300 text-xs font-mono text-neutral-900 tabular-nums focus:border-[#143D2B] focus:outline-none"
                       />
                       <input
                         type="date"
@@ -626,9 +641,9 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                             expiryDateIso: e.target.value || null,
                           })
                         }
-                        className="px-2.5 py-1.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] tabular-nums"
+                        className="h-8 px-2.5 rounded-lg bg-white border border-neutral-300 text-xs text-neutral-900 tabular-nums focus:border-[#143D2B] focus:outline-none"
                       />
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5">
                         <input
                           type="number"
                           min={0}
@@ -641,7 +656,7 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                               ),
                             })
                           }
-                          className="w-16 px-2 py-1.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[12px] text-[#111815] tabular-nums"
+                          className="w-16 h-8 px-2 rounded-lg bg-white border border-neutral-300 text-xs text-neutral-900 tabular-nums focus:border-[#143D2B] focus:outline-none"
                         />
                         <select
                           value={item.unitType}
@@ -650,7 +665,7 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                               unitType: e.target.value as BatchUnitType,
                             })
                           }
-                          className="flex-1 px-1.5 py-1.5 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[11.5px] text-[#111815]"
+                          className="flex-1 h-8 px-2 rounded-lg bg-white border border-neutral-300 text-xs text-neutral-900 focus:border-[#143D2B] focus:outline-none"
                         >
                           {UNIT_OPTIONS.map((u) => (
                             <option key={u.value} value={u.value}>
@@ -669,7 +684,7 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
               type="button"
               disabled={isSavingChallan}
               onClick={handleSaveChallanItems}
-              className="w-full py-3 px-4 rounded-2xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[13.5px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full h-9 px-3.5 rounded-lg bg-[#143D2B] hover:bg-[#1B4F38] text-white text-sm font-medium tracking-normal transition-colors duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-60"
             >
               {isSavingChallan
                 ? language === 'bn'
@@ -683,22 +698,25 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
         )}
       </div>
 
+      {/* Horizontal Divider */}
+      <div className="relative flex items-center py-0.5">
+        <div className="flex-grow border-t border-neutral-200" />
+        <span className="shrink-0 mx-3 text-xs text-neutral-400 tracking-normal">
+          {language === 'bn' ? 'অথবা নিজে লিখুন' : 'or enter manually'}
+        </span>
+        <div className="flex-grow border-t border-neutral-200" />
+      </div>
+
       {/* =====================================================================
-          CARD 2: QUICK MANUAL STOCK ENTRY
+          SECTION 2: QUICK MANUAL ENTRY (CLEAN 2-COLUMN FORM GRID)
          ===================================================================== */}
-      <form
-        onSubmit={handleSaveManual}
-        className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E4EAE6] space-y-4"
-      >
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="text-[15px] font-bold text-[#111815] flex items-center gap-2">
-            <Plus className="w-4 h-4 text-[#133829]" />
-            <span>
-              {language === 'bn' ? 'ঔষধ যুক্ত করুন' : 'Medicine Entry'}
-            </span>
+      <form onSubmit={handleSaveManual} className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-neutral-900 tracking-normal">
+            {language === 'bn' ? 'দ্রুত ম্যানুয়াল এন্ট্রি' : 'Quick Manual Entry'}
           </h3>
 
-          {/* Live Editable Auto-Preset Availability Pill */}
+          {/* Live Editable Auto-Preset Availability Badge */}
           <button
             type="button"
             onClick={() => {
@@ -707,23 +725,31 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                 AVAILABILITY_CYCLE.length;
               setManualStatusOverride(AVAILABILITY_CYCLE[nextIdx]);
             }}
+            title={
+              language === 'bn'
+                ? 'স্টক স্ট্যাটাস পরিবর্তন করতে ট্যাপ করুন'
+                : 'Tap to toggle stock status'
+            }
             className={cn(
-              'px-3 py-1 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer',
-              manualPill.cls
+              'px-2.5 py-0.5 rounded-full text-xs font-medium tracking-normal border inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer',
+              manualBadge.cls
             )}
           >
-            {manualPill.label}
+            <span
+              className={cn('w-1.5 h-1.5 rounded-full', manualBadge.dotCls)}
+            />
+            {manualBadge.label}
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          {/* Medicine Autocomplete Input */}
-          <div className="sm:col-span-5 relative">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
-              {language === 'bn' ? 'ঔষধের নাম' : 'Medicine Name'}
+        <div className="grid grid-cols-2 gap-3">
+          {/* Medicine Name (Full Width with Autocomplete) */}
+          <div className="col-span-2 relative">
+            <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
+              {language === 'bn' ? 'ঔষধের নাম' : 'Medicine Name'} *
             </label>
-            <div className="flex items-center gap-2 bg-[#F4F6F4] rounded-xl px-3 py-2 border border-[#E4EAE6] focus-within:bg-white focus-within:border-[#133829]">
-              <Search className="w-3.5 h-3.5 text-[#75827B] shrink-0" />
+            <div className="flex items-center gap-2 h-9 px-3 rounded-lg bg-white border border-neutral-300 focus-within:border-[#143D2B] transition-colors duration-150">
+              <Search className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
               <input
                 type="text"
                 required
@@ -742,12 +768,12 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                     ? 'যেমন: Sergel, Napa, Azin...'
                     : 'e.g. Sergel, Napa, Azin...'
                 }
-                className="flex-1 min-w-0 bg-transparent text-[13.5px] text-[#111815] focus:outline-none"
+                className="flex-1 min-w-0 bg-transparent text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none"
               />
             </div>
 
             {showSuggestions && manualSuggestions.length > 0 && (
-              <div className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-2xl border border-[#E4EAE6] shadow-lg max-h-56 overflow-y-auto divide-y divide-[#EFF3F0]">
+              <div className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-lg border border-neutral-200 shadow-lg max-h-56 overflow-y-auto divide-y divide-neutral-100">
                 {manualSuggestions.map((hit) => (
                   <button
                     key={hit.brandId}
@@ -756,20 +782,20 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
                       ev.preventDefault();
                       handleSelectSuggestion(hit);
                     }}
-                    className="w-full text-left px-3.5 py-2.5 hover:bg-[#F4F6F4] transition-colors cursor-pointer flex items-center justify-between gap-2"
+                    className="w-full text-left px-3 py-2 hover:bg-neutral-50 transition-colors duration-150 cursor-pointer flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <p className="text-[13px] font-bold text-[#111815] truncate">
+                      <p className="text-sm font-medium text-neutral-900 truncate">
                         {hit.brandName}{' '}
-                        <span className="text-[#133829] font-semibold tabular-nums">
+                        <span className="text-[#143D2B] font-normal tabular-nums">
                           {hit.strength}
                         </span>
                       </p>
-                      <p className="text-[11px] text-[#64706A] truncate">
+                      <p className="text-xs text-neutral-500 truncate">
                         {hit.genericName} · {hit.dosageForm}
                       </p>
                     </div>
-                    <span className="text-[11.5px] font-semibold text-[#133829] tabular-nums shrink-0">
+                    <span className="text-xs font-medium text-neutral-700 tabular-nums shrink-0">
                       ৳{(hit.unitPrice || 0).toFixed(2)}
                     </span>
                   </button>
@@ -778,129 +804,132 @@ export function AddStockTab({ language, onBatchesSaved }: AddStockTabProps) {
             )}
           </div>
 
-          <div className="sm:col-span-3">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
-              {language === 'bn' ? 'মাত্রা' : 'Strength'}
-            </label>
-            <input
-              type="text"
-              value={manualStrength}
-              onChange={(e) => setManualStrength(e.target.value)}
-              placeholder="20 mg"
-              className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13.5px] text-[#111815] focus:bg-white focus:border-[#133829] focus:outline-none tabular-nums"
-            />
+          {/* Strength + Qty + Unit */}
+          <div className="col-span-2 grid grid-cols-3 gap-2.5">
+            <div>
+              <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
+                {language === 'bn' ? 'মাত্রা' : 'Strength'}
+              </label>
+              <input
+                type="text"
+                value={manualStrength}
+                onChange={(e) => setManualStrength(e.target.value)}
+                placeholder="20 mg"
+                className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#143D2B] focus:outline-none tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
+                {language === 'bn' ? 'পরিমাণ' : 'Qty'} *
+              </label>
+              <input
+                type="number"
+                min={0}
+                required
+                value={manualQty}
+                onChange={(e) => {
+                  setManualQty(e.target.value);
+                  setManualStatusOverride(null);
+                }}
+                className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 focus:border-[#143D2B] focus:outline-none tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
+                {language === 'bn' ? 'ইউনিট' : 'Unit'}
+              </label>
+              <select
+                value={manualUnitType}
+                onChange={(e) => {
+                  setManualUnitType(e.target.value as BatchUnitType);
+                  setManualStatusOverride(null);
+                }}
+                className="w-full h-9 px-2.5 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 focus:border-[#143D2B] focus:outline-none"
+              >
+                {UNIT_OPTIONS.map((u) => (
+                  <option key={u.value} value={u.value}>
+                    {language === 'bn' ? u.labelBn : u.labelEn}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
-              {language === 'bn' ? 'পরিমাণ' : 'Qty'}
-            </label>
-            <input
-              type="number"
-              min={0}
-              required
-              value={manualQty}
-              onChange={(e) => {
-                setManualQty(e.target.value);
-                setManualStatusOverride(null);
-              }}
-              className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13.5px] text-[#111815] focus:bg-white focus:border-[#133829] focus:outline-none tabular-nums"
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
-              {language === 'bn' ? 'ইউনিট' : 'Unit'}
-            </label>
-            <select
-              value={manualUnitType}
-              onChange={(e) => {
-                setManualUnitType(e.target.value as BatchUnitType);
-                setManualStatusOverride(null);
-              }}
-              className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13.5px] text-[#111815] focus:bg-white focus:border-[#133829] focus:outline-none"
-            >
-              {UNIT_OPTIONS.map((u) => (
-                <option key={u.value} value={u.value}>
-                  {language === 'bn' ? u.labelBn : u.labelEn}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="sm:col-span-4">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
-              {language === 'bn' ? 'কোম্পানি (ঐচ্ছিক)' : 'Manufacturer (optional)'}
+          {/* Manufacturer + Batch No. */}
+          <div>
+            <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
+              {language === 'bn' ? 'কোম্পানি' : 'Manufacturer'}
             </label>
             <input
               type="text"
               value={manualManufacturer}
               onChange={(e) => setManualManufacturer(e.target.value)}
-              placeholder="Square / Healthcare / Renata"
-              className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815] focus:bg-white focus:border-[#133829] focus:outline-none"
+              placeholder="Square / Renata"
+              className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#143D2B] focus:outline-none"
             />
           </div>
 
-          <div className="sm:col-span-4">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
-              {language === 'bn' ? 'ব্যাচ নং (ঐচ্ছিক)' : 'Batch No. (optional)'}
+          <div>
+            <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
+              {language === 'bn' ? 'ব্যাচ নং' : 'Batch No.'}
             </label>
             <input
               type="text"
               value={manualBatchNo}
               onChange={(e) => setManualBatchNo(e.target.value)}
-              placeholder="e.g. HC-2604A"
-              className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] font-mono text-[#111815] focus:bg-white focus:border-[#133829] focus:outline-none"
+              placeholder="HC-2604A"
+              className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm font-mono text-neutral-900 placeholder:text-neutral-400 focus:border-[#143D2B] focus:outline-none tabular-nums"
             />
           </div>
 
-          <div className="sm:col-span-4">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64706A] mb-1">
-              {language === 'bn' ? 'মেয়াদ (ঐচ্ছিক)' : 'Expiry Date (optional)'}
+          {/* Expiry Date (Full Width) */}
+          <div className="col-span-2">
+            <label className="block text-xs font-medium text-neutral-600 mb-1 tracking-normal">
+              {language === 'bn' ? 'মেয়াদ উত্তীর্ণের তারিখ' : 'Expiry Date'}
             </label>
             <input
               type="date"
               value={manualExpiry}
               onChange={(e) => setManualExpiry(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#F4F6F4] border border-[#E4EAE6] text-[13px] text-[#111815] focus:bg-white focus:border-[#133829] focus:outline-none tabular-nums"
+              className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-300 text-sm text-neutral-900 focus:border-[#143D2B] focus:outline-none tabular-nums"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <label className="inline-flex items-center gap-2 text-[12.5px] font-medium text-[#111815] cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={manualIsAntibiotic}
-              onChange={(e) => setManualIsAntibiotic(e.target.checked)}
-              className="w-4 h-4 rounded accent-[#133829]"
-            />
-            <span>
-              {language === 'bn'
-                ? 'অ্যান্টিবায়োটিক (DGDA রেজিস্টারে যুক্ত হবে)'
-                : 'Antibiotic (track in DGDA register)'}
-            </span>
-          </label>
+        <label className="flex items-center gap-2.5 p-3 rounded-lg bg-neutral-50 border border-neutral-200 text-xs font-medium text-neutral-800 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={manualIsAntibiotic}
+            onChange={(e) => setManualIsAntibiotic(e.target.checked)}
+            className="w-4 h-4 rounded accent-[#143D2B]"
+          />
+          <span>
+            {language === 'bn'
+              ? 'অ্যান্টিবায়োটিক (DGDA রেজিস্টারে যুক্ত হবে)'
+              : 'Antibiotic (track in DGDA register)'}
+          </span>
+        </label>
 
-          <button
-            type="submit"
-            disabled={isSavingManual || !manualQuery.trim()}
-            className={cn(
-              'px-5 py-2.5 rounded-xl text-[13.5px] font-semibold transition-colors cursor-pointer',
-              isSavingManual || !manualQuery.trim()
-                ? 'bg-[#DCE2DF] text-[#53645C] cursor-not-allowed'
-                : 'bg-[#133829] hover:bg-[#0e2a1f] text-white'
-            )}
-          >
-            {isSavingManual
-              ? language === 'bn'
-                ? 'সংরক্ষণ হচ্ছে...'
-                : 'Saving...'
-              : language === 'bn'
-                ? 'স্টক সংরক্ষণ করুন'
-                : 'Save Stock'}
-          </button>
-        </div>
+        <button
+          type="submit"
+          disabled={isSavingManual || !manualQuery.trim()}
+          className={cn(
+            'w-full h-9 px-3.5 rounded-lg text-sm font-medium tracking-normal transition-colors duration-150 active:scale-[0.98]',
+            isSavingManual || !manualQuery.trim()
+              ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
+              : 'bg-[#143D2B] hover:bg-[#1B4F38] text-white cursor-pointer'
+          )}
+        >
+          {isSavingManual
+            ? language === 'bn'
+              ? 'সংরক্ষণ হচ্ছে...'
+              : 'Saving...'
+            : language === 'bn'
+              ? 'স্টক সংরক্ষণ করুন'
+              : 'Save Stock'}
+        </button>
       </form>
     </div>
   );
