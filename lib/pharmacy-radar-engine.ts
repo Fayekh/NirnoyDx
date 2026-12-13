@@ -54,19 +54,34 @@ export interface BatchMedicineStatusEntry {
   batchId?: string | null;
 }
 
+export interface SampleInStockMedicine {
+  brandId?: number | null;
+  brandName: string;
+  genericName?: string | null;
+  strength: string;
+  dosageForm?: string | null;
+  status: PharmacyStockStatusType;
+  updatedAt: string;
+}
+
 export interface RadarPharmacyItem extends PublicPharmacy {
   distance_meters: number;
+  isLockedShop?: boolean;
+  activeStockCount?: number;
+  sampleInStockMedicines?: SampleInStockMedicine[];
   stock_status: {
     id: string;
     status: PharmacyStockStatusType;
     updated_at: string;
     expires_at: string;
+    source?: 'COUNTER' | 'STOCK_BILL';
   } | null;
   medicineStatuses?: Record<string, BatchMedicineStatusEntry>;
 }
 
 export interface BatchRadarPharmacyItem extends PublicPharmacy {
   distance_meters: number;
+  isLockedShop?: boolean;
   stock_status?: RadarPharmacyItem['stock_status'];
   medicineStatuses: Record<string, BatchMedicineStatusEntry>;
 }
@@ -334,8 +349,8 @@ export function sanitizePatientPharmacyRow(raw: Record<string, any>): PublicPhar
 
 /**
  * Filters open pharmacies within `radiusKm` of `(lat, lng)`.
- * If zero open pharmacies are within `1 km` (or requested `radiusKm`), automatically
- * expands the search radius to `3 km` and then `5 km` before falling back to the closest 5 open pharmacies.
+ * Supports `0.5 km`, `1 km`, `2 km` (and larger radii) with clean progressive expansion
+ * before falling back to the closest verified open partner pharmacies (`outsideRadiusFallback: true`).
  */
 export function filterNearbyPharmaciesWithFallback(
   pharmacies: PublicPharmacy[],
@@ -358,8 +373,8 @@ export function filterNearbyPharmaciesWithFallback(
 
   const requestedRadius = Math.max(0.1, radiusKm);
   const candidateRadii = [requestedRadius];
-  if (requestedRadius < 3) candidateRadii.push(3);
-  if (requestedRadius < 5) candidateRadii.push(5);
+  if (requestedRadius < 1) candidateRadii.push(1);
+  if (requestedRadius < 2) candidateRadii.push(2);
 
   for (const rKm of candidateRadii) {
     const withinR = openPharmacies.filter(
@@ -376,10 +391,10 @@ export function filterNearbyPharmaciesWithFallback(
   }
 
   return {
-    pharmacies: openPharmacies.slice(0, 5),
+    pharmacies: openPharmacies.slice(0, 6),
     outsideRadiusFallback: openPharmacies.length > 0,
-    effectiveRadiusKm: Math.max(requestedRadius, 5),
-    autoExpandedRadius: true,
+    effectiveRadiusKm: requestedRadius,
+    autoExpandedRadius: false,
   };
 }
 
@@ -1060,6 +1075,21 @@ const SEED_PARTNER_PHARMACIES: InternalPharmacyRecord[] = [
     is_open: true,
     created_at: '2026-01-15T08:00:00.000Z',
   },
+  // Flagship Demo Model Pharmacy (NDX-DEMO / PIN 202600)
+  {
+    id: '11111111-1111-4111-8111-111111112026',
+    partner_code: 'NDX-DEMO',
+    secret_pin: '202600',
+    name: 'Nirnoy Model Pharmacy (Demo)',
+    owner_name: 'Md. Rafiqul Islam',
+    phone: '+8801711202600',
+    address: 'Shaheb Bazar Zero Point, Rajshahi',
+    lat: 24.3642,
+    lng: 88.6248,
+    is_claimed: true,
+    is_open: true,
+    created_at: '2026-01-15T08:00:00.000Z',
+  },
 ];
 
 declare global {
@@ -1082,66 +1112,169 @@ export function getInMemoryStockStatusMap(): Map<string, PharmacyStockStatusRow>
   if (!globalThis.__nirnoydxStockStatusStore) {
     const map = new Map<string, PharmacyStockStatusRow>();
     const now = Date.now();
-    // Seed realistic verified stock entries so Instant Cache Display works out-of-the-box for common medicines
-    const sergelRow: PharmacyStockStatusRow = {
-      id: 'seed-stock-sergel-1001',
-      pharmacy_id: '11111111-1111-4111-8111-111111111001',
-      brand_id: 101,
-      brand_name_snapshot: 'Sergel',
-      generic_name_snapshot: 'Esomeprazole',
-      strength_snapshot: '20 mg',
-      dosage_form_snapshot: 'Capsule',
-      status: 'ENOUGH',
-      patient_lat: 24.3636,
-      patient_lng: 88.6241,
-      updated_at: new Date(now - 6 * 60 * 1000).toISOString(),
-      expires_at: computeTtlExpiryIso('ENOUGH', now - 6 * 60 * 1000),
-    };
-    const napaExtendRow: PharmacyStockStatusRow = {
-      id: 'seed-stock-napa-extend-1002',
-      pharmacy_id: '11111111-1111-4111-8111-111111111002',
-      brand_id: 203,
-      brand_name_snapshot: 'Napa Extend',
-      generic_name_snapshot: 'Paracetamol',
-      strength_snapshot: '665 mg',
-      dosage_form_snapshot: 'Tablet',
-      status: 'LOW',
-      patient_lat: 24.3636,
-      patient_lng: 88.6241,
-      updated_at: new Date(now - 4 * 60 * 1000).toISOString(),
-      expires_at: computeTtlExpiryIso('LOW', now - 4 * 60 * 1000),
-    };
-    map.set(sergelRow.id, sergelRow);
-    map.set(napaExtendRow.id, napaExtendRow);
+    const demoId = '11111111-1111-4111-8111-111111112026';
+
+    const seedRows: PharmacyStockStatusRow[] = [
+      {
+        id: 'seed-stock-demo-sergel',
+        pharmacy_id: demoId,
+        brand_id: 101,
+        brand_name_snapshot: 'Sergel',
+        generic_name_snapshot: 'Esomeprazole',
+        strength_snapshot: '20 mg',
+        dosage_form_snapshot: 'Capsule',
+        status: 'ENOUGH',
+        patient_lat: 24.3636,
+        patient_lng: 88.6241,
+        updated_at: new Date(now - 5 * 60 * 1000).toISOString(),
+        expires_at: computeTtlExpiryIso('ENOUGH', now - 5 * 60 * 1000),
+      },
+      {
+        id: 'seed-stock-demo-napa-extend',
+        pharmacy_id: demoId,
+        brand_id: 203,
+        brand_name_snapshot: 'Napa Extend',
+        generic_name_snapshot: 'Paracetamol',
+        strength_snapshot: '665 mg',
+        dosage_form_snapshot: 'Tablet',
+        status: 'ENOUGH',
+        patient_lat: 24.3636,
+        patient_lng: 88.6241,
+        updated_at: new Date(now - 8 * 60 * 1000).toISOString(),
+        expires_at: computeTtlExpiryIso('ENOUGH', now - 8 * 60 * 1000),
+      },
+      {
+        id: 'seed-stock-demo-azin',
+        pharmacy_id: demoId,
+        brand_id: 301,
+        brand_name_snapshot: 'Azin',
+        generic_name_snapshot: 'Azithromycin',
+        strength_snapshot: '500 mg',
+        dosage_form_snapshot: 'Tablet',
+        status: 'LOW',
+        patient_lat: 24.3636,
+        patient_lng: 88.6241,
+        updated_at: new Date(now - 4 * 60 * 1000).toISOString(),
+        expires_at: computeTtlExpiryIso('LOW', now - 4 * 60 * 1000),
+      },
+      {
+        id: 'seed-stock-demo-seclo',
+        pharmacy_id: demoId,
+        brand_id: 102,
+        brand_name_snapshot: 'Seclo',
+        generic_name_snapshot: 'Omeprazole',
+        strength_snapshot: '20 mg',
+        dosage_form_snapshot: 'Capsule',
+        status: 'ENOUGH',
+        patient_lat: 24.3636,
+        patient_lng: 88.6241,
+        updated_at: new Date(now - 11 * 60 * 1000).toISOString(),
+        expires_at: computeTtlExpiryIso('ENOUGH', now - 11 * 60 * 1000),
+      },
+      {
+        id: 'seed-stock-demo-maxpro',
+        pharmacy_id: demoId,
+        brand_id: 103,
+        brand_name_snapshot: 'Maxpro',
+        generic_name_snapshot: 'Esomeprazole',
+        strength_snapshot: '20 mg',
+        dosage_form_snapshot: 'Tablet',
+        status: 'ENOUGH',
+        patient_lat: 24.3636,
+        patient_lng: 88.6241,
+        updated_at: new Date(now - 14 * 60 * 1000).toISOString(),
+        expires_at: computeTtlExpiryIso('ENOUGH', now - 14 * 60 * 1000),
+      },
+      {
+        id: 'seed-stock-demo-monas',
+        pharmacy_id: demoId,
+        brand_id: 401,
+        brand_name_snapshot: 'Monas',
+        generic_name_snapshot: 'Montelukast',
+        strength_snapshot: '10 mg',
+        dosage_form_snapshot: 'Tablet',
+        status: 'ENOUGH',
+        patient_lat: 24.3636,
+        patient_lng: 88.6241,
+        updated_at: new Date(now - 9 * 60 * 1000).toISOString(),
+        expires_at: computeTtlExpiryIso('ENOUGH', now - 9 * 60 * 1000),
+      },
+      {
+        id: 'seed-stock-sergel-1001',
+        pharmacy_id: '11111111-1111-4111-8111-111111111001',
+        brand_id: 101,
+        brand_name_snapshot: 'Sergel',
+        generic_name_snapshot: 'Esomeprazole',
+        strength_snapshot: '20 mg',
+        dosage_form_snapshot: 'Capsule',
+        status: 'ENOUGH',
+        patient_lat: 24.3636,
+        patient_lng: 88.6241,
+        updated_at: new Date(now - 6 * 60 * 1000).toISOString(),
+        expires_at: computeTtlExpiryIso('ENOUGH', now - 6 * 60 * 1000),
+      },
+      {
+        id: 'seed-stock-napa-extend-1002',
+        pharmacy_id: '11111111-1111-4111-8111-111111111002',
+        brand_id: 203,
+        brand_name_snapshot: 'Napa Extend',
+        generic_name_snapshot: 'Paracetamol',
+        strength_snapshot: '665 mg',
+        dosage_form_snapshot: 'Tablet',
+        status: 'LOW',
+        patient_lat: 24.3636,
+        patient_lng: 88.6241,
+        updated_at: new Date(now - 4 * 60 * 1000).toISOString(),
+        expires_at: computeTtlExpiryIso('LOW', now - 4 * 60 * 1000),
+      },
+    ];
+
+    for (const r of seedRows) {
+      map.set(r.id, r);
+    }
     globalThis.__nirnoydxStockStatusStore = map;
   }
   return globalThis.__nirnoydxStockStatusStore;
 }
 
 let cachedServerSupabase: SupabaseClient | null = null;
+let cachedServerSupabaseFingerprint = '';
 
+/**
+ * STRICTLY server-side Supabase client using ONLY SUPABASE_SERVICE_ROLE_KEY.
+ * Never falls back to NEXT_PUBLIC_SUPABASE_ANON_KEY.
+ */
 export function getRadarSupabaseServerClient(): SupabaseClient | null {
-  if (cachedServerSupabase) return cachedServerSupabase;
-  const supabaseUrl =
-    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    '';
+  const supabaseUrl = (
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ''
+  ).trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
   if (
     !supabaseUrl ||
-    !supabaseKey ||
+    !serviceRoleKey ||
     supabaseUrl.includes('your-project.supabase.co') ||
-    supabaseKey.includes('your-')
+    serviceRoleKey.includes('your-')
   ) {
     return null;
   }
 
+  const fingerprint = `${supabaseUrl}::${serviceRoleKey.slice(0, 12)}::${serviceRoleKey.length}`;
+  if (cachedServerSupabase && cachedServerSupabaseFingerprint === fingerprint) {
+    return cachedServerSupabase;
+  }
+
   try {
-    cachedServerSupabase = createClient(supabaseUrl, supabaseKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
+    cachedServerSupabase = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
     });
+    cachedServerSupabaseFingerprint = fingerprint;
     return cachedServerSupabase;
   } catch {
     return null;

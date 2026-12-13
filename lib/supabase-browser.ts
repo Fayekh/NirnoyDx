@@ -115,6 +115,90 @@ export function subscribeLocalStockRealtimeEvents(
   };
 }
 
+const HOLD_BROADCAST_CHANNEL_NAME = 'nirnoydx_pharmacy_hold_realtime_v1';
+const HOLD_WINDOW_EVENT_NAME = 'nirnoydx:pharmacy-hold-change';
+
+export interface RealtimeHoldEventPayload {
+  type: 'HOLD_CREATED' | 'HOLD_UPDATED';
+  hold: {
+    id: string;
+    pharmacy_id: string;
+    brand_id?: number | null;
+    brand_name: string;
+    generic_name?: string | null;
+    strength?: string | null;
+    quantity: number;
+    pickup_code: string;
+    status: string;
+    requires_prescription: boolean;
+    created_at: string;
+    expires_at: string;
+    updated_at?: string;
+  };
+}
+
+export function emitLocalHoldRealtimeEvent(
+  payload: RealtimeHoldEventPayload
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(HOLD_BROADCAST_CHANNEL_NAME);
+      bc.postMessage(payload);
+      bc.close();
+    }
+  } catch {
+    // Ignore
+  }
+  try {
+    window.dispatchEvent(
+      new CustomEvent<RealtimeHoldEventPayload>(HOLD_WINDOW_EVENT_NAME, {
+        detail: payload,
+      })
+    );
+  } catch {
+    // Ignore
+  }
+}
+
+export function subscribeLocalHoldRealtimeEvents(
+  onEvent: (payload: RealtimeHoldEventPayload) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  let bc: BroadcastChannel | null = null;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel(HOLD_BROADCAST_CHANNEL_NAME);
+      bc.onmessage = (ev) => {
+        if (ev?.data?.hold) {
+          onEvent(ev.data as RealtimeHoldEventPayload);
+        }
+      };
+    }
+  } catch {
+    bc = null;
+  }
+
+  const handleWindowEvent = (ev: Event) => {
+    const customEv = ev as CustomEvent<RealtimeHoldEventPayload>;
+    if (customEv?.detail?.hold) {
+      onEvent(customEv.detail);
+    }
+  };
+
+  window.addEventListener(HOLD_WINDOW_EVENT_NAME, handleWindowEvent);
+  return () => {
+    window.removeEventListener(HOLD_WINDOW_EVENT_NAME, handleWindowEvent);
+    if (bc) {
+      try {
+        bc.close();
+      } catch {
+        // Ignore
+      }
+    }
+  };
+}
+
 /**
  * Plays a gentle two-tone clinical counter chime via Web Audio API when a new
  * PENDING stock request arrives at the pharmacy counter.

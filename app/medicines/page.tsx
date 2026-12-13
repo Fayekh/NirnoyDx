@@ -1,6 +1,7 @@
 'use client';
 
 import React, {
+  Suspense,
   useEffect,
   useState,
   useCallback,
@@ -8,6 +9,7 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Search,
   ChevronRight,
@@ -46,6 +48,22 @@ import {
 import { sanitizeClinicalText } from '@/lib/medex-normalizer';
 import { cn } from '@/lib/utils';
 import type { MedicineExplorerItem } from '@/app/api/medicines/route';
+import type { RadarPharmacyItem } from '@/lib/pharmacy-radar-engine';
+
+function ShopParamSync({
+  onShopCode,
+}: {
+  onShopCode: (code: string | null) => void;
+}) {
+  const searchParams = useSearchParams();
+  const rawShop = searchParams.get('shop');
+  useEffect(() => {
+    const cleaned = rawShop ? rawShop.trim().toUpperCase() : null;
+    const t = window.setTimeout(() => onShopCode(cleaned || null), 0);
+    return () => window.clearTimeout(t);
+  }, [rawShop, onShopCode]);
+  return null;
+}
 
 interface ExtractedPrescriptionMedicine {
   id: string;
@@ -111,11 +129,57 @@ export default function MedicinesDatabasePage() {
   const [selectedMed, setSelectedMed] = useState<MedicineExplorerItem | null>(
     null
   );
+  const router = useRouter();
   const [radarMedicine, setRadarMedicine] =
     useState<RadarTargetMedicine | null>(null);
   const [radarBatchMedicines, setRadarBatchMedicines] = useState<
     RadarTargetMedicine[] | null
   >(null);
+  const [lockedShopCode, setLockedShopCode] = useState<string | null>(null);
+  const [verifiedPharmacies, setVerifiedPharmacies] = useState<
+    RadarPharmacyItem[]
+  >([]);
+
+  const handleShopCodeChange = useCallback((code: string | null) => {
+    setLockedShopCode(code);
+  }, []);
+
+  // Fetch live Verified Nearby Pharmacies stock showcase (including lockedShopCode when scanned via Counter QR)
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams({ radiusKm: '2' });
+    if (lockedShopCode) {
+      params.set('lockedShopCode', lockedShopCode);
+    }
+    fetch(`/api/pharmacy-radar?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !Array.isArray(data?.pharmacies)) return;
+        const list = (data.pharmacies as RadarPharmacyItem[]).filter(
+          (p) =>
+            p.isLockedShop ||
+            (Array.isArray(p.sampleInStockMedicines) &&
+              p.sampleInStockMedicines.length > 0)
+        );
+        setVerifiedPharmacies(list.slice(0, 3));
+      })
+      .catch(() => {
+        // Ignore showcase load failure
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lockedShopCode]);
+
+  const lockedShopDisplayName =
+    verifiedPharmacies.find(
+      (p) =>
+        lockedShopCode &&
+        p.partner_code.toUpperCase() === lockedShopCode.toUpperCase()
+    )?.name ||
+    (lockedShopCode === 'NDX-DEMO'
+      ? 'Nirnoy Model Pharmacy (Demo)'
+      : lockedShopCode || '');
 
   // Search by Prescription state
   const rxFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -388,7 +452,36 @@ export default function MedicinesDatabasePage() {
 
   return (
     <GlassContainer>
+      <Suspense fallback={null}>
+        <ShopParamSync onShopCode={handleShopCodeChange} />
+      </Suspense>
+
       <div className="space-y-5 sm:space-y-6 pb-8">
+        {/* Shop-Locked Counter QR Banner */}
+        {lockedShopCode && (
+          <div className="rounded-2xl bg-[#133829] text-white px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Store className="w-4 h-4 shrink-0 text-white/90" />
+              <p className="text-[13px] font-semibold truncate">
+                {language === 'bn'
+                  ? `${lockedShopDisplayName}-এর স্টক ও সেবনবিধি দেখছেন`
+                  : `Viewing stock & dosing at ${lockedShopDisplayName}`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLockedShopCode(null);
+                router.replace('/medicines');
+              }}
+              aria-label="Exit shop-locked mode"
+              className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11.5px] font-semibold shrink-0 cursor-pointer"
+            >
+              {language === 'bn' ? 'বন্ধ করুন' : 'Clear'}
+            </button>
+          </div>
+        )}
+
         {isOfflineMode && (
           <div className="pt-1">
             <span className="inline-flex items-center gap-2 rounded-full bg-[#EAF0EC] border border-[#133829]/15 px-3.5 py-1.5 text-xs font-semibold text-[#133829]">
@@ -538,6 +631,83 @@ export default function MedicinesDatabasePage() {
             </div>
           </div>
         </div>
+
+        {/* Compact Verified Nearby Pharmacies Live Stock Showcase */}
+        {verifiedPharmacies.length > 0 && (
+          <div className="bg-white rounded-2xl p-4 border border-[#E4EAE6] space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="inline-flex items-center gap-2 text-[13px] font-bold text-[#111815]">
+                <Store className="w-4 h-4 text-[#133829]" />
+                <span>
+                  {language === 'bn'
+                    ? 'নিকটস্থ যাচাইকৃত ফার্মেসি'
+                    : 'Verified Nearby Pharmacies'}
+                </span>
+              </div>
+              <span className="text-[11.5px] text-[#64706A]">
+                {language === 'bn'
+                  ? 'স্টক দেখতে ও ৩০ মি. হোল্ড করতে ঔষধে ট্যাপ করুন'
+                  : 'Tap any medicine to check stock & hold for 30 mins'}
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {verifiedPharmacies.map((shop) => {
+                const chips = shop.sampleInStockMedicines || [];
+                if (chips.length === 0) return null;
+                return (
+                  <div
+                    key={shop.id}
+                    className="rounded-xl bg-[#F4F6F4] border border-[#EAEFEA] p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <p className="text-[13px] font-bold text-[#111815]">
+                        {shop.name}
+                      </p>
+                      <span className="text-[11px] font-mono text-[#53645C]">
+                        {shop.partner_code}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {chips.map((med) => (
+                        <button
+                          key={`${shop.id}-${med.brandName}-${med.strength}`}
+                          type="button"
+                          onClick={() => {
+                            setRadarBatchMedicines(null);
+                            setRadarMedicine({
+                              brandId: med.brandId ?? null,
+                              brandName: med.brandName,
+                              genericName: med.genericName || undefined,
+                              strength: med.strength,
+                              dosageForm: med.dosageForm || undefined,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#EAF0EC] border border-[#E4EAE6] text-[12px] font-semibold text-[#111815] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                        >
+                          <span
+                            className={cn(
+                              'w-2 h-2 rounded-full shrink-0',
+                              med.status === 'LOW'
+                                ? 'bg-[#B46914]'
+                                : 'bg-[#157F4B]'
+                            )}
+                          />
+                          <span>{med.brandName}</span>
+                          {med.strength && (
+                            <span className="text-[#53645C] font-medium tabular-nums">
+                              {med.strength}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Prescription Extraction Feedback & Interactive Checklist */}
         <AnimatePresence>
@@ -1241,6 +1411,7 @@ export default function MedicinesDatabasePage() {
         medicine={radarMedicine}
         medicines={radarBatchMedicines}
         language={language}
+        lockedShopCode={lockedShopCode}
       />
     </GlassContainer>
   );

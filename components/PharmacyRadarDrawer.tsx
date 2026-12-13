@@ -17,6 +17,8 @@ import {
   ArrowLeftRight,
   Route,
   ClipboardList,
+  BookmarkCheck,
+  ShieldCheck,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
@@ -39,10 +41,13 @@ import {
   type RadarPharmacyItem,
 } from '@/lib/pharmacy-radar-engine';
 import {
+  emitLocalHoldRealtimeEvent,
   emitLocalStockRealtimeEvent,
   getBrowserSupabaseClient,
+  subscribeLocalHoldRealtimeEvents,
   subscribeLocalStockRealtimeEvents,
 } from '@/lib/supabase-browser';
+import type { StockHoldRow } from '@/lib/pharmacy-ops-helpers';
 import { sanitizeClinicalText } from '@/lib/medex-normalizer';
 import { cn } from '@/lib/utils';
 
@@ -72,6 +77,7 @@ export interface PharmacyRadarDrawerProps {
   medicine?: RadarTargetMedicine | null;
   medicines?: RadarTargetMedicine[] | null;
   language: 'bn' | 'en';
+  lockedShopCode?: string | null;
   onOpenPartnerMode?: () => void;
 }
 
@@ -277,6 +283,7 @@ export function PharmacyRadarDrawer({
   medicine = null,
   medicines = null,
   language,
+  lockedShopCode = null,
 }: PharmacyRadarDrawerProps) {
   const normalizedBatchMedicines = useMemo<BatchMedicineInput[]>(() => {
     if (!Array.isArray(medicines) || medicines.length === 0) return [];
@@ -338,6 +345,10 @@ export function PharmacyRadarDrawer({
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const activeBatchIdRef = useRef<string | null>(null);
+  const [holdsByPharmacyId, setHoldsByPharmacyId] = useState<
+    Record<string, StockHoldRow>
+  >({});
+  const [holdingPharmacyIds, setHoldingPharmacyIds] = useState<string[]>([]);
 
   const selectedMedKeys = useMemo<string[]>(() => {
     if (!isMultiMode) return [];
@@ -410,6 +421,7 @@ export function PharmacyRadarDrawer({
               lat: targetLat,
               lng: targetLng,
               radiusKm: targetRadius,
+              lockedShopCode: lockedShopCode || undefined,
               medicines: normalizedBatchMedicines,
             }),
           });
@@ -427,8 +439,8 @@ export function PharmacyRadarDrawer({
             if (!silent) {
               setStatusFeedback(
                 language === 'bn'
-                  ? `${targetRadius} কি.মি.-এর মধ্যে কোনো খোলা ফার্মেসি না থাকায় স্বয়ংক্রিয়ভাবে ${data.effectiveRadiusKm} কি.মি. পর্যন্ত অনুসন্ধান বাড়ানো হয়েছে।`
-                  : `No open pharmacies within ${targetRadius} km — expanded search to ${data.effectiveRadiusKm} km.`
+                  ? `${targetRadius} কি.মি.-এর মধ্যে কোনো খোলা ফার্মেসি না থাকায় ${data.effectiveRadiusKm} কি.মি. পর্যন্ত খোঁজা হয়েছে।`
+                  : `No open pharmacies within ${targetRadius} km — expanded to ${data.effectiveRadiusKm} km.`
               );
             }
           }
@@ -452,6 +464,9 @@ export function PharmacyRadarDrawer({
         if (medicine.brandId) {
           params.set('brandId', String(medicine.brandId));
         }
+        if (lockedShopCode) {
+          params.set('lockedShopCode', lockedShopCode);
+        }
 
         const res = await fetch(`/api/pharmacy-radar?${params.toString()}`);
         if (!res.ok) return;
@@ -468,8 +483,8 @@ export function PharmacyRadarDrawer({
           if (!silent) {
             setStatusFeedback(
               language === 'bn'
-                ? `${targetRadius} কি.মি.-এর মধ্যে কোনো খোলা ফার্মেসি না থাকায় স্বয়ংক্রিয়ভাবে ${data.effectiveRadiusKm} কি.মি. পর্যন্ত অনুসন্ধান বাড়ানো হয়েছে।`
-                : `No open pharmacies within ${targetRadius} km — expanded search to ${data.effectiveRadiusKm} km.`
+                ? `${targetRadius} কি.মি.-এর মধ্যে কোনো খোলা ফার্মেসি না থাকায় ${data.effectiveRadiusKm} কি.মি. পর্যন্ত খোঁজা হয়েছে।`
+                : `No open pharmacies within ${targetRadius} km — expanded to ${data.effectiveRadiusKm} km.`
             );
           }
         }
@@ -487,8 +502,139 @@ export function PharmacyRadarDrawer({
         }
       }
     },
-    [hasTarget, isMultiMode, normalizedBatchMedicines, medicine, language]
+    [
+      hasTarget,
+      isMultiMode,
+      normalizedBatchMedicines,
+      medicine,
+      language,
+      lockedShopCode,
+    ]
   );
+
+  // Place 30-Minute Medicine Hold Reservation
+  const handleRequestHold = useCallback(
+    async (pharm: RadarPharmacyItem) => {
+      if (!medicine?.brandName || holdingPharmacyIds.includes(pharm.id)) return;
+      setHoldingPharmacyIds((prev) => [...prev, pharm.id]);
+      try {
+        const res = await fetch('/api/pharmacy-radar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'REQUEST_HOLD',
+            pharmacyId: pharm.id,
+            brandId: medicine.brandId ?? null,
+            brandName: medicine.brandName,
+            genericName: medicine.genericName ?? null,
+            strength: medicine.strength ?? '',
+            quantity: 1,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data?.hold) {
+          const created = data.hold as StockHoldRow;
+          setHoldsByPharmacyId((prev) => ({ ...prev, [pharm.id]: created }));
+          emitLocalHoldRealtimeEvent({ type: 'HOLD_CREATED', hold: created });
+        } else if (data?.error) {
+          setStatusFeedback(data.error);
+        }
+      } catch {
+        setStatusFeedback(
+          language === 'bn'
+            ? 'হোল্ড রিকোয়েস্ট পাঠানো যায়নি। আবার চেষ্টা করুন।'
+            : 'Could not place hold. Please try again.'
+        );
+      } finally {
+        setHoldingPharmacyIds((prev) => prev.filter((id) => id !== pharm.id));
+      }
+    },
+    [holdingPharmacyIds, language, medicine]
+  );
+
+  // Subscribe to live status updates for any active 30-min holds placed by this user
+  const activeHoldIdsSignature = useMemo(
+    () =>
+      Object.values(holdsByPharmacyId)
+        .filter((h) => h.status === 'REQUESTED' || h.status === 'CONFIRMED')
+        .map((h) => h.id)
+        .sort()
+        .join(','),
+    [holdsByPharmacyId]
+  );
+
+  useEffect(() => {
+    if (!isOpen || !activeHoldIdsSignature) return;
+    const holdIds = activeHoldIdsSignature.split(',').filter(Boolean);
+
+    const unsubLocalHold = subscribeLocalHoldRealtimeEvents((ev) => {
+      if (!holdIds.includes(ev.hold.id)) return;
+      setHoldsByPharmacyId((prev) => ({
+        ...prev,
+        [ev.hold.pharmacy_id]: ev.hold as StockHoldRow,
+      }));
+    });
+
+    const browserSb = getBrowserSupabaseClient();
+    const channels = browserSb
+      ? holdIds.map((hid) =>
+          browserSb
+            .channel(`patient-hold-${hid}`)
+            .on(
+              'postgres_changes',
+              {
+                event: 'UPDATE',
+                schema: 'public',
+                table: 'stock_holds',
+                filter: `id=eq.${hid}`,
+              },
+              (payload) => {
+                const updated = payload.new as StockHoldRow | null;
+                if (updated?.id) {
+                  setHoldsByPharmacyId((prev) => ({
+                    ...prev,
+                    [updated.pharmacy_id]: updated,
+                  }));
+                }
+              }
+            )
+            .subscribe()
+        )
+      : [];
+
+    const pollTimer = window.setInterval(async () => {
+      for (const hid of holdIds) {
+        try {
+          const res = await fetch(
+            `/api/pharmacy-radar?holdId=${encodeURIComponent(hid)}`,
+            { cache: 'no-store' }
+          );
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.hold?.id) {
+              const updated = data.hold as StockHoldRow;
+              setHoldsByPharmacyId((prev) => ({
+                ...prev,
+                [updated.pharmacy_id]: updated,
+              }));
+            }
+          }
+        } catch {
+          // Ignore transient polling error
+        }
+      }
+    }, 6000);
+
+    return () => {
+      unsubLocalHold();
+      window.clearInterval(pollTimer);
+      if (browserSb) {
+        for (const ch of channels) {
+          void browserSb.removeChannel(ch);
+        }
+      }
+    };
+  }, [isOpen, activeHoldIdsSignature]);
 
   const requestUserGps = useCallback(
     async (triggeredByUserClick = false) => {
@@ -1166,9 +1312,9 @@ export function PharmacyRadarDrawer({
               </div>
 
               <div className="flex items-center gap-2">
-                {/* Radius Switcher (1km | 3km | 5km) */}
+                {/* Radius Switcher (0.5 km | 1 km | 2 km) */}
                 <div className="inline-flex items-center rounded-xl bg-[#F4F6F4] p-1 border border-[#E4EAE6]">
-                  {[1, 3, 5].map((r) => (
+                  {[0.5, 1, 2].map((r) => (
                     <button
                       key={r}
                       type="button"
@@ -1576,15 +1722,32 @@ export function PharmacyRadarDrawer({
                     const isCachedHit =
                       statusObj && statusObj.status !== 'PENDING';
 
+                    const activeHold = holdsByPharmacyId[pharm.id] || null;
+                    const isHoldingThis = holdingPharmacyIds.includes(pharm.id);
+                    const canHold =
+                      !activeHold &&
+                      (statusObj?.status === 'ENOUGH' ||
+                        statusObj?.status === 'LOW');
+                    const sourceHint =
+                      statusObj?.source === 'STOCK_BILL'
+                        ? language === 'bn'
+                          ? 'স্টক বিল থেকে আপডেট'
+                          : 'Updated from stock bill'
+                        : language === 'bn'
+                          ? 'কাউন্টার থেকে আপডেট'
+                          : 'Updated from counter';
+
                     return (
                       <div
                         key={pharm.id}
                         onClick={() => setSelectedPharmacyId(pharm.id)}
                         className={cn(
                           'bg-white rounded-2xl p-4 border transition-colors cursor-pointer space-y-3',
-                          selectedPharmacyId === pharm.id
-                            ? 'border-[#133829]'
-                            : 'border-[#E4EAE6]'
+                          pharm.isLockedShop
+                            ? 'border-[#133829] ring-1 ring-[#133829]/15'
+                            : selectedPharmacyId === pharm.id
+                              ? 'border-[#133829]'
+                              : 'border-[#E4EAE6]'
                         )}
                       >
                         <div className="flex items-start justify-between gap-3">
@@ -1593,6 +1756,13 @@ export function PharmacyRadarDrawer({
                               <h3 className="text-[15px] font-bold text-[#111815] truncate">
                                 {pharm.name}
                               </h3>
+                              {pharm.isLockedShop && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#133829] text-white text-[10.5px] font-semibold">
+                                  {language === 'bn'
+                                    ? 'নির্বাচিত দোকান'
+                                    : 'Counter QR'}
+                                </span>
+                              )}
                               <span className="text-[12px] font-semibold text-[#133829] tabular-nums">
                                 ·{' '}
                                 {formatDistanceLabel(
@@ -1623,8 +1793,63 @@ export function PharmacyRadarDrawer({
                           </span>
                         </div>
 
+                        {/* Live 30-Minute Hold Ticket Confirmation */}
+                        {activeHold && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className={cn(
+                              'rounded-2xl p-3.5 border space-y-2',
+                              activeHold.status === 'CONFIRMED'
+                                ? 'bg-[#DFF5E8]/70 border-[#B9E6CC]'
+                                : activeHold.status === 'REJECTED_OUT'
+                                  ? 'bg-[#FDE2E2]/70 border-[#F5B7B7]'
+                                  : 'bg-[#F4F6F4] border-[#C8D4CE]'
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-2">
+                                <span className="px-2.5 py-1 rounded-lg bg-[#133829] text-white font-mono text-[14px] font-bold tabular-nums">
+                                  {activeHold.pickup_code}
+                                </span>
+                                <span className="text-[12.5px] font-bold text-[#111815]">
+                                  {activeHold.status === 'CONFIRMED'
+                                    ? language === 'bn'
+                                      ? 'নিশ্চিত — ৩০ মিনিটের জন্য সংরক্ষিত'
+                                      : 'Confirmed — Reserved for 30 mins'
+                                    : activeHold.status === 'REJECTED_OUT'
+                                      ? language === 'bn'
+                                        ? 'দুঃখিত, স্টক শেষ হয়ে গেছে'
+                                        : 'Unavailable — Out of stock'
+                                      : activeHold.status === 'PICKED_UP'
+                                        ? language === 'bn'
+                                          ? 'সংগ্রহ সম্পন্ন'
+                                          : 'Picked up'
+                                        : language === 'bn'
+                                          ? 'হোল্ড পাঠানো হয়েছে — কাউন্টারের উত্তরের অপেক্ষায়...'
+                                          : 'Hold requested — waiting for counter...'}
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-semibold text-[#53645C] inline-flex items-center gap-1">
+                                <ShieldCheck className="w-3.5 h-3.5 text-[#133829]" />
+                                {language === 'bn' ? 'পিকআপ কোড' : 'Pickup Code'}
+                              </span>
+                            </div>
+
+                            {activeHold.requires_prescription && (
+                              <div className="flex items-start gap-1.5 text-[11.5px] font-semibold text-[#B46914] bg-[#FBF0D1] border border-[#EDD096] rounded-xl px-2.5 py-1.5">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                <span>
+                                  {language === 'bn'
+                                    ? 'কাউন্টার থেকে নেওয়ার সময় রেজিস্টার্ড ডাক্তারের বৈধ প্রেসক্রিপশন দেখাতে হবে।'
+                                    : "Valid registered doctor's prescription required at counter pickup."}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {/* Bottom Action Row */}
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#EFF3F0] text-[12px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EFF3F0] text-[12px]">
                           <div className="text-[#64706A] tabular-nums">
                             {statusObj ? (
                               statusObj.status === 'PENDING' ? (
@@ -1659,8 +1884,8 @@ export function PharmacyRadarDrawer({
                                     ) : (
                                       <span className="text-[#B46914] font-semibold">
                                         {language === 'bn'
-                                          ? 'এখনও উত্তর আসেনি — সরাসরি ফার্মেসিতে যোগাযোগ করুন'
-                                          : 'No reply yet — tap to call pharmacy directly'}
+                                          ? 'এখনও উত্তর আসেনি'
+                                          : 'No reply yet'}
                                       </span>
                                     );
                                   }
@@ -1677,14 +1902,20 @@ export function PharmacyRadarDrawer({
                                   );
                                 })()
                               ) : (
-                                <span>
-                                  {language === 'bn'
-                                    ? `${minsAgo === 0 ? 'এইমাত্র' : `${minsAgo} মিনিট আগে`} যাচাইকৃত`
-                                    : `Verified ${
-                                        minsAgo === 0
-                                          ? 'just now'
-                                          : `${minsAgo} mins ago`
-                                      }`}
+                                <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                  <span>
+                                    {language === 'bn'
+                                      ? `${minsAgo === 0 ? 'এইমাত্র' : `${minsAgo} মি. আগে`} যাচাইকৃত`
+                                      : `Verified ${
+                                          minsAgo === 0
+                                            ? 'just now'
+                                            : `${minsAgo}m ago`
+                                        }`}
+                                  </span>
+                                  <span className="text-[#8B9791]">·</span>
+                                  <span className="text-[#53645C] font-medium">
+                                    {sourceHint}
+                                  </span>
                                 </span>
                               )
                             ) : (
@@ -1710,42 +1941,67 @@ export function PharmacyRadarDrawer({
                               </a>
                             )}
 
-                            <button
-                              type="button"
-                              disabled={
-                                isPingingThis ||
-                                Boolean(isCachedHit) ||
-                                statusObj?.status === 'PENDING'
-                              }
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handlePingSinglePharmacies([pharm.id]);
-                              }}
-                              className={cn(
-                                'px-3 py-1.5 rounded-xl font-semibold transition-colors cursor-pointer whitespace-nowrap',
-                                isCachedHit
-                                  ? 'bg-[#EAF0EC] text-[#133829] cursor-default'
-                                  : statusObj?.status === 'PENDING'
-                                    ? 'bg-[#DCE2DF] text-[#53645C] cursor-default'
-                                    : 'bg-[#133829] text-white hover:bg-[#0e2a1f]'
-                              )}
-                            >
-                              {isPingingThis
-                                ? language === 'bn'
-                                  ? 'পাঠানো হচ্ছে...'
-                                  : 'Pinging...'
-                                : isCachedHit
-                                  ? language === 'bn'
-                                    ? 'আপডেটকৃত'
-                                    : 'Updated'
-                                  : statusObj?.status === 'PENDING'
+                            {canHold && (
+                              <button
+                                type="button"
+                                disabled={isHoldingThis}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleRequestHold(pharm);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#133829] hover:bg-[#0e2a1f] text-white font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                              >
+                                <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  {isHoldingThis
                                     ? language === 'bn'
-                                      ? 'অপেক্ষমাণ...'
-                                      : 'Pending...'
+                                      ? 'হোল্ড হচ্ছে...'
+                                      : 'Holding...'
                                     : language === 'bn'
-                                      ? 'স্টক জানুন'
-                                      : 'Ask Stock'}
-                            </button>
+                                      ? '৩০ মি. হোল্ড করুন'
+                                      : 'Hold for 30 Mins'}
+                                </span>
+                              </button>
+                            )}
+
+                            {!canHold && !activeHold && (
+                              <button
+                                type="button"
+                                disabled={
+                                  isPingingThis ||
+                                  Boolean(isCachedHit) ||
+                                  statusObj?.status === 'PENDING'
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handlePingSinglePharmacies([pharm.id]);
+                                }}
+                                className={cn(
+                                  'px-3 py-1.5 rounded-xl font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                                  isCachedHit
+                                    ? 'bg-[#EAF0EC] text-[#133829] cursor-default'
+                                    : statusObj?.status === 'PENDING'
+                                      ? 'bg-[#DCE2DF] text-[#53645C] cursor-default'
+                                      : 'bg-[#133829] text-white hover:bg-[#0e2a1f]'
+                                )}
+                              >
+                                {isPingingThis
+                                  ? language === 'bn'
+                                    ? 'পাঠানো হচ্ছে...'
+                                    : 'Pinging...'
+                                  : isCachedHit
+                                    ? language === 'bn'
+                                      ? 'আপডেটকৃত'
+                                      : 'Updated'
+                                    : statusObj?.status === 'PENDING'
+                                      ? language === 'bn'
+                                        ? 'অপেক্ষমাণ...'
+                                        : 'Pending...'
+                                      : language === 'bn'
+                                        ? 'স্টক জানুন'
+                                        : 'Ask Stock'}
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
