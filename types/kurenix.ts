@@ -200,6 +200,28 @@ export interface ClinicalAlertItem {
   matchedProfileFact?: string;
 }
 
+export type VerificationMode =
+  | 'FULL_MATCH'
+  | 'RX_ONLY'
+  | 'STRIPS_ONLY'
+  | 'TEXT_ONLY'
+  | 'IRRELEVANT'
+  | 'WRONG_TAB_SYMPTOM';
+
+export type InputRelevanceStatus =
+  | 'VALID'
+  | 'IRRELEVANT'
+  | 'WRONG_TAB_SYMPTOM';
+
+export interface SameGenericAlternativeItem {
+  brandId: number;
+  brandName: string;
+  strength: string;
+  dosageForm: string;
+  manufacturer: string;
+  unitPrice?: string;
+}
+
 export interface MultimodalExtractionResult {
   prescribedDrugs: ExtractedPrescriptionDrug[];
   dispensedStrips: ExtractedDispensedStrip[];
@@ -210,6 +232,12 @@ export interface MultimodalExtractionResult {
     doctorDiagnosisOnPad?: string;
   };
   triage?: TriageRecommendation;
+  inputStatus?: InputRelevanceStatus;
+  skippedPhotoCount?: number;
+  userMessageEn?: string;
+  userMessageBn?: string;
+  questionsForDoctorEn?: string[];
+  questionsForDoctorBn?: string[];
   isIrrelevantPhoto?: boolean;
   usedProfileContext?: string[];
   modelUsed: string;
@@ -219,6 +247,12 @@ export interface MultimodalExtractionResult {
 export interface VerificationResponse {
   verdictLevel: VerdictLevel;
   scenarioMode: ScenarioMode;
+  verificationMode?: VerificationMode;
+  inputStatus?: InputRelevanceStatus;
+  isIrrelevant?: boolean;
+  skippedPhotoCount?: number;
+  userMessageEn?: string;
+  userMessageBn?: string;
   verdictTitleBn: string;
   verdictTitleEn: string;
   verdictSummaryBn: string;
@@ -234,6 +268,8 @@ export interface VerificationResponse {
     doctorDiagnosisOnPad?: string;
   };
   triage?: TriageRecommendation;
+  questionsForDoctorEn?: string[];
+  questionsForDoctorBn?: string[];
   usedProfileContext?: string[];
   meta: {
     modelUsed: string;

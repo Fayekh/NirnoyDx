@@ -172,10 +172,30 @@ export interface DispensingAuditItem {
   contraindicationAlertsEn?: string[];
   usedProfileContext?: string[];
   estimatedUnitPriceBdt?: number;
+  sameGenericAlternatives?: {
+    brandId: number;
+    brandName: string;
+    strength: string;
+    dosageForm: string;
+    manufacturer: string;
+    unitPrice?: string;
+  }[];
 }
 
 export interface ClinicalAuditResponse {
   detectedMode?: string;
+  verificationMode?:
+    | 'FULL_MATCH'
+    | 'RX_ONLY'
+    | 'STRIPS_ONLY'
+    | 'TEXT_ONLY'
+    | 'IRRELEVANT'
+    | 'WRONG_TAB_SYMPTOM';
+  inputStatus?: 'VALID' | 'IRRELEVANT' | 'WRONG_TAB_SYMPTOM';
+  isIrrelevant?: boolean;
+  skippedPhotoCount?: number;
+  userMessageEn?: string;
+  userMessageBn?: string;
   overallStatus?: 'ALL_SAFE' | 'CAUTION_NEEDED' | 'DANGER_ALERT';
   overallSafetyVerdict?: 'ALL_CLEAR' | 'NEEDS_DOCTOR_REVIEW' | 'HIGH_RISK_ALERT';
   isIrrelevantPhoto?: boolean;
@@ -187,8 +207,28 @@ export interface ClinicalAuditResponse {
   patientSummaryEn?: string;
   patientContextUsed?: PatientProfile;
   usedProfileContext?: string[];
+  medicines?: DispensingAuditItem[];
   auditItems?: DispensingAuditItem[];
   auditedMedicines?: DispensingAuditItem[];
+  warnings?: {
+    id?: string;
+    severity?: string;
+    titleBn?: string;
+    titleEn?: string;
+    detailBn?: string;
+    detailEn?: string;
+    matchedProfileFact?: string;
+  }[];
+  clinicalAlerts?: {
+    id?: string;
+    severity?: string;
+    titleBn?: string;
+    titleEn?: string;
+    detailBn?: string;
+    detailEn?: string;
+    matchedProfileFact?: string;
+  }[];
+  interactions?: string[];
   labSummary?: {
     testName: string;
     valueText: string;

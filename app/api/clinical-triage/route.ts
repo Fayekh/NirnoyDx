@@ -43,6 +43,11 @@ import {
   normalizeSymptomPeakTime,
   trackSymptomEvent,
 } from '@/lib/analytics-ingest';
+import {
+  buildCheckupHardStopPayload,
+  buildContextualCheckupDoctorQuestions,
+  ensureBilingualDoctorQuestions,
+} from '@/lib/verification-guard';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -54,8 +59,9 @@ Common local brands patients mention or upload: Napa/Ace (Paracetamol), Sergel/M
 
 CLINICAL PROTOCOL:
 1. Analyze all uploaded test report values (blood tests, USG, X-ray), visible physical signs (skin rash, wound, swelling, eye, nail), prescription pads/medicine strips, silent video checks (facial droop, hand tremor, breathing effort), and written/spoken symptoms in one unified pass.
-2. Unrelated Photo & Prescription Check:
-   - If uploaded image(s) contain no medical symptom, test report, prescription, or medicine strip (e.g. selfie, scenery, random object, blank page), mark as irrelevant photo.
+2. Strict Input Relevance Check (inputStatus & skippedPhotoCount):
+   - If ALL uploaded photo(s) contain no medical symptom, affected body part, test report, prescription, or medicine strip (e.g. selfie, group photo, scenery, food, pet, random object, blank page) AND no written/spoken symptoms were provided: set inputStatus = "IRRELEVANT", isIrrelevantPhoto = true, chiefComplaints = [], nextQuestions = [], questionsForDoctorEn = [], questionsForDoctorBn = [], and provide clear retry guidance in userMessageEn and userMessageBn.
+   - If the user uploaded both a valid medical photo (or symptom text) AND accidental non-medical photo(s): set inputStatus = "VALID", ignore the non-medical photo(s), and set skippedPhotoCount to the exact number of non-medical photos ignored.
    - If a prescription pad or medicine strip is uploaded, extract prescribed medicine names + strengths and any diagnosis written on the pad.
 3. Symptom Focus: Rephrase informal Bangla/Banglish/English complaints into clear, concise clinical items focused on the top 2–3 main issues in chronological order.
 4. Core History Checks (max 3 follow-up rounds total, max 2–3 short tap questions per round):
@@ -66,13 +72,14 @@ CLINICAL PROTOCOL:
 6. Non-Assumption Rule: Never fabricate or assume clinical details, durations, or pertinent negatives.
 7. Emergency Short-Circuit: If emergency warning signs are detected (sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, blood vomiting, non-blanching purple spots with high fever), complete immediately with emergency red-flag triggered.
 8. Coarse Trend Extraction (no extra user questions): Populate suspectedConditionGroup, symptomPeakTime (ONLY when the patient stated symptoms occur or worsen — e.g. nocturnal cough -> "Night", evening fever -> "Evening", nonstop -> "Continuous", otherwise "Unspecified"; never guess from clock time), and onsetBucket ("<24h", "1-3d", "4-7d", ">7d", or "Unknown").
-9. Profile Context Attribution: Populate usedProfileContext with the exact saved items from PATIENT CONTEXT (chronic conditions, allergies, daily medicines, saved lab notes, or pregnancy) that informed your safety guidance or triage. Never ask follow-up questions about chronic conditions, allergies, or pregnancy status already listed in PATIENT CONTEXT.`;
+9. Profile Context Attribution: Populate usedProfileContext with the exact saved items from PATIENT CONTEXT (chronic conditions, allergies, daily medicines, saved lab notes, or pregnancy) that informed your safety guidance or triage. Never ask follow-up questions about chronic conditions, allergies, or pregnancy status already listed in PATIENT CONTEXT.
+10. Bilingual Doctor Questions: Whenever inputStatus is "VALID", ALWAYS return BOTH questionsForDoctorEn (2–4 plain English questions) AND questionsForDoctorBn (the exact same 2–4 questions in natural, clear Bangla script — NEVER untranslated English). Whenever inputStatus is "IRRELEVANT", return empty arrays [] for both.`;
 
 function buildAdaptiveClinicalSystemPrompt(uiLang: UiLanguage): string {
   const patientLangRule =
     uiLang === 'bn'
-      ? 'OUTPUT LANGUAGE RULE: Write all patient-facing questions, tap-chip labels, visual findings, and lab summaries ONLY in clear, natural Bangla (বাংলা). Always keep Doctor Case Sheet fields (chief complaints, clinical observations, pad diagnosis, and HPI clinical prose) in standard clinical English.'
-      : 'OUTPUT LANGUAGE RULE: Write all patient-facing questions, tap-chip labels, visual findings, and lab summaries ONLY in clear, plain English. Keep Doctor Case Sheet fields (chief complaints, clinical observations, pad diagnosis, and HPI clinical prose) in standard clinical English.';
+      ? 'OUTPUT LANGUAGE RULE: Write patient-facing follow-up questions, tap-chip labels, visual findings, and lab summaries in clear, natural Bangla (বাংলা). ALWAYS populate BOTH questionsForDoctorEn (English) and questionsForDoctorBn (Bangla script) when inputStatus is VALID. Keep Doctor Case Sheet fields (chief complaints, clinical observations, pad diagnosis, and HPI clinical prose) in standard clinical English.'
+      : 'OUTPUT LANGUAGE RULE: Write patient-facing follow-up questions, tap-chip labels, visual findings, and lab summaries in clear, plain English. ALWAYS populate BOTH questionsForDoctorEn (English) and questionsForDoctorBn (Bangla script) when inputStatus is VALID. Keep Doctor Case Sheet fields (chief complaints, clinical observations, pad diagnosis, and HPI clinical prose) in standard clinical English.';
 
   return `${STATIC_CLINICAL_TRIAGE_SYSTEM_PROMPT}\n\n${patientLangRule}`;
 }
@@ -260,8 +267,16 @@ export async function POST(req: NextRequest) {
     // If Red-Flag Short-Circuit triggered on Round 0 and there are no photos/video/audio to inspect, return immediately
     if (deterministicResult.redFlagShortCircuit && !hasMultimodalInputs) {
       const modelUsed = deterministicResult.modelUsed || primaryDefaultModel;
-      const responsePayload = {
+      const qEn = deterministicResult.caseSheet?.triageOutput.questionsForDoctorEn || [];
+      const qBn = deterministicResult.caseSheet?.triageOutput.questionsForDoctorBn || [];
+      const responsePayload: ClinicalTriageResponsePayload = {
         ...deterministicResult,
+        inputStatus: 'VALID',
+        isIrrelevant: false,
+        skippedPhotoCount: 0,
+        questionsForDoctor: body.language === 'bn' ? qBn : qEn,
+        questionsForDoctorEn: qEn,
+        questionsForDoctorBn: qBn,
         modelUsed,
       };
       emitSymptomAnalyticsIfComplete(
@@ -280,8 +295,16 @@ export async function POST(req: NextRequest) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
       const modelUsed = deterministicResult.modelUsed || primaryDefaultModel;
-      const responsePayload = {
+      const qEn = deterministicResult.caseSheet?.triageOutput.questionsForDoctorEn || [];
+      const qBn = deterministicResult.caseSheet?.triageOutput.questionsForDoctorBn || [];
+      const responsePayload: ClinicalTriageResponsePayload = {
         ...deterministicResult,
+        inputStatus: 'VALID',
+        isIrrelevant: false,
+        skippedPhotoCount: 0,
+        questionsForDoctor: body.language === 'bn' ? qBn : qEn,
+        questionsForDoctorEn: qEn,
+        questionsForDoctorBn: qBn,
         modelUsed,
       };
       emitSymptomAnalyticsIfComplete(
@@ -454,10 +477,16 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
           : []),
       ];
 
-      // If user uploaded an unrelated photo (selfie, scenery, blank page) with no medical content
+      // Server-side hard-stop: if ALL uploaded photos are non-medical (selfie, scenery, blank page)
+      // and no written/spoken symptom or medical content was provided, return clean IRRELEVANT payload with ZERO templates.
+      const modelMarkedIrrelevant =
+        parsed.inputStatus === 'IRRELEVANT' || Boolean(parsed.isIrrelevantPhoto);
+      const photoCount = Array.isArray(body.photos) ? body.photos.length : 0;
+
       if (
-        parsed.isIrrelevantPhoto &&
+        modelMarkedIrrelevant &&
         !statementText &&
+        !body.voiceAudio?.base64Data &&
         mergedVisualFindings.length === 0 &&
         mergedLabValues.length === 0 &&
         mergedExtractedPrescriptionMedicines.length === 0
@@ -465,16 +494,16 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
         console.log(
           `[clinical-triage] model=${modelUsed} thinkingLevel=${thinkingLevel} mode=irrelevant-photo round=${body.currentRound ?? 0} modelMs=${Date.now() - modelStartedAt} responseMs=${Date.now() - requestStartedAt}`
         );
-        return NextResponse.json({
-          ...deterministicResult,
-          isComplete: false,
-          isIrrelevantPhoto: true,
-          irrelevantPhotoWarningEn:
-            "We couldn't find any medicine, report, or symptom in this photo. Please upload a clear photo of your prescription, medicine strip, or affected area.",
-          irrelevantPhotoWarningBn:
-            'আমরা এই ছবিতে কোনো ঔষধ, টেস্ট রিপোর্ট বা শারীরিক লক্ষণ খুঁজে পাইনি। অনুগ্রহ করে আপনার প্রেসক্রিপশন, ঔষধের পাতা বা আক্রান্ত স্থানের স্পষ্ট ছবি আপলোড করুন।',
-          modelUsed,
-        });
+        const hardStopPayload = buildCheckupHardStopPayload(
+          {
+            ...deterministicResult,
+            skippedPhotoCount: photoCount,
+            modelUsed,
+          },
+          parsed.userMessageEn,
+          parsed.userMessageBn
+        );
+        return NextResponse.json(hardStopPayload);
       }
 
       const rawMergedChiefComplaints =
@@ -698,8 +727,60 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
               })
           : [];
 
+      const fallbackCheckupQuestions = buildContextualCheckupDoctorQuestions({
+        primarySymptomEn: mergedChiefComplaints[0]?.symptom,
+        primaryConditionEn:
+          mergedCaseSheet?.triageOutput.differentialDiagnoses[0]?.conditionNameEn,
+        primaryConditionBn:
+          mergedCaseSheet?.triageOutput.differentialDiagnoses[0]?.conditionNameBn,
+        suggestedTests:
+          mergedCaseSheet?.triageOutput.suggestedPreliminaryWorkup || [],
+        hasMedicineReaction: Boolean(medicineReactionAlert?.triggered),
+        usedProfileContext: mergedUsedProfileContext,
+        urgency: mergedCaseSheet?.triageOutput.urgency || 'AMBER',
+      });
+
+      const verifiedBilingualQuestions = ensureBilingualDoctorQuestions({
+        modelQuestionsEn: parsed.questionsForDoctorEn,
+        modelQuestionsBn: parsed.questionsForDoctorBn,
+        fallbackEn:
+          mergedCaseSheet?.triageOutput.questionsForDoctorEn ||
+          fallbackCheckupQuestions.en,
+        fallbackBn:
+          mergedCaseSheet?.triageOutput.questionsForDoctorBn ||
+          fallbackCheckupQuestions.bn,
+      });
+
+      if (mergedCaseSheet) {
+        mergedCaseSheet = {
+          ...mergedCaseSheet,
+          triageOutput: {
+            ...mergedCaseSheet.triageOutput,
+            questionsForDoctorEn: verifiedBilingualQuestions.questionsForDoctorEn,
+            questionsForDoctorBn: verifiedBilingualQuestions.questionsForDoctorBn,
+          },
+          ...(mergedUsedProfileContext.length > 0
+            ? { usedProfileContext: mergedUsedProfileContext }
+            : {}),
+        };
+      }
+
+      const rawSkippedPhotos = Math.max(
+        0,
+        Math.min(
+          photoCount,
+          Math.floor(
+            Number(parsed.skippedPhotoCount) ||
+              (modelMarkedIrrelevant && photoCount > 0 ? photoCount : 0)
+          )
+        )
+      );
+
       const finalResult: ClinicalTriageResponsePayload = {
         ...deterministicResult,
+        inputStatus: 'VALID',
+        isIrrelevant: false,
+        skippedPhotoCount: rawSkippedPhotos,
         isComplete: finalIsComplete,
         redFlagShortCircuit: isEmergencyRedFlag,
         chiefComplaints: mergedChiefComplaints,
@@ -719,14 +800,14 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
             ? mergedExtractedPrescriptionMedicines
             : undefined,
         doctorDiagnosisOnPad: mergedDoctorDiagnosisOnPad,
-        isIrrelevantPhoto: Boolean(parsed.isIrrelevantPhoto),
-        irrelevantPhotoWarningEn: parsed.isIrrelevantPhoto
-          ? "We couldn't find any medicine, report, or symptom in this photo. Please upload a clear photo of your prescription, medicine strip, or affected area."
-          : undefined,
-        irrelevantPhotoWarningBn: parsed.isIrrelevantPhoto
-          ? 'আমরা এই ছবিতে কোনো ঔষধ, টেস্ট রিপোর্ট বা শারীরিক লক্ষণ খুঁজে পাইনি। অনুগ্রহ করে আপনার প্রেসক্রিপশন, ঔষধের পাতা বা আক্রান্ত স্থানের স্পষ্ট ছবি আপলোড করুন।'
-          : undefined,
+        isIrrelevantPhoto: false,
         medicineReactionAlert: medicineReactionAlert || null,
+        questionsForDoctor:
+          uiLang === 'bn'
+            ? verifiedBilingualQuestions.questionsForDoctorBn
+            : verifiedBilingualQuestions.questionsForDoctorEn,
+        questionsForDoctorEn: verifiedBilingualQuestions.questionsForDoctorEn,
+        questionsForDoctorBn: verifiedBilingualQuestions.questionsForDoctorBn,
         usedProfileContext:
           mergedUsedProfileContext.length > 0
             ? mergedUsedProfileContext
@@ -754,8 +835,19 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
     } catch (err) {
       const fallbackModel =
         deterministicResult.modelUsed || primaryDefaultModel;
-      const fallbackPayload = {
+      const fallbackQEn =
+        deterministicResult.caseSheet?.triageOutput.questionsForDoctorEn || [];
+      const fallbackQBn =
+        deterministicResult.caseSheet?.triageOutput.questionsForDoctorBn || [];
+      const fallbackPayload: ClinicalTriageResponsePayload = {
         ...deterministicResult,
+        inputStatus: 'VALID',
+        isIrrelevant: false,
+        skippedPhotoCount: 0,
+        questionsForDoctor:
+          body.language === 'bn' ? fallbackQBn : fallbackQEn,
+        questionsForDoctorEn: fallbackQEn,
+        questionsForDoctorBn: fallbackQBn,
         modelUsed: fallbackModel,
       };
       emitSymptomAnalyticsIfComplete(

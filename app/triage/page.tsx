@@ -194,6 +194,12 @@ export default function TriagePage() {
   const [irrelevantPhotoNotice, setIrrelevantPhotoNotice] = useState<
     string | null
   >(null);
+  const [irrelevantRetryState, setIrrelevantRetryState] = useState<{
+    messageEn: string;
+    messageBn: string;
+  } | null>(null);
+  const [skippedPhotoCountNotice, setSkippedPhotoCountNotice] =
+    useState<number>(0);
   const [roundNetworkError, setRoundNetworkError] = useState<{
     targetRound: number;
     roundAnswers: TriageAnswerSubmission[];
@@ -693,6 +699,39 @@ export default function TriagePage() {
       setAccumulatedMedicineReaction(payload.medicineReactionAlert);
     }
 
+    // Early hard-stop for Check-Up when all uploaded photos are irrelevant and no symptom text/voice exists
+    const isHardIrrelevant =
+      payload.inputStatus === 'IRRELEVANT' ||
+      Boolean(payload.isIrrelevant) ||
+      (Boolean(payload.isIrrelevantPhoto) && !statement.trim() && !audioBase64);
+
+    if (isHardIrrelevant) {
+      setCompletedCaseSheet(null);
+      setCurrentQuestions([]);
+      setExtractedBadges([]);
+      setSkippedPhotoCountNotice(0);
+      setIrrelevantRetryState({
+        messageEn:
+          payload.userMessageEn ||
+          payload.irrelevantPhotoWarningEn ||
+          "We couldn't find any medical symptom, affected area, or test report in this photo. Please upload a clearer medical photo or describe how you're feeling.",
+        messageBn:
+          payload.userMessageBn ||
+          payload.irrelevantPhotoWarningBn ||
+          'এই ছবিতে কোনো শারীরিক লক্ষণ, আক্রান্ত স্থান বা টেস্ট রিপোর্ট পাওয়া যায়নি। অনুগ্রহ করে পরিষ্কার ছবি দিন অথবা আপনার সমস্যাটি লিখে জানান।',
+      });
+      setIrrelevantPhotoNotice(null);
+      return;
+    }
+
+    setIrrelevantRetryState(null);
+    setSkippedPhotoCountNotice(
+      typeof payload.skippedPhotoCount === 'number' &&
+        payload.skippedPhotoCount > 0
+        ? payload.skippedPhotoCount
+        : 0
+    );
+
     if (payload.isIrrelevantPhoto) {
       setIrrelevantPhotoNotice(
         language === 'bn'
@@ -701,9 +740,6 @@ export default function TriagePage() {
           : payload.irrelevantPhotoWarningEn ||
               "We couldn't find any medicine, report, or symptom in this photo. Please upload a clear photo of your prescription, medicine strip, or affected area."
       );
-      if (!statement.trim() && !audioBase64) {
-        return;
-      }
     } else {
       setIrrelevantPhotoNotice(null);
     }
@@ -828,6 +864,17 @@ export default function TriagePage() {
           statement.trim() ||
           baseSheet.patientStatement ||
           rephrasedSummaryEn,
+        triageOutput: {
+          ...baseSheet.triageOutput,
+          questionsForDoctorEn:
+            baseSheet.triageOutput.questionsForDoctorEn?.length
+              ? baseSheet.triageOutput.questionsForDoctorEn
+              : payload.questionsForDoctorEn,
+          questionsForDoctorBn:
+            baseSheet.triageOutput.questionsForDoctorBn?.length
+              ? baseSheet.triageOutput.questionsForDoctorBn
+              : payload.questionsForDoctorBn,
+        },
         usedProfileContext:
           baseSheet.usedProfileContext && baseSheet.usedProfileContext.length > 0
             ? baseSheet.usedProfileContext
@@ -1140,6 +1187,8 @@ export default function TriagePage() {
     setGrantedPermissionQuestions({});
     setProfileSavedToast(null);
     setIrrelevantPhotoNotice(null);
+    setIrrelevantRetryState(null);
+    setSkippedPhotoCountNotice(0);
     setUploadSizeError(null);
     setRoundNetworkError(null);
     safeSessionStorage.removeItem('nirnoydx_triage_session_v1');
@@ -1231,6 +1280,61 @@ export default function TriagePage() {
               activeStageIndex={triageStageIndex}
             />
           </motion.div>
+        ) : irrelevantRetryState ? (
+          <motion.div
+            key="triage-irrelevant-retry-view"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-5 pb-10"
+          >
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setIrrelevantRetryState(null);
+                  setLabImages([]);
+                }}
+                className="inline-flex items-center gap-2 text-[14px] font-medium text-[#111815] hover:opacity-80 transition-opacity cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{language === 'bn' ? 'ফিরে যান' : 'Back'}</span>
+              </button>
+            </div>
+
+            <div className="max-w-lg mx-auto bg-white rounded-3xl p-6 sm:p-8 border border-[#E4EAE6] shadow-2xs text-center space-y-4">
+              <div className="w-14 h-14 mx-auto rounded-full bg-[#FBF0D1] text-[#B46914] flex items-center justify-center">
+                <Camera className="w-7 h-7" />
+              </div>
+              <div className="space-y-2">
+                <h1 className="text-[22px] sm:text-[24px] font-bold tracking-tight text-[#111815] leading-snug">
+                  {language === 'bn'
+                    ? 'কোনো মেডিকেল তথ্য পাওয়া যায়নি'
+                    : 'No medical symptom or report found'}
+                </h1>
+                <p className="text-[14px] text-[#53645C] leading-relaxed">
+                  {language === 'bn'
+                    ? irrelevantRetryState.messageBn
+                    : irrelevantRetryState.messageEn}
+                </p>
+              </div>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIrrelevantRetryState(null);
+                    setLabImages([]);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[14px] font-semibold transition-colors cursor-pointer shadow-xs"
+                >
+                  <span>
+                    {language === 'bn' ? 'আবার চেষ্টা করুন' : 'Try again'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </motion.div>
         ) : interviewStep === 'RESULT' && completedCaseSheet ? (
           <motion.div
             key="triage-result-view"
@@ -1266,6 +1370,17 @@ export default function TriagePage() {
                 </span>
               </button>
             </div>
+
+            {skippedPhotoCountNotice > 0 && (
+              <div className="rounded-2xl bg-[#EAF0EC]/85 border border-[#D5DFDA] px-4 py-2.5 flex items-center gap-2 text-[12.5px] font-medium text-[#3E5047]">
+                <AlertTriangle className="w-4 h-4 text-[#133829] shrink-0" />
+                <span>
+                  {language === 'bn'
+                    ? `${skippedPhotoCountNotice}টি অপ্রাসঙ্গিক ছবি বাদ দিয়ে আপনার মেডিকেল তথ্য যাচাই করা হয়েছে।`
+                    : `${skippedPhotoCountNotice} non-medical ${skippedPhotoCountNotice === 1 ? 'photo was' : 'photos were'} skipped — showing results from your medical input.`}
+                </span>
+              </div>
+            )}
 
             {extractedBadges.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1729,6 +1844,47 @@ export default function TriagePage() {
                     language={language}
                   />
                 </div>
+
+                {/* Ask Your Doctor Card (Bilingual EN / Bangla strictly bound to active language) */}
+                {(() => {
+                  const checkupDoctorQuestions =
+                    language === 'bn'
+                      ? completedCaseSheet.triageOutput.questionsForDoctorBn
+                          ?.length
+                        ? completedCaseSheet.triageOutput.questionsForDoctorBn
+                        : []
+                      : completedCaseSheet.triageOutput.questionsForDoctorEn
+                          ?.length
+                        ? completedCaseSheet.triageOutput.questionsForDoctorEn
+                        : [];
+
+                  if (checkupDoctorQuestions.length === 0) return null;
+
+                  return (
+                    <div className="bg-white rounded-3xl p-5 border border-[#E4EAE6] space-y-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#64706A]">
+                        {language === 'bn'
+                          ? 'ডাক্তারকে যা জিজ্ঞেস করবেন'
+                          : 'Ask your doctor'}
+                      </p>
+                      <div className="divide-y divide-[#EFF3F0]">
+                        {checkupDoctorQuestions.map((q, idx) => (
+                          <div
+                            key={idx}
+                            className="py-2.5 first:pt-0.5 last:pb-0.5 flex items-start gap-2.5"
+                          >
+                            <span className="text-[13px] font-bold text-[#133829] tabular-nums mt-0.5">
+                              {idx + 1}.
+                            </span>
+                            <p className="text-[13.5px] text-[#111815] leading-snug">
+                              {sanitizeClinicalText(q, 200)}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="bg-[#133829] text-white rounded-3xl p-5 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">

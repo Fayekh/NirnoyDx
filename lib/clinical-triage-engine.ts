@@ -27,6 +27,7 @@ import type {
   PatientProfile,
 } from '@/types/medical';
 import { normalizeDoctorBangladeshCitySlug } from '@/lib/doctor-bangladesh-engine';
+import { buildContextualCheckupDoctorQuestions } from '@/lib/verification-guard';
 
 export const BANGLADESH_DIVISIONS: BangladeshDivision[] = [
   'Dhaka',
@@ -4499,24 +4500,6 @@ export function generateTriageAndCaseSheet(
   const id = `cs-${Date.now()}`;
   const shareCode = generateShareCode(`${profile.id}-${statement}-${nowIso}`);
 
-  const triageOutput: TriageOutputStructured = {
-    urgency,
-    urgencyHeadlineEn,
-    urgencyHeadlineBn,
-    differentialDiagnoses: differentials,
-    recommendedSpecialtyKey,
-    recommendedSpecialtyTitleEn,
-    recommendedSpecialtyTitleBn,
-    preConsultationSafetyNotesEn: safetyEn,
-    preConsultationSafetyNotesBn: safetyBn,
-    suggestedPreliminaryWorkup: filteredWorkup,
-  };
-
-  const rephrasedStatementFallback = formatRephrasedSymptomsSummary(
-    chiefComplaints,
-    'en'
-  );
-
   const usedProfileContext = extractUsedProfileContext(
     profile,
     [
@@ -4532,6 +4515,36 @@ export function generateTriageAndCaseSheet(
         : []),
       ...(profile.isPregnantOrBreastfeeding ? ['Pregnancy / Lactation'] : []),
     ]
+  );
+
+  const doctorQuestions = buildContextualCheckupDoctorQuestions({
+    primarySymptomEn: chiefComplaints[0]?.symptom,
+    primaryConditionEn: differentials[0]?.conditionNameEn,
+    primaryConditionBn: differentials[0]?.conditionNameBn,
+    suggestedTests: filteredWorkup,
+    hasMedicineReaction: Boolean(medicineReactionAlert?.triggered),
+    usedProfileContext,
+    urgency,
+  });
+
+  const triageOutput: TriageOutputStructured = {
+    urgency,
+    urgencyHeadlineEn,
+    urgencyHeadlineBn,
+    differentialDiagnoses: differentials,
+    recommendedSpecialtyKey,
+    recommendedSpecialtyTitleEn,
+    recommendedSpecialtyTitleBn,
+    preConsultationSafetyNotesEn: safetyEn,
+    preConsultationSafetyNotesBn: safetyBn,
+    suggestedPreliminaryWorkup: filteredWorkup,
+    questionsForDoctorEn: doctorQuestions.en,
+    questionsForDoctorBn: doctorQuestions.bn,
+  };
+
+  const rephrasedStatementFallback = formatRephrasedSymptomsSummary(
+    chiefComplaints,
+    'en'
   );
 
   return {
@@ -5411,18 +5424,26 @@ export function caseSheetToClinicalAuditResponse(
     explanationBn: d.explanationBn,
   }));
 
-  const questionsEn = [
-    ...sheet.triageOutput.preConsultationSafetyNotesEn,
-    ...sheet.triageOutput.suggestedPreliminaryWorkup.map(
-      (w) => `Suggested test to discuss: ${w}`
-    ),
-  ];
-  const questionsBn = [
-    ...sheet.triageOutput.preConsultationSafetyNotesBn,
-    ...sheet.triageOutput.suggestedPreliminaryWorkup.map(
-      (w) => `ডাক্তারের সাথে আলোচনা করুন (পরীক্ষা): ${w}`
-    ),
-  ];
+  const questionsEn =
+    sheet.triageOutput.questionsForDoctorEn &&
+    sheet.triageOutput.questionsForDoctorEn.length > 0
+      ? sheet.triageOutput.questionsForDoctorEn
+      : [
+          ...sheet.triageOutput.preConsultationSafetyNotesEn,
+          ...sheet.triageOutput.suggestedPreliminaryWorkup.map(
+            (w) => `Suggested test to discuss: ${w}`
+          ),
+        ];
+  const questionsBn =
+    sheet.triageOutput.questionsForDoctorBn &&
+    sheet.triageOutput.questionsForDoctorBn.length > 0
+      ? sheet.triageOutput.questionsForDoctorBn
+      : [
+          ...sheet.triageOutput.preConsultationSafetyNotesBn,
+          ...sheet.triageOutput.suggestedPreliminaryWorkup.map(
+            (w) => `ডাক্তারের সাথে আলোচনা করুন (পরীক্ষা): ${w}`
+          ),
+        ];
 
   const symptomPills = sheet.chiefComplaints.map((c) =>
     c.durationAssumed ? c.symptom : `${c.symptom} (${c.duration})`

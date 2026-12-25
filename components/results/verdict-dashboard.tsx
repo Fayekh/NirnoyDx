@@ -58,6 +58,114 @@ export function VerdictDashboard({
       'rajshahi'
   );
 
+  // Strict early-return guard for IRRELEVANT or WRONG_TAB_SYMPTOM inputs:
+  // Render ONLY a clean retry card — zero clinical cards, zero Ask Your Doctor, zero Stock Radar.
+  const isWrongTabSymptom =
+    result.inputStatus === 'WRONG_TAB_SYMPTOM' ||
+    result.verificationMode === 'WRONG_TAB_SYMPTOM';
+  const isIrrelevantInput =
+    isWrongTabSymptom ||
+    result.inputStatus === 'IRRELEVANT' ||
+    result.verificationMode === 'IRRELEVANT' ||
+    Boolean(result.isIrrelevant) ||
+    Boolean(result.isIrrelevantPhoto);
+
+  if (isIrrelevantInput) {
+    const retryMessage = sanitizeClinicalText(
+      language === 'bn'
+        ? result.userMessageBn ||
+            (isWrongTabSymptom
+              ? 'এই ছবিটি প্রেসক্রিপশন বা ঔষধের পাতার বদলে শারীরিক লক্ষণের ছবি মনে হচ্ছে। লক্ষণ যাচাই ও বিশেষজ্ঞ ডাক্তারের পরামর্শের জন্য চেক-আপ ব্যবহার করুন।'
+              : 'এই ছবিতে কোনো প্রেসক্রিপশন, ঔষধের পাতা বা টেস্ট রিপোর্ট দেখা যাচ্ছে না। অনুগ্রহ করে প্রেসক্রিপশন বা ঔষধের পাতার পরিষ্কার ছবি দিন, অথবা নিচে ঔষধের নাম লিখুন।')
+        : result.userMessageEn ||
+            (isWrongTabSymptom
+              ? 'This photo looks like a physical symptom rather than a prescription or medicine strip. Switch to Check-Up to review symptoms and get specialist guidance.'
+              : "This photo doesn't show a prescription, medicine strip, or lab report. Please upload a clear photo of your prescription or medicine strip, or type the medicine names below."),
+      320
+    );
+
+    const retryTitle = isWrongTabSymptom
+      ? language === 'bn'
+        ? 'শারীরিক লক্ষণের ছবি শনাক্ত হয়েছে'
+        : 'This looks like a symptom photo'
+      : language === 'bn'
+        ? 'কোনো প্রেসক্রিপশন বা ঔষধ পাওয়া যায়নি'
+        : 'No prescription or medicine found';
+
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        className="space-y-5 pb-10"
+      >
+        <div className="flex items-center justify-between pt-1">
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex items-center gap-2 text-[14px] font-medium text-[#111815] hover:opacity-80 transition-opacity cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>{language === 'bn' ? 'ফিরে যান' : 'Back'}</span>
+          </button>
+        </div>
+
+        <div className="max-w-lg mx-auto bg-white rounded-3xl p-6 sm:p-8 border border-[#E4EAE6] shadow-2xs text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-full bg-[#FBF0D1] text-[#B46914] flex items-center justify-center">
+            {isWrongTabSymptom ? (
+              <Stethoscope className="w-7 h-7" />
+            ) : (
+              <Camera className="w-7 h-7" />
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="text-[22px] sm:text-[24px] font-bold tracking-tight text-[#111815] leading-snug">
+              {retryTitle}
+            </h1>
+            <p className="text-[14px] text-[#53645C] leading-relaxed">
+              {retryMessage}
+            </p>
+          </div>
+
+          <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+            {isWrongTabSymptom && (
+              <button
+                type="button"
+                onClick={() => router.push('/triage')}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[14px] font-semibold transition-colors cursor-pointer shadow-xs"
+              >
+                <Stethoscope className="w-4 h-4" />
+                <span>
+                  {language === 'bn' ? 'চেক-আপে যান' : 'Go to Check-Up'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onReset}
+              className={cn(
+                'w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl text-[14px] font-semibold transition-colors cursor-pointer',
+                isWrongTabSymptom
+                  ? 'bg-[#EAF0EC] hover:bg-[#DCE6E0] text-[#133829]'
+                  : 'bg-[#133829] hover:bg-[#0e2a1f] text-white shadow-xs'
+              )}
+            >
+              <span>
+                {language === 'bn' ? 'আবার চেষ্টা করুন' : 'Try again'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    );
+  }
+
+  const isFullMatch =
+    result.verificationMode === 'FULL_MATCH' ||
+    (!result.verificationMode &&
+      result.detectedMode === 'PRESCRIPTION_PLUS_STRIPS');
+
   const isDanger =
     result.overallSafetyVerdict === 'HIGH_RISK_ALERT' ||
     result.overallStatus === 'DANGER_ALERT';
@@ -126,16 +234,27 @@ export function VerdictDashboard({
           120
         )
       : isDanger
-        ? language === 'bn'
-          ? 'ঔষধে গরমিল পাওয়া গেছে'
-          : 'Mismatch detected'
+        ? isFullMatch
+          ? language === 'bn'
+            ? 'ঔষধে গরমিল পাওয়া গেছে'
+            : 'Mismatch detected'
+          : language === 'bn'
+            ? 'নিরাপত্তা সতর্কতা পাওয়া গেছে'
+            : 'Safety alert detected'
         : isCaution
           ? language === 'bn'
             ? 'ডাক্তারের পরামর্শ নিন'
             : 'Review with doctor'
-          : language === 'bn'
-            ? 'প্রেসক্রিপশনের সাথে মিলেছে'
-            : 'Matches prescription';
+          : isFullMatch
+            ? language === 'bn'
+              ? 'প্রেসক্রিপশনের সাথে মিলেছে'
+              : 'Matches prescription'
+            : sanitizeClinicalText(
+                language === 'bn'
+                  ? result.overallTitleBn || 'ঔষধ যাচাই সম্পন্ন হয়েছে'
+                  : result.overallTitleEn || 'Medicine check complete',
+                120
+              );
 
   const rawSub =
     language === 'bn'
@@ -215,6 +334,18 @@ export function VerdictDashboard({
           <span>{language === 'bn' ? 'ফিরে যান' : 'Back'}</span>
         </motion.button>
       </div>
+
+      {/* Compact muted notice when accidental non-medical photo(s) were skipped alongside valid medical input */}
+      {result.skippedPhotoCount && result.skippedPhotoCount > 0 ? (
+        <div className="rounded-2xl bg-[#EAF0EC]/85 border border-[#D5DFDA] px-4 py-2.5 flex items-center gap-2 text-[12.5px] font-medium text-[#3E5047]">
+          <Info className="w-4 h-4 text-[#133829] shrink-0" />
+          <span>
+            {language === 'bn'
+              ? `${result.skippedPhotoCount}টি অপ্রাসঙ্গিক ছবি বাদ দিয়ে আপনার মেডিকেল তথ্য যাচাই করা হয়েছে।`
+              : `${result.skippedPhotoCount} non-medical ${result.skippedPhotoCount === 1 ? 'photo was' : 'photos were'} skipped — showing results from your medical input.`}
+          </span>
+        </div>
+      ) : null}
 
       {/* Horizontal Tablet & Desktop Split Layout: 5 cols Summary / 7 cols Medicine or Check-Up Cards */}
       <div className="space-y-4 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 lg:gap-7 md:items-start">
@@ -296,8 +427,8 @@ export function VerdictDashboard({
             </div>
           </motion.div>
 
-          {/* Dark Forest Green Dispensing Summary Card */}
-          {totalCount > 0 && (
+          {/* Dark Forest Green Dispensing Summary Card (ONLY when FULL_MATCH comparing Rx + Strips) */}
+          {isFullMatch && totalCount > 0 && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -472,7 +603,7 @@ export function VerdictDashboard({
             >
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64706A]">
                 {language === 'bn'
-                  ? 'ডাক্তারকে জিজ্ঞাসা করুন'
+                  ? 'ডাক্তারকে যা জিজ্ঞেস করবেন'
                   : 'Ask your doctor'}
               </p>
               <div className="divide-y divide-[#EFF3F0]">
@@ -551,6 +682,7 @@ export function VerdictDashboard({
                   <AuditedMedicineCard
                     item={item}
                     language={language}
+                    showDispensingComparison={isFullMatch}
                     onCheckNearbyStock={(med) => {
                       setRadarBatchMedicines(null);
                       setRadarMedicine(med);
@@ -780,21 +912,25 @@ export function VerdictDashboard({
 function AuditedMedicineCard({
   item,
   language,
+  showDispensingComparison,
   onCheckNearbyStock,
 }: {
   item: DispensingAuditItem;
   language: 'bn' | 'en';
+  showDispensingComparison: boolean;
   onCheckNearbyStock: (med: RadarTargetMedicine) => void;
 }) {
   const isNeedsConfirmation =
     Boolean(item.needsConfirmation) ||
     item.status === 'UNCLEAR_NEED_CONFIRMATION' ||
     item.verdict === 'NEEDS_CONFIRMATION';
+  const isContraindication =
+    item.status === 'PATIENT_CONTRAINDICATION' ||
+    item.verdict === 'PATIENT_CONTRAINDICATION';
   const isDanger =
     item.verdict === 'WRONG_GENERIC_DANGER' ||
-    item.verdict === 'PATIENT_CONTRAINDICATION' ||
-    item.status === 'WRONG_GENERIC' ||
-    item.status === 'PATIENT_CONTRAINDICATION';
+    isContraindication ||
+    item.status === 'WRONG_GENERIC';
   const isWarn =
     isNeedsConfirmation ||
     item.verdict === 'STRENGTH_MISMATCH' ||
@@ -811,20 +947,28 @@ function AuditedMedicineCard({
       ? 'নিশ্চিতকরণ প্রয়োজন'
       : 'Needs Confirmation'
     : isDanger
-      ? language === 'bn'
-        ? 'ভুল ঔষধ'
-        : 'Mismatch'
+      ? isContraindication || !showDispensingComparison
+        ? language === 'bn'
+          ? 'নিরাপত্তা সতর্কতা'
+          : 'Safety alert'
+        : language === 'bn'
+          ? 'ভুল ঔষধ'
+          : 'Mismatch'
       : isWarn
         ? language === 'bn'
           ? 'ডোজ ভিন্ন'
           : 'Dose check'
-        : isBrandSwap
+        : isBrandSwap && showDispensingComparison
           ? language === 'bn'
             ? 'একই জেনেরিক'
             : 'Same generic'
-          : language === 'bn'
-            ? 'সঠিক'
-            : 'Matches';
+          : showDispensingComparison
+            ? language === 'bn'
+              ? 'সঠিক'
+              : 'Matches'
+            : language === 'bn'
+              ? 'যাচাইকৃত'
+              : 'Verified';
 
   const rxTitle = sanitizeClinicalText(
     [item.prescribed?.brandName, item.prescribed?.strength]
@@ -936,8 +1080,8 @@ function AuditedMedicineCard({
         </span>
       </div>
 
-      {/* Rx vs Strip Comparison Box */}
-      {item.prescribed && item.dispensed && (
+      {/* Rx vs Strip Comparison Box — ONLY shown when FULL_MATCH comparing Prescription + Strip */}
+      {showDispensingComparison && item.prescribed && item.dispensed && (
         <div className="grid grid-cols-2 gap-2.5 bg-[#F4F6F4] rounded-xl p-3 border border-[#E6ECE8]">
           <div>
             <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64706A] block">
@@ -994,6 +1138,32 @@ function AuditedMedicineCard({
             language={language}
             className="bg-white/90"
           />
+        </div>
+      )}
+
+      {/* Same-Generic Bangladeshi Brand Alternatives (from Supabase brands + generics) */}
+      {item.sameGenericAlternatives && item.sameGenericAlternatives.length > 0 && (
+        <div className="bg-[#F4F6F4] rounded-xl p-3 border border-[#E6ECE8] space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#53645C]">
+            {language === 'bn'
+              ? 'একই জেনেরিকের বিকল্প ব্র্যান্ড'
+              : 'Same-generic alternatives'}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {item.sameGenericAlternatives.slice(0, 4).map((alt) => (
+              <span
+                key={alt.brandId}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#DCE4DF] text-[11.5px] font-medium text-[#133829]"
+              >
+                <span className="font-semibold">{alt.brandName}</span>
+                {alt.strength ? (
+                  <span className="text-[#53645C] tabular-nums">
+                    {alt.strength}
+                  </span>
+                ) : null}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 

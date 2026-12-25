@@ -913,3 +913,125 @@ export async function resolveBangladeshiMedicine(
 
   return null;
 }
+
+export interface SameGenericAlternativeResult {
+  brandId: number;
+  brandName: string;
+  strength: string;
+  dosageForm: string;
+  manufacturer: string;
+  unitPrice?: string;
+}
+
+/**
+ * Queries alternative Bangladeshi commercial brands sharing the exact same generic molecule
+ * (preferring matching dosage strength first) from Supabase `brands`, with deterministic
+ * canonical fallback when offline or unconfigured.
+ */
+export async function fetchSameGenericAlternatives(params: {
+  genericId?: number | null;
+  genericName?: string | null;
+  excludeBrandName?: string | null;
+  strengthNormalized?: string | null;
+  limit?: number;
+}): Promise<SameGenericAlternativeResult[]> {
+  const limit = Math.min(Math.max(params.limit ?? 4, 1), 8);
+  const excludeLower = (params.excludeBrandName || '').trim().toLowerCase();
+  const targetStrength = normalizeStrength(params.strengthNormalized || '');
+
+  const supabase = getSupabaseServerClient();
+  if (supabase && params.genericId && params.genericId > 0) {
+    try {
+      const { data: rows, error } = await supabase
+        .from('brands')
+        .select(
+          'id, brand_name, strength, strength_normalized, dosage_form, manufacturer, package_container'
+        )
+        .eq('generic_id', params.genericId)
+        .limit(24);
+
+      if (!error && Array.isArray(rows) && rows.length > 0) {
+        const filtered = rows
+          .filter((r) => {
+            const name = String(r.brand_name || '').trim();
+            if (!name) return false;
+            return name.toLowerCase() !== excludeLower;
+          })
+          .sort((a, b) => {
+            const aMatch =
+              targetStrength &&
+              normalizeStrength(String(a.strength_normalized || a.strength || '')) ===
+                targetStrength
+                ? 0
+                : 1;
+            const bMatch =
+              targetStrength &&
+              normalizeStrength(String(b.strength_normalized || b.strength || '')) ===
+                targetStrength
+                ? 0
+                : 1;
+            if (aMatch !== bMatch) return aMatch - bMatch;
+            return String(a.brand_name || '').localeCompare(
+              String(b.brand_name || '')
+            );
+          });
+
+        const deduped: SameGenericAlternativeResult[] = [];
+        const seenNames = new Set<string>();
+        for (const r of filtered) {
+          const bName = String(r.brand_name || '').trim();
+          const key = `${bName.toLowerCase()}-${normalizeStrength(String(r.strength || ''))}`;
+          if (seenNames.has(key)) continue;
+          seenNames.add(key);
+          deduped.push({
+            brandId: Number(r.id),
+            brandName: bName,
+            strength: String(r.strength || ''),
+            dosageForm: String(r.dosage_form || 'Tablet'),
+            manufacturer: String(r.manufacturer || 'Bangladesh Pharma'),
+            unitPrice: r.package_container
+              ? String(r.package_container)
+              : undefined,
+          });
+          if (deduped.length >= limit) break;
+        }
+        if (deduped.length > 0) {
+          return deduped;
+        }
+      }
+    } catch {
+      // Fall through to local canonical brands
+    }
+  }
+
+  // Deterministic canonical fallback
+  const targetGeneric =
+    (params.genericId
+      ? CANONICAL_BD_GENERICS.find((g) => g.genericId === params.genericId)
+      : null) ||
+    (params.genericName ? findLocalCanonicalGeneric(params.genericName) : null);
+
+  if (!targetGeneric) return [];
+
+  const localAlts = CANONICAL_BD_BRANDS.filter(
+    (b) =>
+      b.genericId === targetGeneric.genericId &&
+      b.brandName.toLowerCase() !== excludeLower
+  ).sort((a, b) => {
+    const aMatch =
+      targetStrength && a.strengthNormalized === targetStrength ? 0 : 1;
+    const bMatch =
+      targetStrength && b.strengthNormalized === targetStrength ? 0 : 1;
+    return aMatch - bMatch;
+  });
+
+  return localAlts.slice(0, limit).map((b) => ({
+    brandId: b.brandId,
+    brandName: b.brandName,
+    strength: b.strength,
+    dosageForm: b.dosageForm,
+    manufacturer: b.manufacturer,
+    unitPrice: b.unitPrice,
+  }));
+}
+

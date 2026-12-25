@@ -30,6 +30,26 @@ export function buildClinicalStepSchema(uiLang: UiLanguage): Schema {
       isComplete: { type: Type.BOOLEAN },
       redFlagShortCircuit: { type: Type.BOOLEAN },
       isIrrelevantPhoto: { type: Type.BOOLEAN },
+      inputStatus: {
+        type: Type.STRING,
+        description:
+          'Strictly one of: "VALID" (contains a medical symptom, affected body part, test report, prescription, or valid text/voice symptom input) or "IRRELEVANT" (ALL uploaded photos are non-medical such as selfies, group photos, scenery, random objects, or blank pages AND no medical text/voice was given).',
+      },
+      skippedPhotoCount: {
+        type: Type.INTEGER,
+        description:
+          'Number of uploaded non-medical photos ignored when at least one valid medical photo or symptom input was also provided. 0 if all photos were relevant or none were uploaded.',
+      },
+      userMessageEn: {
+        type: Type.STRING,
+        description:
+          'Short plain English message explaining what to upload if inputStatus is IRRELEVANT. Empty string if VALID.',
+      },
+      userMessageBn: {
+        type: Type.STRING,
+        description:
+          'Short natural Bangla (বাংলা) message explaining what to upload if inputStatus is IRRELEVANT. Empty string if VALID.',
+      },
       extractedPrescriptionMedicines: {
         type: Type.ARRAY,
         items: { type: Type.STRING },
@@ -151,6 +171,18 @@ export function buildClinicalStepSchema(uiLang: UiLanguage): Schema {
         description:
           'Exact saved profile items from PATIENT CONTEXT (chronic conditions, allergies, daily medicines, saved lab notes, or pregnancy) that directly informed your safety warnings, triage urgency, or personalized guidance. Leave empty if none applied.',
       },
+      questionsForDoctorEn: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description:
+          '2-4 practical, patient-specific questions to ask the doctor in plain English. MUST be empty array [] if inputStatus is IRRELEVANT.',
+      },
+      questionsForDoctorBn: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description:
+          'Same 2-4 practical, patient-specific questions to ask the doctor translated into natural, clear Bangla (বাংলা script, Nikosh-friendly — NEVER English). MUST be empty array [] if inputStatus is IRRELEVANT.',
+      },
     },
     required: ['isComplete', 'redFlagShortCircuit', 'chiefComplaints'],
   };
@@ -265,7 +297,27 @@ export function buildExtractionResponseSchema(
     isIrrelevantPhoto: {
       type: Type.BOOLEAN,
       description:
-        'True ONLY if uploaded image(s) contain no prescription, medicine strip, medical report, or physical symptom.',
+        'True ONLY if uploaded image(s) contain no prescription, medicine strip, medical report, or physical symptom AND no valid medicine/symptom text was provided.',
+    },
+    inputStatus: {
+      type: Type.STRING,
+      description:
+        'Strictly one of: "VALID" (prescription, medicine strip/box, lab report, or typed/spoken medicine names), "WRONG_TAB_SYMPTOM" (uploaded photo shows ONLY a physical symptom like rash, wound, swelling, or redness with NO prescription/medicine strip/medicine names), or "IRRELEVANT" (ALL uploaded photos are non-medical like selfies, group photos, scenery, random objects, or blank pages AND no valid medicine/symptom text was provided).',
+    },
+    skippedPhotoCount: {
+      type: Type.INTEGER,
+      description:
+        'Number of accidental non-medical photos ignored when another valid medical photo or text was also present. 0 if none skipped.',
+    },
+    userMessageEn: {
+      type: Type.STRING,
+      description:
+        'Short plain English guidance message when inputStatus is IRRELEVANT or WRONG_TAB_SYMPTOM. Empty string when VALID.',
+    },
+    userMessageBn: {
+      type: Type.STRING,
+      description:
+        'Short natural Bangla (বাংলা script) guidance message when inputStatus is IRRELEVANT or WRONG_TAB_SYMPTOM. Empty string when VALID.',
     },
     structuredSymptoms: {
       type: Type.OBJECT,
@@ -346,7 +398,19 @@ export function buildExtractionResponseSchema(
           questionsForDoctor: {
             type: Type.ARRAY,
             items: { type: Type.STRING },
-            description: `2-3 practical questions for the doctor written ONLY in ${langName}.`,
+            description: `2-3 practical questions for the doctor written ONLY in ${langName}. Empty array if inputStatus is not VALID.`,
+          },
+          questionsForDoctorEn: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description:
+              '2-4 practical questions for the doctor in plain English. Empty array if inputStatus is not VALID.',
+          },
+          questionsForDoctorBn: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description:
+              'Same 2-4 practical questions for the doctor in natural Bangla (বাংলা script — NEVER English). Empty array if inputStatus is not VALID.',
           },
         },
         required: [
@@ -355,6 +419,18 @@ export function buildExtractionResponseSchema(
           'urgencyLevel',
           'questionsForDoctor',
         ],
+      },
+      questionsForDoctorEn: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description:
+          '2-4 practical medicine/safety questions for the doctor in plain English whenever inputStatus is VALID (even when checking prescriptions, strips, or typed medicine names without symptoms). MUST be empty array [] if inputStatus is IRRELEVANT or WRONG_TAB_SYMPTOM.',
+      },
+      questionsForDoctorBn: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description:
+          'Same 2-4 practical medicine/safety questions for the doctor in natural, clear Bangla (বাংলা script, Nikosh-friendly — NEVER untranslated English). MUST be empty array [] if inputStatus is IRRELEVANT or WRONG_TAB_SYMPTOM.',
       },
       usedProfileContext: {
         type: Type.ARRAY,

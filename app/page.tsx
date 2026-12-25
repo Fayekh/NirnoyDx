@@ -95,7 +95,13 @@ export default function VerifyMedicinePage() {
   );
 
   React.useEffect(() => {
-    if (!auditResult) {
+    if (
+      !auditResult ||
+      auditResult.inputStatus === 'IRRELEVANT' ||
+      auditResult.inputStatus === 'WRONG_TAB_SYMPTOM' ||
+      auditResult.isIrrelevant ||
+      auditResult.isIrrelevantPhoto
+    ) {
       setPageWash('none');
       return;
     }
@@ -108,9 +114,9 @@ export default function VerifyMedicinePage() {
     setPageWash(isDanger ? 'rose' : isCaution ? 'amber' : 'green');
   }, [auditResult, setPageWash]);
 
-  const hasSymptomInput =
-    symptomsText.trim().length > 0 || Boolean(audioBase64);
-  const canVerify = images.length > 0 || hasSymptomInput;
+  const hasTextInput =
+    symptomsText.trim().length >= 3 || Boolean(audioBase64);
+  const canVerify = images.length > 0 || hasTextInput;
 
   const executeVerification = async (overrideProfile?: PatientProfile) => {
     if (!canVerify || isVerifying || isSubmittingRef.current) return;
@@ -208,50 +214,59 @@ export default function VerifyMedicinePage() {
         );
       } else {
         setAuditResult(data);
-        const scanId = `scan-${Date.now()}`;
-        const medList = data.auditedMedicines || data.auditItems || [];
-        const medNames = medList
-          .map(
-            (m: any) =>
-              m.dispensed?.brandName ||
-              m.prescribed?.brandName ||
-              m.canonicalGenericName
-          )
-          .filter(Boolean)
-          .slice(0, 3)
-          .join(' · ');
+        const isIrrelevantResult =
+          data.inputStatus === 'IRRELEVANT' ||
+          data.inputStatus === 'WRONG_TAB_SYMPTOM' ||
+          Boolean(data.isIrrelevant) ||
+          Boolean(data.isIrrelevantPhoto);
 
-        const displayProfileName =
-          effectiveProfile?.name ||
-          (language === 'bn' ? 'প্রেসক্রিপশন যাচাই' : 'Prescription Check');
+        if (!isIrrelevantResult) {
+          const scanId = `scan-${Date.now()}`;
+          const medList = data.auditedMedicines || data.auditItems || [];
+          const medNames = medList
+            .map(
+              (m: any) =>
+                m.dispensed?.brandName ||
+                m.prescribed?.brandName ||
+                m.canonicalGenericName
+            )
+            .filter(Boolean)
+            .slice(0, 3)
+            .join(' · ');
 
-        void saveOfflineVerdict(scanId, displayProfileName, data);
+          const displayProfileName =
+            effectiveProfile?.name ||
+            (language === 'bn' ? 'প্রেসক্রিপশন যাচাই' : 'Prescription Check');
 
-        saveScanToHistory({
-          id: scanId,
-          timestamp: new Date().toISOString(),
-          profileId: effectiveProfile?.id || '',
-          profileName: displayProfileName,
-          mode: data.detectedMode || 'DISPENSING_CHECK',
-          verdict:
-            data.overallSafetyVerdict ||
-            (data.overallStatus === 'DANGER_ALERT'
-              ? 'HIGH_RISK_ALERT'
-              : data.overallStatus === 'CAUTION_NEEDED'
-                ? 'NEEDS_DOCTOR_REVIEW'
-                : 'ALL_CLEAR'),
-          summaryBn:
-            medNames ||
-            data.overallTitleBn ||
-            data.patientSummaryBn ||
-            'ঔষধ যাচাই',
-          summaryEn:
-            medNames ||
-            data.overallTitleEn ||
-            data.patientSummaryEn ||
-            'Medicine verification',
-          medicineCount: medList.length,
-        });
+          void saveOfflineVerdict(scanId, displayProfileName, data);
+
+          saveScanToHistory({
+            id: scanId,
+            timestamp: new Date().toISOString(),
+            profileId: effectiveProfile?.id || '',
+            profileName: displayProfileName,
+            mode:
+              data.verificationMode || data.detectedMode || 'DISPENSING_CHECK',
+            verdict:
+              data.overallSafetyVerdict ||
+              (data.overallStatus === 'DANGER_ALERT'
+                ? 'HIGH_RISK_ALERT'
+                : data.overallStatus === 'CAUTION_NEEDED'
+                  ? 'NEEDS_DOCTOR_REVIEW'
+                  : 'ALL_CLEAR'),
+            summaryBn:
+              medNames ||
+              data.overallTitleBn ||
+              data.patientSummaryBn ||
+              'ঔষধ যাচাই',
+            summaryEn:
+              medNames ||
+              data.overallTitleEn ||
+              data.patientSummaryEn ||
+              'Medicine verification',
+            medicineCount: medList.length,
+          });
+        }
       }
     } catch {
       setVerifyError(
@@ -269,12 +284,6 @@ export default function VerifyMedicinePage() {
 
   const handleRunVerification = async () => {
     if (!canVerify || isVerifying || isSubmittingRef.current) return;
-    // If checking symptoms (without just checking medicines against prescription) and no profile exists, prompt for profile first
-    if (hasSymptomInput && !hasConfiguredProfile) {
-      setPendingVerifyAfterProfile(true);
-      setIsQuickProfileOpen(true);
-      return;
-    }
     await executeVerification();
   };
 
@@ -481,8 +490,8 @@ export default function VerifyMedicinePage() {
               <div className="space-y-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#E4EAE6] shadow-2xs">
                 <p className="block text-[13px] font-semibold tracking-tight text-[#111815]">
                   {language === 'bn'
-                    ? 'আপনার লক্ষণের সাথে ঔষধ মেলান'
-                    : 'Match the medicines with your symptoms'}
+                    ? 'ঔষধের নাম বা লক্ষণ লিখুন (ছবি ছাড়াও যাচাই করা যাবে)'
+                    : 'Type medicine names or symptoms (works with or without photos)'}
                 </p>
 
                 <VoiceSymptomBar
@@ -497,8 +506,8 @@ export default function VerifyMedicinePage() {
                   language={language}
                   placeholder={
                     language === 'bn'
-                      ? 'আপনার লক্ষণ বা ঔষধের নাম বলুন বা লিখুন...'
-                      : 'Write or speak your medicines or symptoms...'
+                      ? 'যেমন: Napa 500mg, Sergel 20mg বা আপনার লক্ষণ লিখুন...'
+                      : 'e.g. Napa 500mg, Sergel 20mg, or your symptoms...'
                   }
                 />
 

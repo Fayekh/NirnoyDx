@@ -724,6 +724,10 @@ export const ClinicalTriageStepZodSchema = z.object({
   isComplete: safeBoolean(false),
   redFlagShortCircuit: safeBoolean(false),
   isIrrelevantPhoto: safeBoolean(false),
+  inputStatus: z.enum(['VALID', 'IRRELEVANT']).catch('VALID'),
+  skippedPhotoCount: safeNumber(0),
+  userMessageEn: safeOptionalString(),
+  userMessageBn: safeOptionalString(),
   extractedPrescriptionMedicines: safeStringArray(),
   doctorDiagnosisOnPad: safeOptionalString(),
   chiefComplaints: z
@@ -786,6 +790,8 @@ export const ClinicalTriageStepZodSchema = z.object({
   symptomPeakTime: safeOptionalString(),
   onsetBucket: safeOptionalString(),
   usedProfileContext: safeStringArray(),
+  questionsForDoctorEn: safeStringArray(),
+  questionsForDoctorBn: safeStringArray(),
 });
 
 export type ValidatedClinicalTriageStep = z.infer<
@@ -799,6 +805,12 @@ export type ValidatedClinicalTriageStep = z.infer<
  */
 export const MultimodalExtractionZodSchema = z.object({
   isIrrelevantPhoto: safeBoolean(false),
+  inputStatus: z
+    .enum(['VALID', 'IRRELEVANT', 'WRONG_TAB_SYMPTOM'])
+    .catch('VALID'),
+  skippedPhotoCount: safeNumber(0),
+  userMessageEn: safeOptionalString(),
+  userMessageBn: safeOptionalString(),
   prescribedDrugs: z
     .array(
       z.object({
@@ -883,6 +895,8 @@ export const MultimodalExtractionZodSchema = z.object({
     })
     .optional()
     .catch(undefined),
+  questionsForDoctorEn: safeStringArray(),
+  questionsForDoctorBn: safeStringArray(),
   usedProfileContext: safeStringArray(),
 });
 

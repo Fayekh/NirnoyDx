@@ -228,6 +228,8 @@ export interface TriageOutputStructured {
   preConsultationSafetyNotesEn: string[];
   preConsultationSafetyNotesBn: string[];
   suggestedPreliminaryWorkup: string[];
+  questionsForDoctorEn?: string[];
+  questionsForDoctorBn?: string[];
 }
 
 export interface TriagePhotoAttachment {
@@ -422,8 +424,16 @@ export interface ClinicalTriageResponsePayload {
   extractedPrescriptionMedicines?: string[];
   doctorDiagnosisOnPad?: string;
   isIrrelevantPhoto?: boolean;
+  isIrrelevant?: boolean;
+  inputStatus?: 'VALID' | 'IRRELEVANT';
+  skippedPhotoCount?: number;
+  userMessageEn?: string;
+  userMessageBn?: string;
   irrelevantPhotoWarningEn?: string;
   irrelevantPhotoWarningBn?: string;
+  questionsForDoctor?: string[];
+  questionsForDoctorEn?: string[];
+  questionsForDoctorBn?: string[];
   usedProfileContext?: string[];
   modelUsed: string;
 }

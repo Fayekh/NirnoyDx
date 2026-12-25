@@ -16,6 +16,10 @@ import {
   buildExtractionResponseSchema,
   resolveUiLanguage,
 } from './ai-prompt-schemas';
+import {
+  extractTextMedicineCandidates,
+} from './verification-guard';
+import { containsBangla } from './medex-normalizer';
 import type {
   VerificationRequestPayload,
   MultimodalExtractionResult,
@@ -199,7 +203,21 @@ Right Rx:
 Decoded prescribedDrugs:
   1) brandNameRaw: "Torad", genericHint: "Ketorolac Tromethamine", strengthRaw: "10 mg", dosageForm: "Tablet", scheduleRaw: "1+0+1", mealTiming: "after_meal", durationRaw: "3 days", visualConfidence: 0.91
   2) brandNameRaw: "Tryptin", genericHint: "Amitriptyline Hydrochloride", strengthRaw: "10 mg", dosageForm: "Tablet", scheduleRaw: "0+0+1", mealTiming: "after_meal", durationRaw: "1 month", visualConfidence: 0.92
-  3) brandNameRaw: "Maxpro", genericHint: "Esomeprazole", strengthRaw: "20 mg", dosageForm: "Capsule", scheduleRaw: "1+0+1", mealTiming: "before_meal", durationRaw: "15 days", visualConfidence: 0.95`;
+  3) brandNameRaw: "Maxpro", genericHint: "Esomeprazole", strengthRaw: "20 mg", dosageForm: "Capsule", scheduleRaw: "1+0+1", mealTiming: "before_meal", durationRaw: "15 days", visualConfidence: 0.95
+
+================================================================================
+6. STRICT INPUT RELEVANCE GATE, TEXT-ONLY SUPPORT & BILINGUAL DOCTOR QUESTIONS
+================================================================================
+- INPUT RELEVANCE CLASSIFICATION (inputStatus):
+  • "VALID": At least one photo is a prescription, medicine strip/box/bottle, or lab report — OR the user typed/spoke medicine names or clinical text (even with zero photos).
+  • "WRONG_TAB_SYMPTOM": The uploaded photo(s) show ONLY a physical body symptom (e.g., skin rash, wound, swelling, eye redness) with NO prescription, NO medicine strip/box, NO lab report, and NO typed medicine names. Set prescribedDrugs = [], dispensedStrips = [], labBiomarkers = [], questionsForDoctorEn = [], questionsForDoctorBn = [], and explain clearly in userMessageEn and userMessageBn to switch to Check-Up.
+  • "IRRELEVANT": ALL uploaded photos are non-medical (selfies, group photos, scenery, food, pets, furniture, random objects, blank pages) AND no valid medicine or symptom text was provided. Set isIrrelevantPhoto = true, prescribedDrugs = [], dispensedStrips = [], labBiomarkers = [], questionsForDoctorEn = [], questionsForDoctorBn = [], and provide helpful retry guidance in userMessageEn and userMessageBn.
+  • MIXED PHOTOS: If the user uploaded both a valid prescription/strip/lab photo AND accidental non-medical photo(s), ignore the non-medical photo(s), process ONLY the valid medical photo(s), set inputStatus = "VALID", and set skippedPhotoCount to the exact number of non-medical photos ignored.
+- TEXT-ONLY INPUTS (zero photos):
+  • When zero photos are attached and the user typed medicine names (with or without strengths, e.g., "Napa, Sergel 20mg" or "Rolac and Amlodipine"), extract every typed medicine cleanly into prescribedDrugs.
+- BILINGUAL DOCTOR QUESTIONS (ALWAYS BOTH EN AND BN WHEN VALID):
+  • Whenever inputStatus is "VALID", ALWAYS return BOTH questionsForDoctorEn (2–4 concise plain English questions tailored to the actual medicines/warnings) AND questionsForDoctorBn (the exact same 2–4 questions written in natural, clear Bangla script — NEVER untranslated English).
+  • Whenever inputStatus is "IRRELEVANT" or "WRONG_TAB_SYMPTOM", ALWAYS return empty arrays [] for both questionsForDoctorEn and questionsForDoctorBn.`;
 
 const BANGLA_DIGIT_MAP: Record<string, string> = {
   '০': '0',
@@ -721,7 +739,31 @@ function buildFallbackExtraction(
   const text = (payload.symptomText || '').trim();
   const textDrugs = extractDrugsFromSymptomText(text);
 
-  // If the user uploaded images and no text drugs were found, return empty arrays so the audit engine
+  // Supplement with general text medicine candidates if user typed medicine names (TEXT_ONLY)
+  if (text.length >= 3 && (!payload.images || payload.images.length === 0)) {
+    const existingKeys = new Set(
+      textDrugs.map((d) => d.brandNameRaw.toLowerCase())
+    );
+    const candidates = extractTextMedicineCandidates(text);
+    for (const cand of candidates) {
+      if (!existingKeys.has(cand.brandName.toLowerCase())) {
+        existingKeys.add(cand.brandName.toLowerCase());
+        textDrugs.push(
+          normalizeExtractedDrugFields({
+            brandNameRaw: cand.brandName,
+            strengthRaw: cand.strength || '',
+            dosageForm: 'Tablet',
+            scheduleRaw: '1+0+1',
+            mealTiming: 'after_meal',
+            durationRaw: 'চিকিৎসকের পরামর্শ অনুযায়ী',
+            visualConfidence: 0.9,
+          })
+        );
+      }
+    }
+  }
+
+  // If the user uploaded images and no text drugs were found, return IRRELEVANT so the hard-stop
   // honestly asks for a clearer photo or retry rather than displaying fake demo medicines.
   if (payload.images && payload.images.length > 0 && textDrugs.length === 0) {
     return {
@@ -736,6 +778,11 @@ function buildFallbackExtraction(
               .filter(Boolean)
           : [],
       },
+      inputStatus: 'IRRELEVANT',
+      isIrrelevantPhoto: true,
+      skippedPhotoCount: payload.images.length,
+      questionsForDoctorEn: [],
+      questionsForDoctorBn: [],
       modelUsed: reasonModelLabel,
       imagesAnalyzed: payload.images.length,
     };
@@ -752,6 +799,9 @@ function buildFallbackExtraction(
           .map((s) => s.trim())
           .filter(Boolean),
       },
+      inputStatus: 'VALID',
+      isIrrelevantPhoto: false,
+      skippedPhotoCount: 0,
       modelUsed: reasonModelLabel,
       imagesAnalyzed: (payload.images || []).length,
     };
@@ -880,11 +930,13 @@ export async function extractMultimodalMedicalData(
   // dynamic patient profile and symptom text appear strictly at the end.
   const outputLanguageDirective =
     uiLang === 'bn'
-      ? 'Write all patient-facing notes, explanations, and doctor questions ONLY in natural Bangla (বাংলা).'
-      : 'Write all patient-facing notes, explanations, and doctor questions ONLY in plain English.';
+      ? 'Write patient-facing notes and explanations in natural Bangla (বাংলা). ALWAYS fill BOTH questionsForDoctorEn (plain English) and questionsForDoctorBn (natural Bangla script) when inputStatus is VALID.'
+      : 'Write patient-facing notes and explanations in plain English. ALWAYS fill BOTH questionsForDoctorEn (plain English) and questionsForDoctorBn (natural Bangla script) when inputStatus is VALID.';
 
+  const photoCount = (payload.images || []).length;
   const promptText = `${outputLanguageDirective}
-Extract all readable medicines from any prescription pad or physical strip/box${extractOnly ? '' : ', plus any lab values and triage guidance when symptoms or lab reports are present'}. Never guess half-cut or blurry items; mark them unclear while extracting all legible medicines.
+Uploaded photo count: ${photoCount}.
+${photoCount === 0 ? 'TEXT-ONLY MODE: Extract every medicine name (and optional strength) mentioned in Query Text into prescribedDrugs, and check against PATIENT CONTEXT.' : `Classify relevance strictly via inputStatus ("VALID", "WRONG_TAB_SYMPTOM", or "IRRELEVANT"). If some photos are medical and some are non-medical, ignore the non-medical ones and set skippedPhotoCount. Extract all readable medicines from any prescription pad or physical strip/box${extractOnly ? '' : ', plus any lab values and triage guidance when symptoms or lab reports are present'}. Never guess half-cut or blurry items; mark them unclear while extracting all legible medicines.`}
 
 PATIENT CONTEXT:
 - Name: ${payload.profile.name}, Age: ${payload.profile.age}, Gender: ${payload.profile.gender}
@@ -961,6 +1013,37 @@ PATIENT CONTEXT:
         })
       : [];
 
+    const topQuestionsEn = Array.isArray(parsed.questionsForDoctorEn)
+      ? parsed.questionsForDoctorEn.filter((q) => !containsBangla(q))
+      : [];
+    const topQuestionsBn = Array.isArray(parsed.questionsForDoctorBn)
+      ? parsed.questionsForDoctorBn.filter((q) => containsBangla(q))
+      : [];
+
+    const triageRawQEn = parsed.triage
+      ? [
+          ...(parsed.triage.questionsForDoctorEn || []),
+          ...(parsed.triage.questionsForDoctor || []).filter(
+            (q) => !containsBangla(q)
+          ),
+        ]
+      : [];
+    const triageRawQBn = parsed.triage
+      ? [
+          ...(parsed.triage.questionsForDoctorBn || []).filter((q) =>
+            containsBangla(q)
+          ),
+          ...(parsed.triage.questionsForDoctor || []).filter((q) =>
+            containsBangla(q)
+          ),
+        ]
+      : [];
+
+    const mergedQuestionsEn =
+      topQuestionsEn.length > 0 ? topQuestionsEn : triageRawQEn;
+    const mergedQuestionsBn =
+      topQuestionsBn.length > 0 ? topQuestionsBn : triageRawQBn;
+
     const mappedTriage = parsed.triage
       ? {
           possibleConditionCategories: (
@@ -1002,37 +1085,24 @@ PATIENT CONTEXT:
                 parsed.triage.recommendedSpecialist ||
                 'Internal Medicine Specialist',
           urgencyLevel: parsed.triage.urgencyLevel,
-          questionsForDoctorBn:
-            uiLang === 'bn'
-              ? parsed.triage.questionsForDoctor.length > 0
-                ? parsed.triage.questionsForDoctor
-                : parsed.triage.questionsForDoctorBn
-              : parsed.triage.questionsForDoctorBn.length > 0
-                ? parsed.triage.questionsForDoctorBn
-                : parsed.triage.questionsForDoctor,
-          questionsForDoctorEn:
-            uiLang === 'en'
-              ? parsed.triage.questionsForDoctor.length > 0
-                ? parsed.triage.questionsForDoctor
-                : parsed.triage.questionsForDoctorEn
-              : parsed.triage.questionsForDoctorEn.length > 0
-                ? parsed.triage.questionsForDoctorEn
-                : parsed.triage.questionsForDoctor,
+          questionsForDoctorBn: mergedQuestionsBn,
+          questionsForDoctorEn: mergedQuestionsEn,
         }
       : undefined;
 
-    const isIrrelevantPhoto = Boolean(
-      parsed.isIrrelevantPhoto &&
-        prescribedDrugs.length === 0 &&
-        dispensedStrips.length === 0 &&
-        mappedLabBiomarkers.length === 0
-    );
+    const parsedInputStatus =
+      parsed.inputStatus === 'WRONG_TAB_SYMPTOM'
+        ? 'WRONG_TAB_SYMPTOM'
+        : parsed.inputStatus === 'IRRELEVANT' || parsed.isIrrelevantPhoto
+          ? 'IRRELEVANT'
+          : 'VALID';
 
     // If Gemini didn't extract prescribedDrugs from text when user explicitly typed medicine names, merge them
     if (
       prescribedDrugs.length === 0 &&
       dispensedStrips.length === 0 &&
-      payload.symptomText
+      payload.symptomText &&
+      payload.symptomText.trim().length >= 3
     ) {
       const textExtracted = extractDrugsFromSymptomText(payload.symptomText);
       if (textExtracted.length > 0) {
@@ -1040,28 +1110,54 @@ PATIENT CONTEXT:
       }
     }
 
+    const hasValidMedicalData =
+      prescribedDrugs.length > 0 ||
+      dispensedStrips.length > 0 ||
+      mappedLabBiomarkers.length > 0 ||
+      Boolean(payload.symptomText && payload.symptomText.trim().length >= 3 && photoCount === 0);
+
+    const finalInputStatus = hasValidMedicalData
+      ? 'VALID'
+      : parsedInputStatus;
+
+    const isIrrelevantPhoto = finalInputStatus !== 'VALID';
+    const rawSkipped = Math.max(
+      0,
+      Math.min(photoCount, Math.floor(Number(parsed.skippedPhotoCount) || 0))
+    );
+
     return {
-      prescribedDrugs,
-      dispensedStrips,
-      labBiomarkers: mappedLabBiomarkers,
+      prescribedDrugs: isIrrelevantPhoto ? [] : prescribedDrugs,
+      dispensedStrips: isIrrelevantPhoto ? [] : dispensedStrips,
+      labBiomarkers: isIrrelevantPhoto ? [] : mappedLabBiomarkers,
       structuredSymptoms: {
-        normalizedSymptoms: Array.isArray(
-          parsed.structuredSymptoms?.normalizedSymptoms
-        )
-          ? parsed.structuredSymptoms.normalizedSymptoms
-          : [],
-        voiceTranscriptBangla:
-          parsed.structuredSymptoms?.voiceTranscriptBangla || undefined,
-        doctorDiagnosisOnPad:
-          parsed.structuredSymptoms?.doctorDiagnosisOnPad || undefined,
+        normalizedSymptoms: isIrrelevantPhoto
+          ? []
+          : Array.isArray(parsed.structuredSymptoms?.normalizedSymptoms)
+            ? parsed.structuredSymptoms.normalizedSymptoms
+            : [],
+        voiceTranscriptBangla: isIrrelevantPhoto
+          ? undefined
+          : parsed.structuredSymptoms?.voiceTranscriptBangla || undefined,
+        doctorDiagnosisOnPad: isIrrelevantPhoto
+          ? undefined
+          : parsed.structuredSymptoms?.doctorDiagnosisOnPad || undefined,
       },
-      triage: mappedTriage,
+      triage: isIrrelevantPhoto ? undefined : mappedTriage,
+      inputStatus: finalInputStatus,
+      skippedPhotoCount: isIrrelevantPhoto ? photoCount : rawSkipped,
+      userMessageEn: parsed.userMessageEn || undefined,
+      userMessageBn: parsed.userMessageBn || undefined,
+      questionsForDoctorEn: isIrrelevantPhoto ? [] : mergedQuestionsEn,
+      questionsForDoctorBn: isIrrelevantPhoto ? [] : mergedQuestionsBn,
       isIrrelevantPhoto,
-      usedProfileContext: Array.isArray(parsed.usedProfileContext)
-        ? parsed.usedProfileContext
-        : [],
+      usedProfileContext: isIrrelevantPhoto
+        ? []
+        : Array.isArray(parsed.usedProfileContext)
+          ? parsed.usedProfileContext
+          : [],
       modelUsed,
-      imagesAnalyzed: (payload.images || []).length,
+      imagesAnalyzed: photoCount,
     };
   } catch {
     return buildFallbackExtraction(payload, defaultPrimaryModel);
