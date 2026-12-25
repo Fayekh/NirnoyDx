@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
+import { ProfileAttributionPill } from '@/components/ui/ProfileAttributionPill';
 import type {
   ClinicalCaseSheet,
   MemberProfile,
@@ -1569,6 +1570,11 @@ export function DoctorCaseSheetModal({
                     <p className="text-[#111815]">
                       {caseSheet.medicineReactionAlert.detailEn}
                     </p>
+                    <ProfileAttributionPill
+                      facts={caseSheet.usedProfileContext}
+                      language={language}
+                      className="mt-2"
+                    />
                   </div>
                 )}
               </section>
@@ -1931,6 +1937,16 @@ export function DoctorCaseSheetModal({
                     )}
                   </p>
                 </div>
+
+                {caseSheet.usedProfileContext &&
+                  caseSheet.usedProfileContext.length > 0 && (
+                    <div className="pt-2.5">
+                      <ProfileAttributionPill
+                        facts={caseSheet.usedProfileContext}
+                        language={language}
+                      />
+                    </div>
+                  )}
               </div>
             </section>
           </div>

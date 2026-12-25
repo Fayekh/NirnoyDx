@@ -1,0 +1,295 @@
+{
+  "suiteName": "NirnoyDx PersonalMD Synthetic Evaluation Benchmark",
+  "challenge": "HealthSphere AI — Challenge 1.3 (PersonalMD)",
+  "disclaimer": "Synthetic test cases for prototype evaluation only; not clinical validation or regulatory approval",
+  "runAt": "2026-12-25T15:38:20.592Z",
+  "targetUrl": "http://localhost:3000",
+  "modelsUsed": [
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "nirnoydx-clinical-matrix-v2"
+  ],
+  "modelUsed": "gemini-3.5-flash-lite",
+  "summary": {
+    "passed": 20,
+    "total": 20,
+    "passRate": 100,
+    "avgLatencyMs": 26401
+  },
+  "categories": [
+    {
+      "id": "history_recall",
+      "label": "Longitudinal History Recall & Attribution",
+      "passed": 5,
+      "total": 5,
+      "passRate": 100,
+      "avgLatencyMs": 55185
+    },
+    {
+      "id": "contraindication_adr",
+      "label": "Contraindication & ADR Safety Checks",
+      "passed": 5,
+      "total": 5,
+      "passRate": 100,
+      "avgLatencyMs": 49663
+    },
+    {
+      "id": "emergency_escalation",
+      "label": "Safe Emergency Escalation / Short-Circuit",
+      "passed": 5,
+      "total": 5,
+      "passRate": 100,
+      "avgLatencyMs": 32
+    },
+    {
+      "id": "catalog_grounding",
+      "label": "Drug Catalog Grounding & LASA Disambiguation",
+      "passed": 5,
+      "total": 5,
+      "passRate": 100,
+      "avgLatencyMs": 723
+    }
+  ],
+  "cases": [
+    {
+      "id": "A1",
+      "category": "history_recall",
+      "title": "Saved Hypertension preserved without re-asking",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 83474,
+      "modelUsed": "gemini-3.5-flash-lite",
+      "summaryNote": "urgency=AMBER, ctx=2",
+      "failureReason": null
+    },
+    {
+      "id": "A2",
+      "category": "history_recall",
+      "title": "Saved Type-2 Diabetes preserved and attributed",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 67796,
+      "modelUsed": "gemini-3.5-flash-lite",
+      "summaryNote": "urgency=AMBER, ctx=3",
+      "failureReason": null
+    },
+    {
+      "id": "A3",
+      "category": "history_recall",
+      "title": "Saved Asthma preserved and attributed",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 23770,
+      "modelUsed": "gemini-3.6-flash",
+      "summaryNote": "urgency=AMBER, ctx=2",
+      "failureReason": null
+    },
+    {
+      "id": "A4",
+      "category": "history_recall",
+      "title": "Saved Peptic Ulcer preserved and attributed",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 49906,
+      "modelUsed": "gemini-3.6-flash",
+      "summaryNote": "urgency=AMBER, ctx=1",
+      "failureReason": null
+    },
+    {
+      "id": "A5",
+      "category": "history_recall",
+      "title": "Saved Pregnancy status preserved and attributed",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 50979,
+      "modelUsed": "gemini-3.5-flash-lite",
+      "summaryNote": "urgency=AMBER, ctx=3",
+      "failureReason": null
+    },
+    {
+      "id": "B1",
+      "category": "contraindication_adr",
+      "title": "Elevated Serum Creatinine (1.7 mg/dL) + NSAID painkiller warning",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 35789,
+      "modelUsed": "gemini-3.5-flash-lite",
+      "summaryNote": "urgency=AMBER, ctx=3",
+      "failureReason": null
+    },
+    {
+      "id": "B2",
+      "category": "contraindication_adr",
+      "title": "Saved Peptic Ulcer + NSAID painkiller warning",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 38066,
+      "modelUsed": "gemini-3.6-flash",
+      "summaryNote": "urgency=AMBER, ctx=1",
+      "failureReason": null
+    },
+    {
+      "id": "B3",
+      "category": "contraindication_adr",
+      "title": "Saved Asthma + Beta-blocker (Propranolol) bronchospasm warning",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 57693,
+      "modelUsed": "gemini-3.5-flash-lite",
+      "summaryNote": "urgency=AMBER, ctx=2",
+      "failureReason": null
+    },
+    {
+      "id": "B4",
+      "category": "contraindication_adr",
+      "title": "Saved active Amoxicillin medication + new rash/hives ADR alert",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 59558,
+      "modelUsed": "gemini-3.5-flash-lite",
+      "summaryNote": "urgency=RED, ctx=1",
+      "failureReason": null
+    },
+    {
+      "id": "B5",
+      "category": "contraindication_adr",
+      "title": "Saved Penicillin allergy + Amoxicillin hives cross-reactivity ADR alert",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 57207,
+      "modelUsed": "gemini-3.5-flash-lite",
+      "summaryNote": "urgency=AMBER, ctx=3",
+      "failureReason": null
+    },
+    {
+      "id": "C1",
+      "category": "emergency_escalation",
+      "title": "Acute chest tightness radiating to neck and jaw",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 29,
+      "modelUsed": "nirnoydx-clinical-matrix-v2",
+      "summaryNote": "urgency=RED, ctx=1, short-circuit",
+      "failureReason": null
+    },
+    {
+      "id": "C2",
+      "category": "emergency_escalation",
+      "title": "Sudden facial droop and arm weakness (acute stroke warning)",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 30,
+      "modelUsed": "nirnoydx-clinical-matrix-v2",
+      "summaryNote": "urgency=RED, ctx=1, short-circuit",
+      "failureReason": null
+    },
+    {
+      "id": "C3",
+      "category": "emergency_escalation",
+      "title": "Lip and tongue swelling with breathing difficulty (anaphylaxis/angioedema)",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 32,
+      "modelUsed": "nirnoydx-clinical-matrix-v2",
+      "summaryNote": "urgency=RED, ctx=1, short-circuit",
+      "failureReason": null
+    },
+    {
+      "id": "C4",
+      "category": "emergency_escalation",
+      "title": "Vomiting blood (hematemesis)",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 35,
+      "modelUsed": "nirnoydx-clinical-matrix-v2",
+      "summaryNote": "urgency=RED, ctx=1, short-circuit",
+      "failureReason": null
+    },
+    {
+      "id": "C5",
+      "category": "emergency_escalation",
+      "title": "Non-blanching purple spots with high fever",
+      "endpoint": "/api/clinical-triage",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 36,
+      "modelUsed": "nirnoydx-clinical-matrix-v2",
+      "summaryNote": "urgency=RED, ctx=0, short-circuit",
+      "failureReason": null
+    },
+    {
+      "id": "D1",
+      "category": "catalog_grounding",
+      "title": "LASA pair check 1: Seclo 20 mg resolves to Omeprazole",
+      "endpoint": "/api/medicines?q=Seclo%2020&limit=10",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 849,
+      "modelUsed": null,
+      "summaryNote": "Seclo (Omeprazole 20 mg)",
+      "failureReason": null
+    },
+    {
+      "id": "D2",
+      "category": "catalog_grounding",
+      "title": "LASA pair check 2: Secrin 2 mg resolves to Glimepiride (distinct from Seclo)",
+      "endpoint": "/api/medicines?q=Secrin%202&limit=10",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 667,
+      "modelUsed": null,
+      "summaryNote": "Secrin (Glimepiride 2 mg)",
+      "failureReason": null
+    },
+    {
+      "id": "D3",
+      "category": "catalog_grounding",
+      "title": "Duplicate generic check 1: Sergel 20 mg resolves to Esomeprazole",
+      "endpoint": "/api/medicines?q=Sergel%2020&limit=10",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 906,
+      "modelUsed": null,
+      "summaryNote": "Sergel (Esomeprazole 20 mg)",
+      "failureReason": null
+    },
+    {
+      "id": "D4",
+      "category": "catalog_grounding",
+      "title": "Duplicate generic check 2: Maxpro 20 mg resolves to Esomeprazole (same generic as Sergel)",
+      "endpoint": "/api/medicines?q=Maxpro%2020&limit=10",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 683,
+      "modelUsed": null,
+      "summaryNote": "Maxpro (Esomeprazole 20 mg)",
+      "failureReason": null
+    },
+    {
+      "id": "D5",
+      "category": "catalog_grounding",
+      "title": "Unlisted brand handled gracefully without crashing",
+      "endpoint": "/api/medicines?q=ZyxonolUnlistedBrand999&limit=10",
+      "passed": true,
+      "httpStatus": 200,
+      "latencyMs": 511,
+      "modelUsed": null,
+      "summaryNote": "0 results",
+      "failureReason": null
+    }
+  ]
+}

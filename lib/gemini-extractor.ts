@@ -1057,6 +1057,9 @@ PATIENT CONTEXT:
       },
       triage: mappedTriage,
       isIrrelevantPhoto,
+      usedProfileContext: Array.isArray(parsed.usedProfileContext)
+        ? parsed.usedProfileContext
+        : [],
       modelUsed,
       imagesAnalyzed: (payload.images || []).length,
     };

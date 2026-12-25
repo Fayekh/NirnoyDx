@@ -385,6 +385,7 @@ export function normalizeToMemberProfile(
     isProfileConfigured: Boolean(raw?.isProfileConfigured),
     baselineLabNotes,
     healthNotes: baselineLabNotes,
+    isSampleProfile: Boolean(raw?.isSampleProfile),
     backgroundVault: mergedVault,
   };
 }
@@ -1718,18 +1719,52 @@ export function evaluateMedicineReactionRisk(params: {
   );
 
   const explicitDrugTriggerInText =
-    /after taking|after medicine|antibiotic|painkiller|ঔষধ খাওয়ার পর|ওষুধ খাওয়ার পর/i.test(
+    /after taking|after medicine|antibiotic|painkiller|amoxicillin|penicillin|moxacil|fimoxyl|augmentin|ঔষধ খাওয়ার পর|ওষুধ খাওয়ার পর/i.test(
       combined
     );
 
-  if (candidateMeds.length === 0 && !explicitDrugTriggerInText) {
+  const matchedSavedAllergies = (params.memberProfile.allergies || []).filter(
+    (allergy) => {
+      const a = allergy.toLowerCase();
+      if (!a) return false;
+      if (combined.includes(a.split('(')[0].trim())) return true;
+      if (
+        /penicillin/i.test(a) &&
+        /amoxicillin|ampicillin|penicillin|moxacil|fimoxyl|augmentin|flucloxacillin/i.test(
+          `${combined} ${candidateMeds.join(' ').toLowerCase()}`
+        )
+      ) {
+        return true;
+      }
+      if (
+        /nsaid|aspirin/i.test(a) &&
+        /nsaid|ibuprofen|naproxen|diclofenac|ketorolac|aspirin|torad|rolac/i.test(
+          `${combined} ${candidateMeds.join(' ').toLowerCase()}`
+        )
+      ) {
+        return true;
+      }
+      return false;
+    }
+  );
+
+  if (
+    candidateMeds.length === 0 &&
+    matchedSavedAllergies.length === 0 &&
+    !explicitDrugTriggerInText
+  ) {
     return null;
   }
 
-  const culpritList =
-    candidateMeds.length > 0
-      ? candidateMeds.slice(0, 4)
-      : ['Recently taken medicine'];
+  const culpritList = Array.from(
+    new Set([
+      ...candidateMeds.slice(0, 4),
+      ...matchedSavedAllergies.map((a) => `Saved allergy: ${a}`),
+    ])
+  );
+  if (culpritList.length === 0) {
+    culpritList.push('Recently taken medicine');
+  }
   const medsJoined = culpritList.join(', ');
 
   if (hasAngioedemaOrAirwaySwelling) {
@@ -1778,14 +1813,16 @@ export function detectRedFlagShortCircuit(
     return true;
   }
 
-  // 1. Severe or crushing chest pain / radiation to jaw or left arm / sweating
+  // 1. Severe or crushing chest pain / tightness radiating to jaw, neck, or left arm / sweating
   if (
     (/chest|বুক/i.test(s) &&
-      /severe|crushing|left arm|jaw|sweat|বাম হাত|চোয়াল|ঘাম|তীব্র|প্রচন্ড|প্রচণ্ড/i.test(
+      /severe|crushing|left arm|jaw|neck|sweat|বাম হাত|চোয়াল|ঘাড়|ঘাম|তীব্র|প্রচন্ড|প্রচণ্ড/i.test(
         s
       )) ||
     (hpi.painAnalysis?.site?.toLowerCase().includes('chest') &&
       (hpi.painAnalysis?.radiation?.toLowerCase().includes('left arm') ||
+        hpi.painAnalysis?.radiation?.toLowerCase().includes('jaw') ||
+        hpi.painAnalysis?.radiation?.toLowerCase().includes('neck') ||
         hpi.painAnalysis?.severity?.toLowerCase().includes('severe')))
   ) {
     return true;
@@ -1802,7 +1839,7 @@ export function detectRedFlagShortCircuit(
 
   // 3. Stroke / Sudden hemiparesis / slurred speech / facial droop + arm weakness
   if (
-    /stroke|slurred speech|hemiparesis|one side weak|paralysis|facial droop|face droop|facial weakness|arm drift|কথা জড়িয়ে|এক পাশ অবশ|মুখ বেঁকে|স্ট্রোক/i.test(
+    /stroke|slurred speech|hemiparesis|one side weak|paralysis|facial droop|face droop|facial weakness|arm drift|arm weakness|কথা জড়িয়ে|এক পাশ অবশ|মুখ বেঁকে|স্ট্রোক/i.test(
       s
     )
   ) {
@@ -1830,6 +1867,15 @@ export function detectRedFlagShortCircuit(
 
   // 6. Altered consciousness / syncope
   if (/unconscious|fainted|unresponsive|অজ্ঞান|সংজ্ঞাহীন/i.test(s)) {
+    return true;
+  }
+
+  // 7. Non-blanching purple spots / petechial rash with high fever (meningococcemia / severe dengue hemorrhagic risk)
+  if (
+    /non-blanching|non blanching|petechia|purpura|meningit/i.test(s) ||
+    (/purple spot|বেগুনি দাগ|রক্তজমাট দাগ/i.test(s) &&
+      /fever|জ্বর|high temp|102|103|104/i.test(s))
+  ) {
     return true;
   }
 
@@ -4313,20 +4359,64 @@ export function generateTriageAndCaseSheet(
     safetyBn.push(medicineReactionAlert.detailBn);
   }
 
-  const hasNsaidRisk =
-    profile.conditions.some((c) =>
-      /gastric|pud|kidney|ckd|asthma/i.test(c)
-    ) ||
-    profile.allergies.some((a) => /nsaid|aspirin/i.test(a)) ||
-    /creatinine/i.test(labNotesLower) ||
-    isBiliaryOrGallbladder;
+  const nsaidRiskFacts: string[] = [];
+  profile.conditions.forEach((c) => {
+    if (/gastric|pud|peptic|ulcer|kidney|ckd|asthma/i.test(c)) {
+      nsaidRiskFacts.push(c);
+    }
+  });
+  profile.allergies.forEach((a) => {
+    if (/nsaid|aspirin/i.test(a)) {
+      nsaidRiskFacts.push(`Allergy: ${a}`);
+    }
+  });
+  if (/creatinine/i.test(labNotesLower) && profile.baselineLabNotes?.trim()) {
+    nsaidRiskFacts.push(profile.baselineLabNotes.trim());
+  }
+
+  const hasNsaidRisk = nsaidRiskFacts.length > 0 || isBiliaryOrGallbladder;
+  const statementMentionsNsaid =
+    /nsaid|ibuprofen|naproxen|diclofenac|ketorolac|torad|rolac|voltalin|aceclofenac|painkiller|ব্যথার ঔষধ/i.test(
+      `${statement} ${(hpi.episodeSelfMedication || []).join(' ')}`
+    );
 
   if (hasNsaidRisk) {
+    const reasonSuffixEn =
+      nsaidRiskFacts.length > 0
+        ? ` Because your saved profile lists ${nsaidRiskFacts.join(' and ')},`
+        : '';
+    const reasonSuffixBn =
+      nsaidRiskFacts.length > 0
+        ? ` আপনার সংরক্ষিত প্রোফাইলে ${nsaidRiskFacts.join(' ও ')} উল্লেখ থাকায়,`
+        : '';
     safetyEn.push(
-      'Do NOT take over-the-counter NSAID painkillers (such as Torad/Ketorolac, Rolac, Voltalin/Diclofenac, or Naproxen) as they can worsen gastric ulceration or kidney function.'
+      `${
+        statementMentionsNsaid ? 'NSAID Safety Warning:' : 'Painkiller Caution:'
+      }${reasonSuffixEn} do NOT take over-the-counter NSAID painkillers (such as Ibuprofen, Naproxen, Diclofenac/Voltalin, or Ketorolac/Torad/Rolac) as they can worsen stomach ulcers, kidney strain, or airway symptoms.`
     );
     safetyBn.push(
-      'ডাক্তারের পরামর্শ ছাড়া ব্যথার ঔষধ (যেমন Torad/Ketorolac, Rolac, Voltalin বা Naproxen) খাবেন না—এতে গ্যাস্ট্রিক আলসার বা কিডনির ঝুঁকি বাড়তে পারে।'
+      `${
+        statementMentionsNsaid ? 'ব্যথার ঔষধ সতর্কতা:' : ''
+      }${reasonSuffixBn} ডাক্তারের পরামর্শ ছাড়া NSAID ব্যথার ঔষধ (যেমন Ibuprofen, Naproxen, Diclofenac বা Torad/Ketorolac) খাবেন না—এতে গ্যাস্ট্রিক আলসার বা কিডনির ঝুঁকি বাড়তে পারে।`.trim()
+    );
+  }
+
+  const savedAsthmaCondition = profile.conditions.find((c) =>
+    /asthma|copd/i.test(c)
+  );
+  const mentionsBetaBlocker =
+    /beta[- ]?blocker|propranolol|indever|atenolol|metoprolol|bisoprolol|carvedilol|nebivolol|timolol/i.test(
+      `${statement} ${(hpi.episodeSelfMedication || []).join(' ')} ${(
+        profile.regularMedications || []
+      ).join(' ')}`
+    );
+
+  if (savedAsthmaCondition && mentionsBetaBlocker) {
+    safetyEn.push(
+      `Beta-Blocker Safety Alert: Your saved profile lists ${savedAsthmaCondition}. Beta-blockers (such as Propranolol/Indever or Atenolol) can trigger airway tightening (bronchospasm) — confirm a safer alternative with your doctor before taking.`
+    );
+    safetyBn.push(
+      `বিটা-ব্লকার সতর্কতা: আপনার প্রোফাইলে ${savedAsthmaCondition} উল্লেখ আছে। বিটা-ব্লকার জাতীয় ঔষধ (যেমন Propranolol/Indever বা Atenolol) শ্বাসকষ্ট বাড়িয়ে দিতে পারে—গ্রহণ করার আগে অবশ্যই ডাক্তারের সাথে নিরাপদ বিকল্প নিশ্চিত করুন।`
     );
   }
 
@@ -4427,6 +4517,23 @@ export function generateTriageAndCaseSheet(
     'en'
   );
 
+  const usedProfileContext = extractUsedProfileContext(
+    profile,
+    [
+      statement,
+      ...safetyEn,
+      medicineReactionAlert?.detailEn || '',
+      hpiProse,
+    ].join(' '),
+    [
+      ...nsaidRiskFacts,
+      ...(savedAsthmaCondition && mentionsBetaBlocker
+        ? [savedAsthmaCondition]
+        : []),
+      ...(profile.isPregnantOrBreastfeeding ? ['Pregnancy / Lactation'] : []),
+    ]
+  );
+
   return {
     id,
     shareCode,
@@ -4450,7 +4557,65 @@ export function generateTriageAndCaseSheet(
         : undefined,
     doctorDiagnosisOnPad,
     medicineReactionAlert: medicineReactionAlert || null,
+    usedProfileContext:
+      usedProfileContext.length > 0 ? usedProfileContext : undefined,
   };
+}
+
+/**
+ * Extracts exact, human-readable saved profile facts (chronic conditions, allergies,
+ * saved lab notes, daily medicines, pregnancy) that informed a personalized check-up
+ * or safety warning, prioritizing facts directly referenced in the current encounter.
+ */
+export function extractUsedProfileContext(
+  profile: MemberProfile,
+  contextText = '',
+  priorityFacts: string[] = []
+): string[] {
+  const candidates: string[] = [];
+  const pushClean = (val?: string | null) => {
+    const trimmed = typeof val === 'string' ? val.trim() : '';
+    if (!trimmed || /^none$/i.test(trimmed)) return;
+    candidates.push(trimmed);
+  };
+
+  priorityFacts.forEach(pushClean);
+  (profile.conditions || []).forEach(pushClean);
+  (profile.allergies || []).forEach(pushClean);
+  if (profile.baselineLabNotes?.trim()) {
+    pushClean(profile.baselineLabNotes.trim());
+  }
+  (profile.regularMedications || []).forEach(pushClean);
+  if (profile.isPregnantOrBreastfeeding) {
+    pushClean('Pregnancy / Lactation');
+  }
+
+  const deduped = Array.from(new Set(candidates));
+  if (deduped.length === 0) return [];
+
+  const lowerContext = contextText.toLowerCase();
+  const priorityLower = new Set(priorityFacts.map((f) => f.trim().toLowerCase()));
+
+  const scored = deduped.map((fact, idx) => {
+    const lower = fact.toLowerCase();
+    const coreToken = lower.split(/[(:]/)[0].trim();
+    const isPriority = priorityLower.has(lower);
+    const isMentioned =
+      Boolean(coreToken && coreToken.length >= 3 && lowerContext.includes(coreToken)) ||
+      (lower.includes('creatinine') && /creatinine|kidney|renal|nsaid/i.test(lowerContext)) ||
+      (lower.includes('ulcer') && /ulcer|gastric|nsaid|stomach/i.test(lowerContext)) ||
+      (lower.includes('asthma') && /asthma|wheez|breath|beta|nsaid/i.test(lowerContext)) ||
+      (lower.includes('penicillin') && /penicillin|amoxicillin|rash|hives|allergy/i.test(lowerContext));
+
+    return {
+      fact,
+      score: (isPriority ? 10 : 0) + (isMentioned ? 5 : 0),
+      idx,
+    };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+  return scored.slice(0, 6).map((s) => s.fact);
 }
 
 /**
@@ -4593,6 +4758,11 @@ export function runDeterministicAdaptiveTriageStep(
       )
     : null;
 
+  const usedProfileContext =
+    caseSheet?.usedProfileContext && caseSheet.usedProfileContext.length > 0
+      ? caseSheet.usedProfileContext
+      : extractUsedProfileContext(workingProfile, statementText);
+
   return {
     isComplete,
     currentRound: isComplete ? currentRound : nextRoundNumber,
@@ -4609,6 +4779,8 @@ export function runDeterministicAdaptiveTriageStep(
     extractedLabValues:
       baseExtractedLabValues.length > 0 ? baseExtractedLabValues : undefined,
     medicineReactionAlert: medicineReactionAlert || null,
+    usedProfileContext:
+      usedProfileContext.length > 0 ? usedProfileContext : undefined,
     modelUsed: 'nirnoydx-clinical-matrix-v2',
   };
 }
@@ -5275,6 +5447,7 @@ export function caseSheetToClinicalAuditResponse(
     patientSummaryEn: sheet.hpiClinicalProse,
     patientSummaryBn: sheet.triageOutput.urgencyHeadlineBn,
     patientContextUsed: profile as PatientProfile | undefined,
+    usedProfileContext: sheet.usedProfileContext,
     auditItems: [],
     auditedMedicines: [],
     questionsForDoctor: questionsEn,

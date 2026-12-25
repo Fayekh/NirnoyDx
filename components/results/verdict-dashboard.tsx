@@ -19,6 +19,7 @@ import {
   type RadarTargetMedicine,
 } from '@/components/PharmacyRadarDrawer';
 import { DoctorBangladeshSection } from '@/components/triage/DoctorBangladeshSection';
+import { ProfileAttributionPill } from '@/components/ui/ProfileAttributionPill';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import { normalizeDoctorBangladeshCitySlug } from '@/lib/doctor-bangladesh-engine';
 import {
@@ -254,6 +255,11 @@ export function VerdictDashboard({
               <p className="text-[14px] text-[#5C6862] leading-relaxed">
                 {heroSub}
               </p>
+              <ProfileAttributionPill
+                facts={result.usedProfileContext}
+                language={language}
+                className="mt-2"
+              />
             </div>
 
             {/* 3-Segment Horizontal Status Bar */}
@@ -972,15 +978,22 @@ function AuditedMedicineCard({
 
       {/* Contraindication Warnings */}
       {contraindicationAlerts.length > 0 && (
-        <div className="bg-[#FDE2E2]/70 rounded-xl p-3 space-y-1">
-          {contraindicationAlerts.map((alert, i) => (
-            <p
-              key={i}
-              className="text-[12px] font-medium text-[#C53030] leading-snug"
-            >
-              • {sanitizeClinicalText(alert, 190)}
-            </p>
-          ))}
+        <div className="bg-[#FDE2E2]/70 rounded-xl p-3 space-y-2">
+          <div className="space-y-1">
+            {contraindicationAlerts.map((alert, i) => (
+              <p
+                key={i}
+                className="text-[12px] font-medium text-[#C53030] leading-snug"
+              >
+                • {sanitizeClinicalText(alert, 190)}
+              </p>
+            ))}
+          </div>
+          <ProfileAttributionPill
+            facts={item.usedProfileContext}
+            language={language}
+            className="bg-white/90"
+          />
         </div>
       )}
 

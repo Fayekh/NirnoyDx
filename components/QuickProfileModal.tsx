@@ -30,6 +30,11 @@ import { translateClinicalTag } from '@/lib/medex-normalizer';
 import type { PatientProfile } from '@/types/medical';
 import type { DoctorBangladeshCitySlug } from '@/types/clinical-case-sheet';
 import { FloatingModalCloseButton } from '@/components/ui/FloatingModalCloseButton';
+import {
+  SAMPLE_PROFILE_ID,
+  createSampleLongitudinalProfile,
+  isSampleLongitudinalProfile,
+} from '@/lib/sample-profile';
 import { cn } from '@/lib/utils';
 
 const QUICK_CONDITIONS = [
@@ -401,9 +406,16 @@ export function QuickProfileModal({
                         {initial}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[15px] font-bold text-[#111815] truncate">
-                          {p.name}
-                        </p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-[15px] font-bold text-[#111815] truncate">
+                            {p.name}
+                          </p>
+                          {isSampleLongitudinalProfile(p) && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#EAF0EC] border border-[#133829]/15 text-[#53645C] text-[10px] font-semibold shrink-0">
+                              {language === 'bn' ? 'নমুনা প্রোফাইল' : 'Sample Profile'}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[12px] text-[#53645C] tabular-nums">
                           {p.age} {language === 'bn' ? 'বছর' : 'y'} ·{' '}
                           {p.gender}
@@ -422,9 +434,51 @@ export function QuickProfileModal({
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const existingSample = profiles.find(
+                    (p) => p.id === SAMPLE_PROFILE_ID || isSampleLongitudinalProfile(p)
+                  );
+                  if (existingSample) {
+                    onSelectExistingProfile(existingSample.id);
+                  } else {
+                    onSaveNewProfile(createSampleLongitudinalProfile());
+                  }
+                  onClose();
+                }}
+                className="w-full py-3 px-4 rounded-2xl border border-[#E4EAE6] bg-white hover:bg-[#EAF0EC]/60 transition-colors text-[13px] font-semibold text-[#53645C] hover:text-[#133829] flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <UserCheck className="w-4 h-4 text-[#133829]" />
+                <span>
+                  {language === 'bn'
+                    ? 'নমুনা প্রোফাইল লোড করুন (ডেমো)'
+                    : 'Load Sample Profile (Demo)'}
+                </span>
+              </button>
             </div>
           ) : (
             <form onSubmit={handleCreateSubmit} className="space-y-4">
+              <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#F4F6F4] border border-[#E4EAE6] px-3.5 py-2.5">
+                <span className="text-[12px] text-[#53645C]">
+                  {language === 'bn'
+                    ? 'দ্রুত যাচাই করে দেখতে চান?'
+                    : 'Want to try with a ready-made health history?'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSaveNewProfile(createSampleLongitudinalProfile());
+                    onClose();
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-white border border-[#D5DFDA] hover:bg-[#EAF0EC] text-[11.5px] font-semibold text-[#133829] shrink-0 transition-colors cursor-pointer"
+                >
+                  {language === 'bn'
+                    ? 'নমুনা প্রোফাইল লোড করুন (ডেমো)'
+                    : 'Load Sample Profile (Demo)'}
+                </button>
+              </div>
               {errorText && (
                 <div className="px-3.5 py-2.5 rounded-xl bg-[#FDE2E2] text-[#C53030] text-[12px] font-semibold">
                   {errorText}

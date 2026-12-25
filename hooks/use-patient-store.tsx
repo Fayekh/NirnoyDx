@@ -85,6 +85,7 @@ function syncPatientAndMemberProfile(raw: Partial<PatientProfile>): PatientProfi
     isProfileConfigured: member.isProfileConfigured,
     healthNotes: member.baselineLabNotes,
     baselineLabNotes: member.baselineLabNotes,
+    isSampleProfile: Boolean(raw.isSampleProfile || member.isSampleProfile),
     backgroundVault: member.backgroundVault,
   };
 }

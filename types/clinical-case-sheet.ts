@@ -139,6 +139,7 @@ export interface MemberProfile {
   isProfileConfigured?: boolean;
   baselineLabNotes: string;
   healthNotes?: string;
+  isSampleProfile?: boolean;
   backgroundVault: MemberBackgroundVault;
 }
 
@@ -298,6 +299,7 @@ export interface ClinicalCaseSheet {
   medicineReactionAlert?: MedicineReactionAlert | null;
   extractedPrescriptionMedicines?: string[];
   doctorDiagnosisOnPad?: string;
+  usedProfileContext?: string[];
 }
 
 /**
@@ -422,6 +424,7 @@ export interface ClinicalTriageResponsePayload {
   isIrrelevantPhoto?: boolean;
   irrelevantPhotoWarningEn?: string;
   irrelevantPhotoWarningBn?: string;
+  usedProfileContext?: string[];
   modelUsed: string;
 }
 

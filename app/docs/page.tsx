@@ -66,6 +66,11 @@ import {
   buildDefaultLiveMetrics,
   evaluateDocsPortalAccess,
 } from '@/lib/docs-portal-engine';
+import {
+  PersonalMdEvidenceSections,
+  PERSONALMD_NAV_ITEMS,
+  type BenchmarkResultsPayload,
+} from '@/components/docs/PersonalMdEvidenceSections';
 
 type RedactedPortal = Omit<DocsPortalRow, 'admin_pin'>;
 
@@ -115,6 +120,8 @@ export default function NirnoyDocsPortalPage() {
   const [changelog, setChangelog] = useState<DocsChangelogEntry[]>(
     DOCS_CHANGELOG_ENTRIES
   );
+  const [benchmarkResults, setBenchmarkResults] =
+    useState<BenchmarkResultsPayload | null>(null);
 
   // Search & Navigation State
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -223,6 +230,9 @@ export default function NirnoyDocsPortalPage() {
         }
         if (Array.isArray(data.changelog) && data.changelog.length > 0) {
           setChangelog(data.changelog);
+        }
+        if (data.benchmarkResults !== undefined) {
+          setBenchmarkResults(data.benchmarkResults);
         }
         if (data.isAdminAuthenticated && savedPin) {
           setIsAdminAuthenticated(true);
@@ -391,6 +401,9 @@ export default function NirnoyDocsPortalPage() {
         setFeatureMatrix(data.featureMatrix);
       if (Array.isArray(data.apiEndpoints)) setApiEndpoints(data.apiEndpoints);
       if (Array.isArray(data.changelog)) setChangelog(data.changelog);
+      if (data.benchmarkResults !== undefined) {
+        setBenchmarkResults(data.benchmarkResults);
+      }
 
       setAdminStatusMsg({ type: 'success', text: successText });
       return true;
@@ -973,6 +986,35 @@ export default function NirnoyDocsPortalPage() {
                     </nav>
                   </div>
                 )}
+
+                {/* Part C Sidebar Links: PersonalMD Evidence */}
+                <div>
+                  <div className="px-2.5 text-[11px] font-bold uppercase tracking-wider text-[#133829] mb-1.5">
+                    Part C · PersonalMD Evidence
+                  </div>
+                  <nav className="space-y-0.5">
+                    {PERSONALMD_NAV_ITEMS.map((item) => {
+                      const isActive = activeAnchorId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => scrollToSection(item.id)}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-[#EAF0EC] text-[#133829] font-semibold'
+                              : 'text-[#53645C] hover:bg-[#F4F6F4] hover:text-[#111815]'
+                          }`}
+                        >
+                          <span className="w-5 text-[11px] font-bold tabular-nums text-[#133829] shrink-0">
+                            {item.code}
+                          </span>
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </div>
               </div>
             </aside>
 
@@ -1937,6 +1979,9 @@ export default function NirnoyDocsPortalPage() {
                   ))}
                 </div>
               )}
+
+              {/* Part C · PersonalMD (Challenge 1.3) Evidence & Traceability Sections */}
+              <PersonalMdEvidenceSections benchmarkResults={benchmarkResults} />
             </div>
           </div>
 

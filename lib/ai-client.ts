@@ -785,6 +785,7 @@ export const ClinicalTriageStepZodSchema = z.object({
   suspectedConditionGroup: safeOptionalString(),
   symptomPeakTime: safeOptionalString(),
   onsetBucket: safeOptionalString(),
+  usedProfileContext: safeStringArray(),
 });
 
 export type ValidatedClinicalTriageStep = z.infer<
@@ -882,6 +883,7 @@ export const MultimodalExtractionZodSchema = z.object({
     })
     .optional()
     .catch(undefined),
+  usedProfileContext: safeStringArray(),
 });
 
 export type ValidatedMultimodalExtraction = z.infer<

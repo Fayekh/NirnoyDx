@@ -18,6 +18,7 @@ import {
   detectRedFlagShortCircuit,
   mergeProfileAutoUpdates,
   rephraseAndEnsureChiefComplaints,
+  extractUsedProfileContext,
 } from '@/lib/clinical-triage-engine';
 import {
   ClinicalTriageStepZodSchema,
@@ -63,8 +64,9 @@ CLINICAL PROTOCOL:
    - Ask targeted system/pain/red-flag/female/exposure/travel questions ONLY when triggered by the complaint.
 5. Never re-ask anything already answered in the statement, uploaded media, previous rounds, or patient profile.
 6. Non-Assumption Rule: Never fabricate or assume clinical details, durations, or pertinent negatives.
-7. Emergency Short-Circuit: If emergency warning signs are detected (sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, blood vomiting), complete immediately with emergency red-flag triggered.
-8. Coarse Trend Extraction (no extra user questions): Populate suspectedConditionGroup, symptomPeakTime (ONLY when the patient stated symptoms occur or worsen — e.g. nocturnal cough -> "Night", evening fever -> "Evening", nonstop -> "Continuous", otherwise "Unspecified"; never guess from clock time), and onsetBucket ("<24h", "1-3d", "4-7d", ">7d", or "Unknown").`;
+7. Emergency Short-Circuit: If emergency warning signs are detected (sudden facial droop + arm weakness, severe breathing trouble, lip/eyelid/airway swelling, crushing chest pain, blood vomiting, non-blanching purple spots with high fever), complete immediately with emergency red-flag triggered.
+8. Coarse Trend Extraction (no extra user questions): Populate suspectedConditionGroup, symptomPeakTime (ONLY when the patient stated symptoms occur or worsen — e.g. nocturnal cough -> "Night", evening fever -> "Evening", nonstop -> "Continuous", otherwise "Unspecified"; never guess from clock time), and onsetBucket ("<24h", "1-3d", "4-7d", ">7d", or "Unknown").
+9. Profile Context Attribution: Populate usedProfileContext with the exact saved items from PATIENT CONTEXT (chronic conditions, allergies, daily medicines, saved lab notes, or pregnancy) that informed your safety guidance or triage. Never ask follow-up questions about chronic conditions, allergies, or pregnancy status already listed in PATIENT CONTEXT.`;
 
 function buildAdaptiveClinicalSystemPrompt(uiLang: UiLanguage): string {
   const patientLangRule =
@@ -589,6 +591,39 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
         );
       }
 
+      const deterministicProfileContext = extractUsedProfileContext(
+        workingProfile,
+        [
+          statementText,
+          ...(mergedCaseSheet?.triageOutput.preConsultationSafetyNotesEn || []),
+          medicineReactionAlert?.detailEn || '',
+          mergedCaseSheet?.hpiClinicalProse || '',
+        ].join(' '),
+        mergedCaseSheet?.usedProfileContext || []
+      );
+      const mergedUsedProfileContext = Array.from(
+        new Set([
+          ...deterministicProfileContext,
+          ...(Array.isArray(parsed.usedProfileContext)
+            ? parsed.usedProfileContext.map((s) => s.trim()).filter(Boolean)
+            : []),
+        ])
+      ).slice(0, 6);
+
+      if (mergedCaseSheet && mergedUsedProfileContext.length > 0) {
+        mergedCaseSheet = {
+          ...mergedCaseSheet,
+          usedProfileContext: mergedUsedProfileContext,
+        };
+      }
+
+      const hasKnownConditions =
+        workingProfile.conditions.length > 0 ||
+        Boolean(workingProfile.conditionsConfirmedNone);
+      const hasKnownPregnancy = Boolean(
+        workingProfile.isPregnantOrBreastfeeding
+      );
+
       const mappedNextQuestions: TapChipQuestion[] =
         !finalIsComplete &&
         Array.isArray(parsed.nextQuestions) &&
@@ -638,10 +673,29 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
                   allowCustomText: Boolean(q.allowCustomText),
                 };
               })
-              .filter(
-                (q) =>
-                  (q.questionEn || q.questionBn) && q.options.length > 0
-              )
+              .filter((q) => {
+                if (!(q.questionEn || q.questionBn) || q.options.length === 0) {
+                  return false;
+                }
+                const qText = `${q.targetField} ${q.questionEn} ${q.questionBn}`.toLowerCase();
+                if (
+                  hasKnownConditions &&
+                  (/profile\.conditions|chronic condition|do you have.*(diabetes|hypertension|high bp|asthma|ulcer)|long-term (health )?condition/i.test(
+                    qText
+                  ))
+                ) {
+                  return false;
+                }
+                if (
+                  hasKnownPregnancy &&
+                  /profile\.pregnancy|are you pregnant|could you be pregnant|গর্ভবতী/i.test(
+                    qText
+                  )
+                ) {
+                  return false;
+                }
+                return true;
+              })
           : [];
 
       const finalResult: ClinicalTriageResponsePayload = {
@@ -673,6 +727,10 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
           ? 'আমরা এই ছবিতে কোনো ঔষধ, টেস্ট রিপোর্ট বা শারীরিক লক্ষণ খুঁজে পাইনি। অনুগ্রহ করে আপনার প্রেসক্রিপশন, ঔষধের পাতা বা আক্রান্ত স্থানের স্পষ্ট ছবি আপলোড করুন।'
           : undefined,
         medicineReactionAlert: medicineReactionAlert || null,
+        usedProfileContext:
+          mergedUsedProfileContext.length > 0
+            ? mergedUsedProfileContext
+            : undefined,
         modelUsed,
       };
 

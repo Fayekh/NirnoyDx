@@ -50,6 +50,10 @@ import type {
   BloodGroupOption,
   ClinicalCaseSheet,
 } from '@/types/clinical-case-sheet';
+import {
+  createSampleLongitudinalProfile,
+  isSampleLongitudinalProfile,
+} from '@/lib/sample-profile';
 import { cn } from '@/lib/utils';
 
 const BLOOD_GROUP_OPTIONS: Exclude<BloodGroupOption, ''>[] = [
@@ -1003,6 +1007,13 @@ export default function FamilyProfilesPage() {
                                             50
                                           )}
                                         </h2>
+                                        {isSampleLongitudinalProfile(profile) && (
+                                          <span className="px-2 py-0.5 rounded-full bg-[#EAF0EC] border border-[#133829]/15 text-[#53645C] text-[10px] font-semibold">
+                                            {language === 'bn'
+                                              ? 'নমুনা প্রোফাইল'
+                                              : 'Sample Profile'}
+                                          </span>
+                                        )}
                                         {profile.bloodGroup && (
                                           <span className="px-2 py-0.5 rounded-full bg-[#FDE2E2] text-[#C53030] text-[10px] font-bold tabular-nums">
                                             {profile.bloodGroup}
@@ -1168,19 +1179,39 @@ export default function FamilyProfilesPage() {
                       </div>
                     )}
 
-                    {/* Dashed Add Member Button */}
-                    <button
-                      type="button"
-                      onClick={handleCreateNew}
-                      className="card-hover-slick w-full py-4 px-4 rounded-2xl border border-dashed border-[#133829]/35 bg-white hover:bg-[#EAF0EC]/40 flex items-center justify-center gap-2 text-[14px] font-semibold text-[#133829] cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4 text-[#133829]" />
-                      <span>
-                        {language === 'bn'
-                          ? 'নতুন প্রোফাইল যোগ করুন'
-                          : 'Add Profile'}
-                      </span>
-                    </button>
+                    {/* Dashed Add Member Button + Subtle Sample Profile Loader */}
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <button
+                        type="button"
+                        onClick={handleCreateNew}
+                        className="card-hover-slick flex-1 py-4 px-4 rounded-2xl border border-dashed border-[#133829]/35 bg-white hover:bg-[#EAF0EC]/40 flex items-center justify-center gap-2 text-[14px] font-semibold text-[#133829] cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4 text-[#133829]" />
+                        <span>
+                          {language === 'bn'
+                            ? 'নতুন প্রোফাইল যোগ করুন'
+                            : 'Add Profile'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const sample = createSampleLongitudinalProfile();
+                          upsertProfile(sample);
+                          setActiveProfileId(sample.id);
+                          setEditingProfile(null);
+                        }}
+                        className="py-3.5 px-4 rounded-2xl border border-[#E4EAE6] bg-white hover:bg-[#EAF0EC]/60 transition-colors flex items-center justify-center gap-2 text-[13px] font-semibold text-[#53645C] hover:text-[#133829] cursor-pointer shrink-0"
+                      >
+                        <Users className="w-4 h-4 text-[#133829]" />
+                        <span>
+                          {language === 'bn'
+                            ? 'নমুনা প্রোফাইল লোড করুন (ডেমো)'
+                            : 'Load Sample Profile (Demo)'}
+                        </span>
+                      </button>
+                    </div>
 
                     {/* Profile Form */}
                     <AnimatePresence>

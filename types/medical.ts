@@ -64,6 +64,7 @@ export interface PatientProfile {
   isPregnantOrBreastfeeding?: boolean;
   isPregnantOrLactating?: boolean;
   pregnancyOrLactation?: boolean;
+  isSampleProfile?: boolean;
   backgroundVault?: MemberBackgroundVault;
 }
 
@@ -169,6 +170,7 @@ export interface DispensingAuditItem {
   contraindicationAlerts: string[];
   contraindicationAlertsBn?: string[];
   contraindicationAlertsEn?: string[];
+  usedProfileContext?: string[];
   estimatedUnitPriceBdt?: number;
 }
 
@@ -184,6 +186,7 @@ export interface ClinicalAuditResponse {
   patientSummaryBn?: string;
   patientSummaryEn?: string;
   patientContextUsed?: PatientProfile;
+  usedProfileContext?: string[];
   auditItems?: DispensingAuditItem[];
   auditedMedicines?: DispensingAuditItem[];
   labSummary?: {

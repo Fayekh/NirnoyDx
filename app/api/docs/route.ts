@@ -1,3 +1,5 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -244,11 +246,26 @@ function isValidAdminPin(providedPin: string, portal: DocsPortalRow): boolean {
   );
 }
 
+async function loadBenchmarkResults(): Promise<Record<string, unknown> | null> {
+  try {
+    const filePath = path.join(process.cwd(), 'eval', 'results.json');
+    const raw = await fs.readFile(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.cases)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(req: NextRequest) {
   const supabase = getDocsSupabaseClient();
-  const [portal, liveMetrics] = await Promise.all([
+  const [portal, liveMetrics, benchmarkResults] = await Promise.all([
     loadPortalState(supabase),
     fetchLiveMetrics(supabase),
+    loadBenchmarkResults(),
   ]);
 
   const headerPin = req.headers.get('x-docs-admin-pin') || '';
@@ -269,6 +286,7 @@ export async function GET(req: NextRequest) {
       featureMatrix: canViewContent ? DOCS_FEATURE_MATRIX_ROWS : [],
       apiEndpoints: canViewContent ? DOCS_API_ENDPOINT_SPECS : [],
       changelog: canViewContent ? DOCS_CHANGELOG_ENTRIES : [],
+      benchmarkResults: canViewContent ? benchmarkResults : null,
     },
     { status: 200 }
   );
@@ -395,7 +413,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const liveMetrics = await fetchLiveMetrics(supabase);
+    const [liveMetrics, benchmarkResults] = await Promise.all([
+      fetchLiveMetrics(supabase),
+      loadBenchmarkResults(),
+    ]);
     const access = evaluateDocsPortalAccess(updatedPortal, new Date());
 
     return NextResponse.json(
@@ -409,6 +430,7 @@ export async function POST(req: NextRequest) {
         featureMatrix: DOCS_FEATURE_MATRIX_ROWS,
         apiEndpoints: DOCS_API_ENDPOINT_SPECS,
         changelog: DOCS_CHANGELOG_ENTRIES,
+        benchmarkResults,
       },
       { status: 200 }
     );

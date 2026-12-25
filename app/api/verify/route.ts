@@ -433,6 +433,14 @@ export async function POST(req: NextRequest) {
           contraindicationAlertsEn: auditResponse.clinicalAlerts.map((a) =>
             sanitizeClinicalText(a.detailEn)
           ),
+          usedProfileContext: Array.from(
+            new Set([
+              ...auditResponse.clinicalAlerts
+                .map((a) => a.matchedProfileFact)
+                .filter((f): f is string => Boolean(f)),
+              ...(auditResponse.usedProfileContext || []),
+            ])
+          ),
           estimatedUnitPriceBdt: unitPriceNum,
         };
       }
@@ -471,6 +479,7 @@ export async function POST(req: NextRequest) {
       patientSummaryBn: sanitizeClinicalText(auditResponse.verdictSummaryBn),
       patientSummaryEn: sanitizeClinicalText(auditResponse.verdictSummaryEn),
       patientContextUsed: payload.profile,
+      usedProfileContext: auditResponse.usedProfileContext,
       auditItems,
       auditedMedicines: auditItems,
       labSummary: auditResponse.labFindings.map((l) => ({

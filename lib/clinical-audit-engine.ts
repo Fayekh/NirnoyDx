@@ -168,24 +168,61 @@ export async function runDeterministicClinicalAudit(
 
   // Detect high creatinine / renal risk from lab findings, chronicConditions, or healthNotes
   const notesText = (profile.healthNotes || '').toLowerCase();
+  const usedProfileContextSet = new Set<string>(
+    Array.isArray(extraction.usedProfileContext)
+      ? extraction.usedProfileContext.map((s) => s.trim()).filter(Boolean)
+      : []
+  );
+
   const hasHighCreatinineLab = labFindings.some(
     (lab) =>
       /creatinine/i.test(lab.testName) &&
       (lab.flag === 'HIGH' || lab.flag === 'CRITICAL' || Number.parseFloat(lab.value) >= 1.4)
   );
+  const matchedKidneyCondition = profile.chronicConditions.find((c) =>
+    /kidney|renal|creatinine|ckd/i.test(c)
+  );
+  const hasCreatinineInNotes = /kidney|renal|creatinine|ckd|ক্রিয়েটিনিন|কিডনি/i.test(
+    notesText
+  );
   const patientHasKidneyIssue =
-    profile.chronicConditions.some((c) => /kidney|renal|creatinine|ckd/i.test(c)) ||
-    /kidney|renal|creatinine|ckd|ক্রিয়েটিনিন|কিডনি/i.test(notesText) ||
-    hasHighCreatinineLab;
+    Boolean(matchedKidneyCondition) || hasCreatinineInNotes || hasHighCreatinineLab;
+  const matchedKidneyFact =
+    matchedKidneyCondition ||
+    (hasCreatinineInNotes && profile.healthNotes?.trim()
+      ? profile.healthNotes.trim()
+      : hasHighCreatinineLab
+        ? 'Elevated Serum Creatinine (lab report)'
+        : undefined);
+
+  const matchedAsthmaCondition = profile.chronicConditions.find((c) =>
+    /asthma|copd/i.test(c)
+  );
   const patientHasAsthma =
-    profile.chronicConditions.some((c) => /asthma/i.test(c)) ||
+    Boolean(matchedAsthmaCondition) ||
     /asthma|copd|wheez|অ্যাজমা|শ্বাসকষ্ট/i.test(notesText);
+  const matchedAsthmaFact = matchedAsthmaCondition || (patientHasAsthma ? 'Asthma/COPD' : undefined);
+
+  const matchedUlcerCondition = profile.chronicConditions.find((c) =>
+    /gastric|pud|peptic|ulcer/i.test(c)
+  );
+  const patientHasUlcer =
+    Boolean(matchedUlcerCondition) ||
+    /peptic|ulcer|gastric|pud|আলসার/i.test(notesText);
+  const matchedUlcerFact = matchedUlcerCondition || (patientHasUlcer ? 'Peptic Ulcer / Gastric' : undefined);
+
+  const matchedLiverCondition = profile.chronicConditions.find((c) =>
+    /liver|hepatic/i.test(c)
+  );
   const patientHasLiverIssue =
-    profile.chronicConditions.some((c) => /liver|hepatic/i.test(c)) ||
+    Boolean(matchedLiverCondition) ||
     /liver|hepatic|sgpt|fatty liver|jaundice|লিভার|জন্ডিস/i.test(notesText);
+  const matchedLiverFact = matchedLiverCondition || (patientHasLiverIssue ? 'Liver Disease' : undefined);
+
   const patientIsPregnant =
     Boolean(profile.isPregnantOrLactating || profile.pregnancyOrLactation) ||
     /pregnan|lactat|breastfeed|trimester|গর্ভবতী|প্রসূতি/i.test(notesText);
+  const matchedPregnancyFact = patientIsPregnant ? 'Pregnancy / Lactation' : undefined;
 
   // Track generic IDs across prescribed drugs to flag accidental duplicate generics
   const prescribedGenericCounts = new Map<number, string[]>();
@@ -235,6 +272,7 @@ export async function runDeterministicClinicalAudit(
       if (patientHasKidneyIssue) {
         contraindicated = true;
         overallVerdict = elevateVerdict(overallVerdict, 'DANGER_ROSE');
+        if (matchedKidneyFact) usedProfileContextSet.add(matchedKidneyFact);
         clinicalAlerts.push({
           id: `alert_renal_${dbMed.brandId}_${clinicalAlerts.length}`,
           severity: 'DANGER_ROSE',
@@ -242,6 +280,7 @@ export async function runDeterministicClinicalAudit(
           titleEn: `Renal & Creatinine Safety Alert: ${displayDrugName} (${dbMed.genericName})`,
           detailBn: `রোগীর কিডনির সমস্যা বা ক্রিয়েটিনিন বেশি থাকায় ${displayDrugName} (${dbMed.genericName}) কিডনির ওপর বাড়তি চাপ ফেলতে পারে। ঔষধটি সেবনের আগে অবশ্যই ডাক্তারের সাথে পরামর্শ করুন।`,
           detailEn: `${displayDrugName} (${dbMed.genericName}) carries renal caution and may worsen kidney function in patients with elevated Serum Creatinine or kidney disease. Consult your physician before taking.`,
+          matchedProfileFact: matchedKidneyFact,
         });
       } else if (!seenMicroPromptKeys.has('Kidney Issue')) {
         seenMicroPromptKeys.add('Kidney Issue');
@@ -257,11 +296,36 @@ export async function runDeterministicClinicalAudit(
       }
     }
 
-    // Check 2: Asthma + Bronchospasm-triggering drug (e.g., NSAIDs)
-    if (hasAsthmaRule) {
+    // Check 1b: Peptic Ulcer / Gastric + NSAID drug
+    const isNsaidGeneric =
+      /ibuprofen|naproxen|diclofenac|ketorolac|aceclofenac|indomethacin|meloxicam|piroxicam|mefenamic|etoricoxib|celecoxib|aspirin/i.test(
+        `${dbMed.genericName} ${dbMed.indicationDescription || ''}`
+      );
+    if (isNsaidGeneric && patientHasUlcer) {
+      contraindicated = true;
+      overallVerdict = elevateVerdict(overallVerdict, 'DANGER_ROSE');
+      if (matchedUlcerFact) usedProfileContextSet.add(matchedUlcerFact);
+      clinicalAlerts.push({
+        id: `alert_ulcer_${dbMed.brandId}_${clinicalAlerts.length}`,
+        severity: 'DANGER_ROSE',
+        titleBn: `গ্যাস্ট্রিক / আলসার সতর্কতা: ${displayDrugName} (${dbMed.genericName})`,
+        titleEn: `Stomach Ulcer Safety Alert: ${displayDrugName} (${dbMed.genericName})`,
+        detailBn: `প্রোফাইলে গ্যাস্ট্রিক বা আলসারের ইতিহাস থাকায় ${displayDrugName} (${dbMed.genericName}) পেটে জ্বালাপোড়া বা রক্তক্ষরণের ঝুঁকি বাড়াতে পারে। খাওয়ার আগে ডাক্তারের সাথে কথা বলুন।`,
+        detailEn: `${displayDrugName} (${dbMed.genericName}) is an NSAID painkiller that can irritate the stomach lining or worsen ulcer bleeding. Confirm a safer option with your doctor.`,
+        matchedProfileFact: matchedUlcerFact,
+      });
+    }
+
+    // Check 2: Asthma + Bronchospasm-triggering drug (e.g., NSAIDs, beta-blockers)
+    const isBetaBlockerGeneric =
+      /propranolol|atenolol|metoprolol|bisoprolol|carvedilol|nebivolol|timolol/i.test(
+        dbMed.genericName
+      );
+    if (hasAsthmaRule || isBetaBlockerGeneric) {
       if (patientHasAsthma) {
         contraindicated = true;
         overallVerdict = elevateVerdict(overallVerdict, 'DANGER_ROSE');
+        if (matchedAsthmaFact) usedProfileContextSet.add(matchedAsthmaFact);
         clinicalAlerts.push({
           id: `alert_asthma_${dbMed.brandId}_${clinicalAlerts.length}`,
           severity: 'DANGER_ROSE',
@@ -269,8 +333,9 @@ export async function runDeterministicClinicalAudit(
           titleEn: `Bronchial Asthma Alert: ${displayDrugName}`,
           detailBn: `হাঁপানি বা শ্বাসকষ্টের রোগীদের ক্ষেত্রে ${displayDrugName} (${dbMed.genericName}) শ্বাসকষ্ট বাড়িয়ে দিতে পারে। বিকল্প নিরাপদ ঔষধের জন্য ডাক্তারের পরামর্শ নিন।`,
           detailEn: `${displayDrugName} (${dbMed.genericName}) can trigger bronchospasm in patients with asthma.`,
+          matchedProfileFact: matchedAsthmaFact,
         });
-      } else if (!seenMicroPromptKeys.has('Asthma')) {
+      } else if (hasAsthmaRule && !seenMicroPromptKeys.has('Asthma')) {
         seenMicroPromptKeys.add('Asthma');
         microPrompts.push({
           id: `prompt_asthma_${dbMed.brandId}`,
@@ -289,6 +354,7 @@ export async function runDeterministicClinicalAudit(
       if (patientIsPregnant) {
         contraindicated = true;
         overallVerdict = elevateVerdict(overallVerdict, 'DANGER_ROSE');
+        if (matchedPregnancyFact) usedProfileContextSet.add(matchedPregnancyFact);
         clinicalAlerts.push({
           id: `alert_preg_${dbMed.brandId}_${clinicalAlerts.length}`,
           severity: 'DANGER_ROSE',
@@ -296,6 +362,7 @@ export async function runDeterministicClinicalAudit(
           titleEn: `Pregnancy Contraindication Alert: ${displayDrugName}`,
           detailBn: `গর্ভাবস্থায় বা স্তন্যদানকালে ${displayDrugName} (${dbMed.genericName}) নিরাপদ নয়। দ্রুত গাইনি বা সংশ্লিষ্ট ডাক্তারের পরামর্শ নিন।`,
           detailEn: `${displayDrugName} (${dbMed.genericName}) is contraindicated or requires strict caution during pregnancy.`,
+          matchedProfileFact: matchedPregnancyFact,
         });
       } else if (profile.age >= 18 && profile.age <= 48 && !seenMicroPromptKeys.has('Pregnancy')) {
         seenMicroPromptKeys.add('Pregnancy');
@@ -311,18 +378,33 @@ export async function runDeterministicClinicalAudit(
       }
     }
 
-    // Check 4: Known Drug Allergy Match
-    const matchedAllergy = profile.allergies.find(
-      (allergy) =>
-        allergy.toLowerCase().includes(dbMed.genericName.toLowerCase()) ||
-        (allergy.toLowerCase().includes('nsaid') &&
-          /nsaid|naproxen|ketorolac|ibuprofen/i.test(
-            `${dbMed.genericName} ${dbMed.indicationDescription}`
-          ))
-    );
+    // Check 4: Known Drug Allergy Match (including Penicillin <-> Amoxicillin beta-lactam cross-reactivity)
+    const matchedAllergy = profile.allergies.find((allergy) => {
+      const lowerAllergy = allergy.toLowerCase();
+      const lowerGeneric = dbMed.genericName.toLowerCase();
+      if (lowerAllergy.includes(lowerGeneric)) return true;
+      if (
+        /penicillin/i.test(lowerAllergy) &&
+        /amoxicillin|ampicillin|penicillin|flucloxacillin|cloxacillin|co-amoxiclav/i.test(
+          lowerGeneric
+        )
+      ) {
+        return true;
+      }
+      if (
+        /nsaid|aspirin/i.test(lowerAllergy) &&
+        /nsaid|naproxen|ketorolac|ibuprofen|diclofenac|aspirin/i.test(
+          `${dbMed.genericName} ${dbMed.indicationDescription}`
+        )
+      ) {
+        return true;
+      }
+      return false;
+    });
     if (matchedAllergy) {
       contraindicated = true;
       overallVerdict = elevateVerdict(overallVerdict, 'DANGER_ROSE');
+      usedProfileContextSet.add(matchedAllergy);
       clinicalAlerts.push({
         id: `alert_allergy_${dbMed.brandId}_${clinicalAlerts.length}`,
         severity: 'DANGER_ROSE',
@@ -330,12 +412,14 @@ export async function runDeterministicClinicalAudit(
         titleEn: `Drug Allergy Conflict: ${displayDrugName}`,
         detailBn: `${profile.name}-এর প্রোফাইলে "${matchedAllergy}" অ্যালার্জি উল্লেখ আছে, যা ${displayDrugName} (${dbMed.genericName})-এর সাথে সাংঘর্ষিক।`,
         detailEn: `${profile.name}'s profile lists an allergy to "${matchedAllergy}", which conflicts with ${displayDrugName} (${dbMed.genericName}).`,
+        matchedProfileFact: matchedAllergy,
       });
     }
 
     // Check 5: Hepatic Caution
     if (rules.hepaticCaution && patientHasLiverIssue) {
       overallVerdict = elevateVerdict(overallVerdict, 'CAUTION_AMBER');
+      if (matchedLiverFact) usedProfileContextSet.add(matchedLiverFact);
       clinicalAlerts.push({
         id: `alert_liver_${dbMed.brandId}_${clinicalAlerts.length}`,
         severity: 'CAUTION_AMBER',
@@ -343,6 +427,7 @@ export async function runDeterministicClinicalAudit(
         titleEn: `Hepatic Caution: ${displayDrugName}`,
         detailBn: `লিভারের সমস্যা বা SGPT বেশি থাকলে ${displayDrugName}-এর মাত্রা ডাক্তারের পরামর্শে নির্ধারণ করা উচিত।`,
         detailEn: `Patients with liver impairment should verify daily dose limits for ${displayDrugName}.`,
+        matchedProfileFact: matchedLiverFact,
       });
     }
 
@@ -850,6 +935,10 @@ export async function runDeterministicClinicalAudit(
     labFindings,
     structuredSymptoms: extraction.structuredSymptoms,
     triage: extraction.triage,
+    usedProfileContext:
+      usedProfileContextSet.size > 0
+        ? Array.from(usedProfileContextSet)
+        : undefined,
     meta: {
       modelUsed: extraction.modelUsed,
       processingTimeMs,

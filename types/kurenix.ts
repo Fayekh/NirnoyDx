@@ -11,6 +11,7 @@ export interface PatientProfile {
   healthNotes?: string;
   isPregnantOrLactating?: boolean;
   pregnancyOrLactation?: boolean;
+  isSampleProfile?: boolean;
 }
 
 export type MediaSlotHint =
@@ -196,6 +197,7 @@ export interface ClinicalAlertItem {
   titleEn: string;
   detailBn: string;
   detailEn: string;
+  matchedProfileFact?: string;
 }
 
 export interface MultimodalExtractionResult {
@@ -209,6 +211,7 @@ export interface MultimodalExtractionResult {
   };
   triage?: TriageRecommendation;
   isIrrelevantPhoto?: boolean;
+  usedProfileContext?: string[];
   modelUsed: string;
   imagesAnalyzed: number;
 }
@@ -231,6 +234,7 @@ export interface VerificationResponse {
     doctorDiagnosisOnPad?: string;
   };
   triage?: TriageRecommendation;
+  usedProfileContext?: string[];
   meta: {
     modelUsed: string;
     processingTimeMs: number;

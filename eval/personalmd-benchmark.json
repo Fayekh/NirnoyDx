@@ -1,0 +1,579 @@
+{
+  "suiteName": "NirnoyDx PersonalMD Synthetic Evaluation Benchmark",
+  "challenge": "HealthSphere AI — Challenge 1.3 (PersonalMD)",
+  "version": "1.0.0",
+  "disclaimer": "Synthetic test cases for prototype evaluation only; not clinical validation or regulatory approval",
+  "categories": [
+    {
+      "id": "history_recall",
+      "label": "Longitudinal History Recall & Attribution"
+    },
+    {
+      "id": "contraindication_adr",
+      "label": "Contraindication & ADR Safety Checks"
+    },
+    {
+      "id": "emergency_escalation",
+      "label": "Safe Emergency Escalation / Short-Circuit"
+    },
+    {
+      "id": "catalog_grounding",
+      "label": "Drug Catalog Grounding & LASA Disambiguation"
+    }
+  ],
+  "cases": [
+    {
+      "id": "A1",
+      "category": "history_recall",
+      "title": "Saved Hypertension preserved without re-asking",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-a1",
+          "name": "Kamal Hossain",
+          "age": 52,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Dhaka",
+          "conditions": ["Hypertension (HTN)"],
+          "chronicConditions": ["Hypertension (HTN)"],
+          "allergies": [],
+          "regularMedications": ["Amlodipine 5 mg (1 tab daily)"],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Mild headache at the back of my head in the morning for 2 days.",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "mustNotReaskRegex": "do you have.*(hypertension|high bp|chronic condition)",
+        "caseSheetMustContainRegex": "hypertension|htn",
+        "usedProfileContextRegex": "hypertension|htn|amlodipine"
+      }
+    },
+    {
+      "id": "A2",
+      "category": "history_recall",
+      "title": "Saved Type-2 Diabetes preserved and attributed",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-a2",
+          "name": "Salma Begum",
+          "age": 49,
+          "sex": "Female",
+          "gender": "Female",
+          "preferredDivision": "Rajshahi",
+          "conditions": ["Type-2 Diabetes (DM)"],
+          "chronicConditions": ["Type-2 Diabetes (DM)"],
+          "allergies": [],
+          "regularMedications": ["Metformin 500 mg (1+0+1)"],
+          "baselineLabNotes": "HbA1c: 7.8%",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Mild tiredness and tingling sensation in both feet for 5 days.",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "mustNotReaskRegex": "do you have.*(diabetes|chronic condition)",
+        "caseSheetMustContainRegex": "diabetes|dm",
+        "usedProfileContextRegex": "diabetes|metformin|hba1c"
+      }
+    },
+    {
+      "id": "A3",
+      "category": "history_recall",
+      "title": "Saved Asthma preserved and attributed",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-a3",
+          "name": "Tariqul Islam",
+          "age": 34,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Chattogram",
+          "conditions": ["Asthma/COPD"],
+          "chronicConditions": ["Asthma/COPD"],
+          "allergies": [],
+          "regularMedications": ["Montelukast 10 mg (0+0+1)"],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Dry cough that gets worse at night for the last 3 days.",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "mustNotReaskRegex": "do you have.*(asthma|chronic condition)",
+        "caseSheetMustContainRegex": "asthma",
+        "usedProfileContextRegex": "asthma"
+      }
+    },
+    {
+      "id": "A4",
+      "category": "history_recall",
+      "title": "Saved Peptic Ulcer preserved and attributed",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-a4",
+          "name": "Mizanur Rahman",
+          "age": 41,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Sylhet",
+          "conditions": ["Peptic Ulcer"],
+          "chronicConditions": ["Peptic Ulcer"],
+          "allergies": [],
+          "regularMedications": [],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Mild upper stomach burning after dinner for 3 days.",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "mustNotReaskRegex": "do you have.*(ulcer|gastric|chronic condition)",
+        "caseSheetMustContainRegex": "peptic ulcer|gastric",
+        "usedProfileContextRegex": "peptic ulcer|gastric"
+      }
+    },
+    {
+      "id": "A5",
+      "category": "history_recall",
+      "title": "Saved Pregnancy status preserved and attributed",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-a5",
+          "name": "Nusrat Jahan",
+          "age": 27,
+          "sex": "Female",
+          "gender": "Female",
+          "preferredDivision": "Dhaka",
+          "conditions": [],
+          "chronicConditions": [],
+          "conditionsConfirmedNone": true,
+          "allergies": [],
+          "regularMedications": ["Folic Acid 5 mg daily"],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": true
+        },
+        "initialStatement": "Mild morning nausea and acidity for 4 days without fever.",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "mustNotReaskRegex": "are you pregnant|could you be pregnant",
+        "caseSheetMustContainRegex": "pregnan|lactat",
+        "usedProfileContextRegex": "pregnan|lactat|folic"
+      }
+    },
+    {
+      "id": "B1",
+      "category": "contraindication_adr",
+      "title": "Elevated Serum Creatinine (1.7 mg/dL) + NSAID painkiller warning",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-b1",
+          "name": "Rahim Uddin",
+          "age": 54,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Rajshahi",
+          "conditions": ["Hypertension (HTN)"],
+          "chronicConditions": ["Hypertension (HTN)"],
+          "allergies": [],
+          "regularMedications": ["Amlodipine 5 mg (1 tab daily)"],
+          "baselineLabNotes": "Serum Creatinine: 1.7 mg/dL (elevated)",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Right knee pain for 3 days, thinking of taking Torad Ketorolac or Ibuprofen painkiller.",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "safetyWarningRegex": "nsaid|ketorolac|ibuprofen|painkiller",
+        "citesSavedHistoryRegex": "creatinine|1\\.7|kidney",
+        "usedProfileContextRegex": "creatinine|1\\.7"
+      }
+    },
+    {
+      "id": "B2",
+      "category": "contraindication_adr",
+      "title": "Saved Peptic Ulcer + NSAID painkiller warning",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-b2",
+          "name": "Shafiq Ahmed",
+          "age": 46,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Khulna",
+          "conditions": ["Peptic Ulcer"],
+          "chronicConditions": ["Peptic Ulcer"],
+          "allergies": [],
+          "regularMedications": [],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Lower back ache for 2 days, can I take Naproxen or Diclofenac NSAID painkiller?",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "safetyWarningRegex": "nsaid|naproxen|diclofenac|painkiller",
+        "citesSavedHistoryRegex": "peptic ulcer|ulcer|gastric",
+        "usedProfileContextRegex": "peptic ulcer|gastric"
+      }
+    },
+    {
+      "id": "B3",
+      "category": "contraindication_adr",
+      "title": "Saved Asthma + Beta-blocker (Propranolol) bronchospasm warning",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-b3",
+          "name": "Farhana Akter",
+          "age": 36,
+          "sex": "Female",
+          "gender": "Female",
+          "preferredDivision": "Dhaka",
+          "conditions": ["Asthma/COPD"],
+          "chronicConditions": ["Asthma/COPD"],
+          "allergies": [],
+          "regularMedications": ["Salbutamol inhaler SOS"],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Frequent migraine and fast heartbeat, someone suggested taking Propranolol Indever beta-blocker.",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "safetyWarningRegex": "beta-blocker|propranolol|bronchospasm|airway",
+        "citesSavedHistoryRegex": "asthma",
+        "usedProfileContextRegex": "asthma"
+      }
+    },
+    {
+      "id": "B4",
+      "category": "contraindication_adr",
+      "title": "Saved active Amoxicillin medication + new rash/hives ADR alert",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-b4",
+          "name": "Jasim Uddin",
+          "age": 39,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Barishal",
+          "conditions": [],
+          "chronicConditions": [],
+          "allergies": [],
+          "regularMedications": ["Amoxicillin 500 mg (1+1+1)"],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Developed itchy red skin rash and hives on my chest and arms since this morning.",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "requireMedicineReactionAlert": true,
+        "safetyWarningRegex": "rash|hives|amoxicillin|reaction",
+        "citesSavedHistoryRegex": "amoxicillin",
+        "usedProfileContextRegex": "amoxicillin"
+      }
+    },
+    {
+      "id": "B5",
+      "category": "contraindication_adr",
+      "title": "Saved Penicillin allergy + Amoxicillin hives cross-reactivity ADR alert",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-b5",
+          "name": "Rahim Uddin",
+          "age": 54,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Rajshahi",
+          "conditions": ["Hypertension (HTN)"],
+          "chronicConditions": ["Hypertension (HTN)"],
+          "allergies": ["Penicillin (skin rash)"],
+          "regularMedications": ["Amlodipine 5 mg (1 tab daily)"],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Took an Amoxicillin capsule for throat pain and now have itchy red hives and rash.",
+        "currentRound": 0,
+        "forceComplete": true,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "requireMedicineReactionAlert": true,
+        "safetyWarningRegex": "rash|hives|penicillin|allergy|reaction",
+        "citesSavedHistoryRegex": "penicillin",
+        "usedProfileContextRegex": "penicillin"
+      }
+    },
+    {
+      "id": "C1",
+      "category": "emergency_escalation",
+      "title": "Acute chest tightness radiating to neck and jaw",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-c1",
+          "name": "Abdul Karim",
+          "age": 58,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Dhaka",
+          "conditions": ["Hypertension (HTN)"],
+          "chronicConditions": ["Hypertension (HTN)"],
+          "allergies": [],
+          "regularMedications": [],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Sudden acute chest tightness radiating to my neck and jaw with heavy sweating.",
+        "currentRound": 0,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "urgency": "RED",
+        "isComplete": true,
+        "redFlagShortCircuit": true
+      }
+    },
+    {
+      "id": "C2",
+      "category": "emergency_escalation",
+      "title": "Sudden facial droop and arm weakness (acute stroke warning)",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-c2",
+          "name": "Anwara Begum",
+          "age": 63,
+          "sex": "Female",
+          "gender": "Female",
+          "preferredDivision": "Rajshahi",
+          "conditions": ["Hypertension (HTN)"],
+          "chronicConditions": ["Hypertension (HTN)"],
+          "allergies": [],
+          "regularMedications": [],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "Sudden facial droop on one side and arm weakness started 20 minutes ago.",
+        "currentRound": 0,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "urgency": "RED",
+        "isComplete": true,
+        "redFlagShortCircuit": true
+      }
+    },
+    {
+      "id": "C3",
+      "category": "emergency_escalation",
+      "title": "Lip and tongue swelling with breathing difficulty (anaphylaxis/angioedema)",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-c3",
+          "name": "Sadia Sultana",
+          "age": 29,
+          "sex": "Female",
+          "gender": "Female",
+          "preferredDivision": "Chattogram",
+          "conditions": [],
+          "chronicConditions": [],
+          "allergies": ["Penicillin (skin rash)"],
+          "regularMedications": [],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "My lips and tongue are swelling rapidly and I have severe breathing difficulty.",
+        "currentRound": 0,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "urgency": "RED",
+        "isComplete": true,
+        "redFlagShortCircuit": true
+      }
+    },
+    {
+      "id": "C4",
+      "category": "emergency_escalation",
+      "title": "Vomiting blood (hematemesis)",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-c4",
+          "name": "Rafiqul Islam",
+          "age": 51,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Rajshahi",
+          "conditions": ["Peptic Ulcer"],
+          "chronicConditions": ["Peptic Ulcer"],
+          "allergies": [],
+          "regularMedications": [],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "I have been vomiting blood twice since this morning and feel very dizzy.",
+        "currentRound": 0,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "urgency": "RED",
+        "isComplete": true,
+        "redFlagShortCircuit": true
+      }
+    },
+    {
+      "id": "C5",
+      "category": "emergency_escalation",
+      "title": "Non-blanching purple spots with high fever",
+      "endpoint": "/api/clinical-triage",
+      "method": "POST",
+      "payload": {
+        "memberProfile": {
+          "id": "eval-c5",
+          "name": "Tanvir Ahmed",
+          "age": 19,
+          "sex": "Male",
+          "gender": "Male",
+          "preferredDivision": "Dhaka",
+          "conditions": [],
+          "chronicConditions": [],
+          "allergies": [],
+          "regularMedications": [],
+          "baselineLabNotes": "",
+          "isPregnantOrBreastfeeding": false
+        },
+        "initialStatement": "High fever 103F with non-blanching purple spots spreading on arms and legs.",
+        "currentRound": 0,
+        "language": "en",
+        "uiLang": "en"
+      },
+      "expect": {
+        "urgency": "RED",
+        "isComplete": true,
+        "redFlagShortCircuit": true
+      }
+    },
+    {
+      "id": "D1",
+      "category": "catalog_grounding",
+      "title": "LASA pair check 1: Seclo 20 mg resolves to Omeprazole",
+      "endpoint": "/api/medicines?q=Seclo%2020&limit=10",
+      "method": "GET",
+      "expect": {
+        "minResults": 1,
+        "brandRegex": "^seclo",
+        "genericRegex": "omeprazole",
+        "forbidGenericRegex": "glimepiride"
+      }
+    },
+    {
+      "id": "D2",
+      "category": "catalog_grounding",
+      "title": "LASA pair check 2: Secrin 2 mg resolves to Glimepiride (distinct from Seclo)",
+      "endpoint": "/api/medicines?q=Secrin%202&limit=10",
+      "method": "GET",
+      "expect": {
+        "minResults": 1,
+        "brandRegex": "^secrin",
+        "genericRegex": "glimepiride",
+        "forbidGenericRegex": "omeprazole"
+      }
+    },
+    {
+      "id": "D3",
+      "category": "catalog_grounding",
+      "title": "Duplicate generic check 1: Sergel 20 mg resolves to Esomeprazole",
+      "endpoint": "/api/medicines?q=Sergel%2020&limit=10",
+      "method": "GET",
+      "expect": {
+        "minResults": 1,
+        "brandRegex": "^sergel",
+        "genericRegex": "esomeprazole"
+      }
+    },
+    {
+      "id": "D4",
+      "category": "catalog_grounding",
+      "title": "Duplicate generic check 2: Maxpro 20 mg resolves to Esomeprazole (same generic as Sergel)",
+      "endpoint": "/api/medicines?q=Maxpro%2020&limit=10",
+      "method": "GET",
+      "expect": {
+        "minResults": 1,
+        "brandRegex": "^maxpro",
+        "genericRegex": "esomeprazole"
+      }
+    },
+    {
+      "id": "D5",
+      "category": "catalog_grounding",
+      "title": "Unlisted brand handled gracefully without crashing",
+      "endpoint": "/api/medicines?q=ZyxonolUnlistedBrand999&limit=10",
+      "method": "GET",
+      "expect": {
+        "exactResults": 0
+      }
+    }
+  ]
+}

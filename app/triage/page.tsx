@@ -31,6 +31,7 @@ import { RegionalHealthNoticeBanner } from '@/components/triage/RegionalHealthNo
 import { DivisionSelector } from '@/components/ui/DivisionSelector';
 import { QuickProfileModal } from '@/components/QuickProfileModal';
 import { ClinicalWaitLoader } from '@/components/ClinicalWaitLoader';
+import { ProfileAttributionPill } from '@/components/ui/ProfileAttributionPill';
 import { usePatientStore } from '@/hooks/use-patient-store';
 import {
   compressMedicalImageFile,
@@ -827,6 +828,12 @@ export default function TriagePage() {
           statement.trim() ||
           baseSheet.patientStatement ||
           rephrasedSummaryEn,
+        usedProfileContext:
+          baseSheet.usedProfileContext && baseSheet.usedProfileContext.length > 0
+            ? baseSheet.usedProfileContext
+            : payload.usedProfileContext && payload.usedProfileContext.length > 0
+              ? payload.usedProfileContext
+              : undefined,
       };
 
       setCompletedCaseSheet(sheet);
@@ -1320,6 +1327,11 @@ export default function TriagePage() {
                         )
                       )}
                     </div>
+                    <ProfileAttributionPill
+                      facts={completedCaseSheet.usedProfileContext}
+                      language={language}
+                      className="mt-2 bg-white/85"
+                    />
                   </div>
                 )}
 
@@ -1389,6 +1401,11 @@ export default function TriagePage() {
                             ? `রোগী: ${activeMemberProfile.name} (${activeMemberProfile.age} বছর, ${activeMemberProfile.sex})`
                             : `Patient: ${activeMemberProfile.name} (${activeMemberProfile.age}y, ${activeMemberProfile.sex})`}
                         </p>
+                        <ProfileAttributionPill
+                          facts={completedCaseSheet.usedProfileContext}
+                          language={language}
+                          className="mt-2"
+                        />
                       </div>
 
                       {/* Problems / Symptoms (Rephrased & Structured) */}
@@ -1707,6 +1724,10 @@ export default function TriagePage() {
                       </li>
                     ))}
                   </ul>
+                  <ProfileAttributionPill
+                    facts={completedCaseSheet.usedProfileContext}
+                    language={language}
+                  />
                 </div>
 
                 <div className="bg-[#133829] text-white rounded-3xl p-5 space-y-3.5">

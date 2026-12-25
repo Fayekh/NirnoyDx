@@ -145,6 +145,12 @@ export function buildClinicalStepSchema(uiLang: UiLanguage): Schema {
         description:
           'How long the patient stated symptoms have lasted. Choose strictly one of: "<24h", "1-3d", "4-7d", ">7d", "Unknown".',
       },
+      usedProfileContext: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description:
+          'Exact saved profile items from PATIENT CONTEXT (chronic conditions, allergies, daily medicines, saved lab notes, or pregnancy) that directly informed your safety warnings, triage urgency, or personalized guidance. Leave empty if none applied.',
+      },
     },
     required: ['isComplete', 'redFlagShortCircuit', 'chiefComplaints'],
   };
@@ -349,6 +355,12 @@ export function buildExtractionResponseSchema(
           'urgencyLevel',
           'questionsForDoctor',
         ],
+      },
+      usedProfileContext: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description:
+          'Exact saved profile items (chronic conditions, allergies, daily medicines, saved lab notes, or pregnancy) that directly informed any safety flag or clinical note. Empty array if none.',
       },
     },
     required: [
