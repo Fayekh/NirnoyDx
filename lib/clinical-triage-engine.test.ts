@@ -635,7 +635,7 @@ test('Required vs. Optional Clinical History Rules: top 3 chronological focus, v
     'Relative / Family member (answering for elderly parent)'
   );
   assert.ok(
-    sheet.hpiStructured.clarifiedSymptoms.includes(
+    sheet.hpiStructured.clarifiedSymptoms?.includes(
       'Feeling faint / lightheaded on standing'
     )
   );

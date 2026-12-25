@@ -48,7 +48,10 @@ import {
 import { sanitizeClinicalText } from '@/lib/medex-normalizer';
 import { cn } from '@/lib/utils';
 import type { MedicineExplorerItem } from '@/app/api/medicines/route';
-import type { RadarPharmacyItem } from '@/lib/pharmacy-radar-engine';
+import {
+  formatDistanceLabel,
+  type RadarPharmacyItem,
+} from '@/lib/pharmacy-radar-engine';
 
 function ShopParamSync({
   onShopCode,
@@ -99,6 +102,42 @@ const CATEGORIES: {
   { id: 'ALLERGY_ASTHMA', labelBn: 'অ্যালার্জি ও ঠান্ডা', labelEn: 'Allergy' },
 ];
 
+const MEDICINES_PAGE_LIMIT = 30;
+
+interface MedicineListState {
+  items: MedicineExplorerItem[];
+  totalCount: number;
+  hasMore: boolean;
+  offset: number;
+  appliedQuery: string;
+  appliedCategory: string;
+  isLoading: boolean;
+  isLoadingMore: boolean;
+  error: string | null;
+}
+
+const INITIAL_LIST_STATE: MedicineListState = {
+  items: [],
+  totalCount: 0,
+  hasMore: false,
+  offset: 0,
+  appliedQuery: '',
+  appliedCategory: 'ALL',
+  isLoading: true,
+  isLoadingMore: false,
+  error: null,
+};
+
+function getStableMedicineKey(med: MedicineExplorerItem): string {
+  if (typeof med.id === 'number' && Number.isFinite(med.id)) {
+    return String(med.id);
+  }
+  if (typeof med.brandId === 'number' && Number.isFinite(med.brandId)) {
+    return `${med.brandName}-${med.strength}-${med.brandId}`;
+  }
+  return `${med.brandName}-${med.strength}-${med.manufacturer}`;
+}
+
 export default function MedicinesDatabasePage() {
   const {
     profiles,
@@ -113,14 +152,15 @@ export default function MedicinesDatabasePage() {
   }, [setPageWash]);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [medicines, setMedicines] = useState<MedicineExplorerItem[]>([]);
-  const [totalCount, setTotalCount] = useState<number>(21480);
-  const [page, setPage] = useState<number>(1);
-  const [hasMore, setHasMore] = useState<boolean>(true);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const [listState, setListState] =
+    useState<MedicineListState>(INITIAL_LIST_STATE);
   const [isOfflineMode, setIsOfflineMode] = useState<boolean>(false);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const latestRequestIdRef = useRef<number>(0);
+
   const isMounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -214,75 +254,224 @@ export default function MedicinesDatabasePage() {
   }, [selectedMed]);
 
   const loadFromOfflineVault = useCallback(
-    async (query: string, category: string) => {
+    async (query: string, category: string, requestId: number) => {
+      const cached = (await searchOfflineMedicines(
+        query,
+        category
+      )) as unknown as MedicineExplorerItem[];
+      if (requestId !== latestRequestIdRef.current) return;
+      const normalizedCached = cached.map((item) => ({
+        ...item,
+        id:
+          typeof item.id === 'number' && Number.isFinite(item.id)
+            ? item.id
+            : item.brandId,
+      }));
       setIsOfflineMode(true);
-      const cached = await searchOfflineMedicines(query, category);
-      setMedicines(cached as unknown as MedicineExplorerItem[]);
-      setTotalCount(cached.length);
-      setHasMore(false);
+      setListState({
+        items: normalizedCached,
+        totalCount: normalizedCached.length,
+        hasMore: false,
+        offset: 0,
+        appliedQuery: query,
+        appliedCategory: category,
+        isLoading: false,
+        isLoadingMore: false,
+        error: null,
+      });
     },
     []
   );
 
   const fetchMedicines = useCallback(
-    async (pageNum: number, query: string, category: string, append: boolean) => {
-      if (append) {
-        setIsLoadingMore(true);
-      } else {
-        setIsLoading(true);
-      }
+    async (targetQuery: string, targetCategory: string, targetOffset: number) => {
+      const normalizedQuery = targetQuery.trim();
+      const safeOffset = Math.max(0, targetOffset);
+
+      // Abort any in-flight fetch immediately and advance monotonic request ID.
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const requestId = ++latestRequestIdRef.current;
+
+      // Reset offset synchronously before fetching when loading from the start.
+      setListState((prev) => ({
+        ...prev,
+        offset: safeOffset === 0 ? 0 : prev.offset,
+        isLoading: safeOffset === 0,
+        isLoadingMore: safeOffset > 0,
+        error: null,
+      }));
 
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        await loadFromOfflineVault(query, category);
-        setIsLoading(false);
-        setIsLoadingMore(false);
+        await loadFromOfflineVault(normalizedQuery, targetCategory, requestId);
         return;
       }
 
       try {
         const params = new URLSearchParams({
-          q: query,
-          category,
-          page: String(pageNum),
-          limit: '36',
+          q: normalizedQuery,
+          category: targetCategory,
+          offset: String(safeOffset),
+          limit: String(MEDICINES_PAGE_LIMIT),
         });
-        const res = await fetch(`/api/medicines?${params.toString()}`);
-        if (!res.ok) {
-          throw new Error('Failed to fetch medicines');
+        const res = await fetch(`/api/medicines?${params.toString()}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+
+        if (controller.signal.aborted || requestId !== latestRequestIdRef.current) {
+          return;
         }
+
+        if (!res.ok) {
+          throw new Error(`Request failed (${res.status})`);
+        }
+
         const data = await res.json();
-        const items: MedicineExplorerItem[] = data.medicines || [];
+
+        if (controller.signal.aborted || requestId !== latestRequestIdRef.current) {
+          return;
+        }
+
+        const rawItems: MedicineExplorerItem[] = Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data?.medicines)
+            ? data.medicines
+            : [];
+        const fetchedItems = rawItems.map((item) => ({
+          ...item,
+          id:
+            typeof item.id === 'number' && Number.isFinite(item.id)
+              ? item.id
+              : item.brandId,
+        }));
+        const nextTotalCount =
+          typeof data?.totalCount === 'number' && Number.isFinite(data.totalCount)
+            ? data.totalCount
+            : fetchedItems.length;
+        const nextHasMore = Boolean(data?.hasMore);
 
         setIsOfflineMode(false);
-        void cacheMedicinesBatch(items);
-
-        if (append) {
-          setMedicines((prev) => [...prev, ...items]);
-        } else {
-          setMedicines(items);
+        if (fetchedItems.length > 0) {
+          void cacheMedicinesBatch(fetchedItems);
         }
 
-        if (typeof data.totalCount === 'number') {
-          setTotalCount(data.totalCount);
+        setListState((prev) => {
+          // Strict replace when offset === 0 (even when fetchedItems is empty [])
+          if (safeOffset === 0) {
+            return {
+              items: fetchedItems,
+              totalCount: nextTotalCount,
+              hasMore: nextHasMore,
+              offset: 0,
+              appliedQuery: normalizedQuery,
+              appliedCategory: targetCategory,
+              isLoading: false,
+              isLoadingMore: false,
+              error: null,
+            };
+          }
+
+          // Only append when loading offset > 0 for the exact same query & category
+          if (
+            prev.appliedQuery !== normalizedQuery ||
+            prev.appliedCategory !== targetCategory
+          ) {
+            return {
+              items: fetchedItems,
+              totalCount: nextTotalCount,
+              hasMore: nextHasMore,
+              offset: safeOffset,
+              appliedQuery: normalizedQuery,
+              appliedCategory: targetCategory,
+              isLoading: false,
+              isLoadingMore: false,
+              error: null,
+            };
+          }
+
+          const seenKeys = new Set(prev.items.map(getStableMedicineKey));
+          const dedupedNew = fetchedItems.filter((item) => {
+            const key = getStableMedicineKey(item);
+            if (seenKeys.has(key)) return false;
+            seenKeys.add(key);
+            return true;
+          });
+
+          return {
+            items: [...prev.items, ...dedupedNew],
+            totalCount: nextTotalCount,
+            hasMore: nextHasMore,
+            offset: safeOffset,
+            appliedQuery: normalizedQuery,
+            appliedCategory: targetCategory,
+            isLoading: false,
+            isLoadingMore: false,
+            error: null,
+          };
+        });
+      } catch (err: unknown) {
+        const isAbort =
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === 'AbortError') ||
+          (err instanceof Error && err.name === 'AbortError');
+        // Swallow AbortError and stale responses silently without touching active state
+        if (isAbort || requestId !== latestRequestIdRef.current) {
+          return;
         }
-        setHasMore(Boolean(data.hasMore));
-      } catch {
-        await loadFromOfflineVault(query, category);
-      } finally {
-        setIsLoading(false);
-        setIsLoadingMore(false);
+
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          await loadFromOfflineVault(normalizedQuery, targetCategory, requestId);
+          return;
+        }
+
+        setListState((prev) => ({
+          ...prev,
+          isLoading: false,
+          isLoadingMore: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not load medicines right now.',
+        }));
       }
     },
     [loadFromOfflineVault]
   );
 
+  // Debounce search input by 250ms
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed === debouncedQuery) return;
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(trimmed);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, debouncedQuery]);
+
+  // Trigger fresh offset=0 fetch whenever debouncedQuery or selectedCategory changes
+  useEffect(() => {
+    void fetchMedicines(debouncedQuery, selectedCategory, 0);
+  }, [debouncedQuery, selectedCategory, fetchMedicines]);
+
+  // Abort any in-flight request on unmount
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  // Re-sync on browser offline/online transitions
   useEffect(() => {
     const handleOffline = () => {
-      void loadFromOfflineVault(searchQuery, selectedCategory);
+      abortControllerRef.current?.abort();
+      const requestId = ++latestRequestIdRef.current;
+      void loadFromOfflineVault(debouncedQuery, selectedCategory, requestId);
     };
     const handleOnline = () => {
       setIsOfflineMode(false);
-      void fetchMedicines(1, searchQuery, selectedCategory, false);
+      void fetchMedicines(debouncedQuery, selectedCategory, 0);
     };
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
@@ -290,21 +479,14 @@ export default function MedicinesDatabasePage() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [searchQuery, selectedCategory, loadFromOfflineVault, fetchMedicines]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setPage(1);
-      fetchMedicines(1, searchQuery, selectedCategory, false);
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [searchQuery, selectedCategory, fetchMedicines]);
+  }, [debouncedQuery, selectedCategory, loadFromOfflineVault, fetchMedicines]);
 
   const handleLoadMore = () => {
-    if (!hasMore || isLoadingMore) return;
-    const nextPage = page + 1;
-    setPage(nextPage);
-    fetchMedicines(nextPage, searchQuery, selectedCategory, true);
+    if (listState.isLoading || listState.isLoadingMore || !listState.hasMore) {
+      return;
+    }
+    const nextOffset = listState.offset + MEDICINES_PAGE_LIMIT;
+    void fetchMedicines(debouncedQuery, selectedCategory, nextOffset);
   };
 
   const handlePrescriptionUpload = async (
@@ -520,7 +702,7 @@ export default function MedicinesDatabasePage() {
 
               <span className="px-3.5 py-1.5 rounded-full bg-white border border-[#133829]/20 text-[#133829] text-[12px] font-semibold tabular-nums shadow-2xs">
                 <strong className="font-bold">
-                  {totalCount.toLocaleString()}
+                  {listState.totalCount.toLocaleString()}
                 </strong>{' '}
                 {language === 'bn' ? 'ঔষধের তালিকা' : 'medicines'}
               </span>
@@ -549,7 +731,7 @@ export default function MedicinesDatabasePage() {
                   }
                   className="flex-1 min-w-0 bg-transparent text-[13px] sm:text-[14px] text-[#111815] placeholder:text-[#75827B] focus:outline-none"
                 />
-                {isLoading && (
+                {listState.isLoading && (
                   <motion.span
                     animate={{
                       rotate: [-15, 15, -15],
@@ -570,7 +752,10 @@ export default function MedicinesDatabasePage() {
                   <button
                     type="button"
                     aria-label="Clear search"
-                    onClick={() => setSearchQuery('')}
+                    onClick={() => {
+                      setSearchQuery('');
+                      setDebouncedQuery('');
+                    }}
                     className="text-[#75827B] hover:text-[#111815] p-1 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
@@ -672,9 +857,34 @@ export default function MedicinesDatabasePage() {
                     className="rounded-xl bg-[#F4F6F4] border border-[#EAEFEA] p-3 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <p className="text-[13px] font-bold text-[#111815]">
-                        {shop.name}
-                      </p>
+                      <div className="flex items-center gap-2 flex-wrap min-w-0">
+                        <p className="text-[13px] font-bold text-[#111815]">
+                          {shop.name}
+                        </p>
+                        {shop.isUniversalDemo ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#EAF0EC] text-[#53645C] text-[10.5px] font-medium whitespace-nowrap">
+                            Live Demo · Nationwide
+                          </span>
+                        ) : (() => {
+                          const distMeters =
+                            typeof shop.distance_meters === 'number' &&
+                            Number.isFinite(shop.distance_meters)
+                              ? shop.distance_meters
+                              : typeof shop.distanceKm === 'number' &&
+                                  Number.isFinite(shop.distanceKm)
+                                ? shop.distanceKm * 1000
+                                : null;
+                          const distLabel = formatDistanceLabel(
+                            distMeters,
+                            language
+                          );
+                          return distLabel ? (
+                            <span className="text-[11px] font-semibold text-[#133829] tabular-nums whitespace-nowrap">
+                              · {distLabel}
+                            </span>
+                          ) : null;
+                        })()}
+                      </div>
                       <span className="text-[11px] font-mono text-[#53645C]">
                         {shop.partner_code}
                       </span>
@@ -1003,182 +1213,174 @@ export default function MedicinesDatabasePage() {
           )}
         </AnimatePresence>
 
-        {/* Medicine List / Multi-Column Desktop Grid with Simple Slick Medical Icon Loader & Staggered Card Reveal */}
-        <AnimatePresence mode="wait">
-          {isLoading ? (
-            <motion.div
-              key="medicine-loading-state"
-              initial={{ opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.16 } }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="py-20 flex items-center justify-center"
-              aria-label="Loading"
-            >
-              <div className="relative flex items-center justify-center w-12 h-12">
-                <motion.span
-                  aria-hidden="true"
-                  animate={{ scale: [0.85, 1.45], opacity: [0.35, 0] }}
-                  transition={{
-                    duration: 1.2,
+        {/* Medicine List / Multi-Column Desktop Grid (Atomic State, Stable Keys, No Stale AnimatePresence Wait Trap) */}
+        {listState.isLoading ? (
+          <div
+            className="py-20 flex items-center justify-center"
+            aria-label="Loading"
+          >
+            <div className="relative flex items-center justify-center w-12 h-12">
+              <motion.span
+                aria-hidden="true"
+                animate={{ scale: [0.85, 1.45], opacity: [0.35, 0] }}
+                transition={{
+                  duration: 1.2,
+                  repeat: Infinity,
+                  ease: 'easeOut',
+                }}
+                className="absolute inset-0 rounded-full border border-[#133829]/35"
+              />
+              <motion.div
+                animate={{
+                  rotate: [0, 180, 360],
+                  scale: [0.94, 1.08, 0.94],
+                }}
+                transition={{
+                  rotate: {
+                    duration: 1.6,
                     repeat: Infinity,
-                    ease: 'easeOut',
-                  }}
-                  className="absolute inset-0 rounded-full border border-[#133829]/35"
-                />
-                <motion.div
-                  animate={{
-                    rotate: [0, 180, 360],
-                    scale: [0.94, 1.08, 0.94],
-                  }}
-                  transition={{
-                    rotate: {
-                      duration: 1.6,
-                      repeat: Infinity,
-                      ease: [0.65, 0, 0.35, 1],
-                    },
-                    scale: {
-                      duration: 0.8,
-                      repeat: Infinity,
-                      ease: 'easeInOut',
-                    },
-                  }}
-                  className="relative z-10 text-[#133829]"
+                    ease: [0.65, 0, 0.35, 1],
+                  },
+                  scale: {
+                    duration: 0.8,
+                    repeat: Infinity,
+                    ease: 'easeInOut',
+                  },
+                }}
+                className="relative z-10 text-[#133829]"
+              >
+                <Pill className="w-6 h-6 stroke-[2.1]" />
+              </motion.div>
+            </div>
+          </div>
+        ) : listState.error && listState.items.length === 0 ? (
+          <div className="bg-white rounded-2xl p-8 border border-[#E4EAE6] text-center space-y-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#FBF0D1] text-[#B46914] flex items-center justify-center mx-auto">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <p className="text-[15px] font-semibold text-[#111815]">
+              {language === 'bn'
+                ? 'ঔষধের তালিকা লোড করা যায়নি'
+                : 'Could not load medicines'}
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                void fetchMedicines(debouncedQuery, selectedCategory, 0)
+              }
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#133829] hover:bg-[#0e2a1f] text-white text-[13px] font-semibold transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{language === 'bn' ? 'আবার চেষ্টা করুন' : 'Try again'}</span>
+            </button>
+          </div>
+        ) : listState.items.length === 0 ? (
+          <div className="bg-white rounded-2xl p-8 border border-[#E4EAE6] text-center space-y-2.5">
+            <div className="w-11 h-11 rounded-2xl bg-[#EAF0EC] text-[#133829] flex items-center justify-center mx-auto">
+              <Pill className="w-5 h-5" />
+            </div>
+            <p className="text-[15px] font-semibold text-[#111815]">
+              {language === 'bn'
+                ? 'কোনো ঔষধ পাওয়া যায়নি'
+                : 'No medicines found'}
+            </p>
+            <p className="text-[13px] text-[#64706A]">
+              {language === 'bn'
+                ? 'বানান পরিবর্তন করে বা জেনেরিক নাম দিয়ে আবার খুঁজুন।'
+                : 'Try searching by generic name or a shorter brand prefix.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {listState.items.map((med) => {
+              const price =
+                typeof med.unitPrice === 'number' ? med.unitPrice : 5.0;
+              return (
+                <div
+                  key={getStableMedicineKey(med)}
+                  onClick={() => setSelectedMed(med)}
+                  className="card-hover-slick group w-full text-left bg-white rounded-2xl p-5 border border-[#E4EAE6] flex flex-col justify-between gap-3.5 cursor-pointer"
                 >
-                  <Pill className="w-6 h-6 stroke-[2.1]" />
-                </motion.div>
-              </div>
-            </motion.div>
-          ) : medicines.length === 0 ? (
-            <motion.div
-              key="medicine-empty-state"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-              className="bg-white rounded-2xl p-8 border border-[#E4EAE6] text-center space-y-2.5"
-            >
-              <div className="w-11 h-11 rounded-2xl bg-[#EAF0EC] text-[#133829] flex items-center justify-center mx-auto">
-                <Pill className="w-5 h-5" />
-              </div>
-              <p className="text-[15px] font-semibold text-[#111815]">
-                {language === 'bn'
-                  ? 'কোনো ঔষধ পাওয়া যায়নি'
-                  : 'No matching medicines found'}
-              </p>
-              <p className="text-[13px] text-[#64706A]">
-                {language === 'bn'
-                  ? 'বানান পরিবর্তন করে বা জেনেরিক নাম দিয়ে আবার খুঁজুন।'
-                  : 'Try searching by generic name or a shorter brand prefix.'}
-              </p>
-            </motion.div>
-          ) : (
-            <motion.div
-              key={`medicine-grid-${selectedCategory}-${searchQuery.trim()}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5"
-            >
-              {medicines.map((med, idx) => {
-                const price =
-                  typeof med.unitPrice === 'number' ? med.unitPrice : 5.0;
-                const staggerIndex = idx % 36;
-                return (
-                  <motion.div
-                    key={`${med.brandId}-${idx}`}
-                    initial={{ opacity: 0, y: 14, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{
-                      duration: 0.34,
-                      delay: Math.min(staggerIndex * 0.025, 0.38),
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                    onClick={() => setSelectedMed(med)}
-                    className="card-hover-slick group w-full text-left bg-white rounded-2xl p-5 border border-[#E4EAE6] flex flex-col justify-between gap-3.5 cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[16px] font-bold text-[#111815] truncate">
-                            {sanitizeClinicalText(med.brandName, 70)}
-                          </span>
-                          {med.strength && (
-                            <span className="px-2.5 py-0.5 rounded-full bg-[#EAF0EC] text-[#133829] text-[11px] font-semibold tabular-nums">
-                              {sanitizeClinicalText(med.strength, 40)}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[13px] text-[#5C6862] truncate">
-                          {sanitizeClinicalText(med.genericName, 80)} ·{' '}
-                          {sanitizeClinicalText(med.dosageForm, 40)}
-                        </p>
-                        <p className="text-[12px] text-[#75827B] truncate">
-                          {sanitizeClinicalText(med.manufacturer, 70)}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <div className="text-right">
-                          <span className="text-[15px] font-bold text-[#133829] tabular-nums block">
-                            ৳{price.toFixed(2)}
-                          </span>
-                          <span className="text-[11px] text-[#64706A]">
-                            {language === 'bn' ? 'প্রতি ইউনিট' : 'per unit'}
-                          </span>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-[#75827B] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#133829]" />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2.5 border-t border-[#EFF3F0]">
-                      <span className="text-[11px] text-[#64706A]">
-                        {language === 'bn'
-                          ? 'বিস্তারিত ও বিকল্প দেখুন'
-                          : 'Tap for details & alternatives'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setRadarMedicine({
-                            brandId: med.brandId,
-                            brandName: med.brandName,
-                            genericName: med.genericName,
-                            strength: med.strength,
-                            dosageForm: med.dosageForm,
-                          });
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
-                      >
-                        <Store className="w-3 h-3" />
-                        <span>
-                          {language === 'bn'
-                            ? 'নিকটস্থ ফার্মেসি'
-                            : 'Nearby Pharmacy'}
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[16px] font-bold text-[#111815] truncate">
+                          {sanitizeClinicalText(med.brandName, 70)}
                         </span>
-                      </button>
+                        {med.strength && (
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#EAF0EC] text-[#133829] text-[11px] font-semibold tabular-nums">
+                            {sanitizeClinicalText(med.strength, 40)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[13px] text-[#5C6862] truncate">
+                        {sanitizeClinicalText(med.genericName, 80)} ·{' '}
+                        {sanitizeClinicalText(med.dosageForm, 40)}
+                      </p>
+                      <p className="text-[12px] text-[#75827B] truncate">
+                        {sanitizeClinicalText(med.manufacturer, 70)}
+                      </p>
                     </div>
-                  </motion.div>
-                );
-              })}
-            </motion.div>
-          )}
-        </AnimatePresence>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="text-right">
+                        <span className="text-[15px] font-bold text-[#133829] tabular-nums block">
+                          ৳{price.toFixed(2)}
+                        </span>
+                        <span className="text-[11px] text-[#64706A]">
+                          {language === 'bn' ? 'প্রতি ইউনিট' : 'per unit'}
+                        </span>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#75827B] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#133829]" />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2.5 border-t border-[#EFF3F0]">
+                    <span className="text-[11px] text-[#64706A]">
+                      {language === 'bn'
+                        ? 'বিস্তারিত ও বিকল্প দেখুন'
+                        : 'Tap for details & alternatives'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRadarMedicine({
+                          brandId: med.brandId,
+                          brandName: med.brandName,
+                          genericName: med.genericName,
+                          strength: med.strength,
+                          dosageForm: med.dosageForm,
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF0EC] hover:bg-[#133829] text-[#133829] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                    >
+                      <Store className="w-3 h-3" />
+                      <span>
+                        {language === 'bn'
+                          ? 'নিকটস্থ ফার্মেসি'
+                          : 'Nearby Pharmacy'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Load More Button */}
-        {hasMore && !isLoading && (
+        {listState.hasMore && !listState.isLoading && (
           <div className="flex justify-center pt-1">
             <motion.button
               whileHover={{ scale: 1.01 }}
               whileTap={{ scale: 0.985 }}
               type="button"
               onClick={handleLoadMore}
-              disabled={isLoadingMore}
-              className="w-full md:w-auto md:min-w-[260px] px-8 py-3.5 rounded-xl bg-white border border-[#E4EAE6] text-[14px] font-semibold text-[#133829] hover:bg-[#EAF0EC] transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+              disabled={listState.isLoadingMore}
+              className="w-full md:w-auto md:min-w-[260px] px-8 py-3.5 rounded-xl bg-white border border-[#E4EAE6] text-[14px] font-semibold text-[#133829] hover:bg-[#EAF0EC] transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {isLoadingMore ? (
+              {listState.isLoadingMore ? (
                 <motion.span
                   animate={{
                     rotate: [0, 180, 360],

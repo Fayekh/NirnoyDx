@@ -5,9 +5,14 @@ import {
   sanitizeClinicalText,
   formatBanglaClinicalText,
   generateMedicineSearchVariants,
-  rankAndFilterMedicinesByRelevance,
 } from '@/lib/medex-normalizer';
 import { PRE_SEEDED_BD_MEDICINES } from '@/lib/offline-cache';
+
+export const dynamic = 'force-dynamic';
+
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store, max-age=0',
+};
 
 export interface SameGenericAlternative {
   brandId: number;
@@ -19,6 +24,7 @@ export interface SameGenericAlternative {
 }
 
 export interface MedicineExplorerItem {
+  id: number;
   brandId: number;
   brandName: string;
   genericId: number;
@@ -52,7 +58,7 @@ export interface MedicineExplorerItem {
 
 const CANONICAL_BD_EXPLORER_CATALOG: Omit<
   MedicineExplorerItem,
-  'sameGenericAlternatives'
+  'id' | 'sameGenericAlternatives'
 >[] = [
   {
     brandId: 101,
@@ -659,11 +665,12 @@ const CANONICAL_BD_EXPLORER_CATALOG: Omit<
 ];
 
 function attachAlternatives(
-  items: Omit<MedicineExplorerItem, 'sameGenericAlternatives'>[]
+  items: Omit<MedicineExplorerItem, 'id' | 'sameGenericAlternatives'>[]
 ): MedicineExplorerItem[] {
-  const mergedInput: Omit<MedicineExplorerItem, 'sameGenericAlternatives'>[] = [
-    ...items,
-  ];
+  const mergedInput: Omit<
+    MedicineExplorerItem,
+    'id' | 'sameGenericAlternatives'
+  >[] = [...items];
   const seenKeys = new Set(
     items.map(
       (i) =>
@@ -722,6 +729,7 @@ function attachAlternatives(
 
     return {
       ...med,
+      id: med.brandId,
       sameGenericAlternatives: siblings,
     };
   });
@@ -795,21 +803,144 @@ function extractUnitPriceFromPackageText(
   return fallbackPrice;
 }
 
+const CATEGORY_GENERIC_PATTERNS: Record<string, string[]> = {
+  GASTRIC: [
+    '%omeprazole%',
+    '%esomeprazole%',
+    '%pantoprazole%',
+    '%rabeprazole%',
+    '%famotidine%',
+    '%antacid%',
+  ],
+  ANTIBIOTIC: [
+    '%azithromycin%',
+    '%amoxicillin%',
+    '%cef%',
+    '%ciprofloxacin%',
+    '%metronidazole%',
+  ],
+  DIABETES: [
+    '%metformin%',
+    '%glimepiride%',
+    '%linagliptin%',
+    '%sitagliptin%',
+    '%vildagliptin%',
+    '%insulin%',
+  ],
+  HIGH_BP: [
+    '%amlodipine%',
+    '%losartan%',
+    '%olmesartan%',
+    '%bisoprolol%',
+    '%atenolol%',
+    '%telmisartan%',
+  ],
+  ALLERGY_ASTHMA: [
+    '%montelukast%',
+    '%fexofenadine%',
+    '%cetirizine%',
+    '%levocetirizine%',
+    '%salbutamol%',
+  ],
+  FEVER_PAIN: [
+    '%paracetamol%',
+    '%naproxen%',
+    '%ketorolac%',
+    '%aceclofenac%',
+    '%ibuprofen%',
+    '%tramadol%',
+  ],
+};
+
+function sanitizePostgrestLikeTerm(raw: string): string {
+  return raw
+    .replace(/[,()*%\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+}
+
+function buildPrimarySearchOrClause(q: string): string | null {
+  const cleanedRaw = sanitizePostgrestLikeTerm(q);
+  if (!cleanedRaw) return null;
+
+  const baseWithoutStrength = sanitizePostgrestLikeTerm(
+    cleanedRaw.replace(/\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|iu)\b/gi, ' ')
+  );
+  const terms = Array.from(
+    new Set(
+      [cleanedRaw, baseWithoutStrength].filter((t) => t.length >= 2 || t === cleanedRaw)
+    )
+  );
+
+  const clauses: string[] = [];
+  for (const term of terms) {
+    clauses.push(`brand_name.ilike.%${term}%`);
+    clauses.push(`generic_name_raw.ilike.%${term}%`);
+  }
+  clauses.push(`manufacturer.ilike.%${cleanedRaw}%`);
+  return clauses.join(',');
+}
+
+function buildPhoneticFallbackOrClause(q: string): string | null {
+  const cleanedRaw = sanitizePostgrestLikeTerm(q);
+  if (!cleanedRaw || cleanedRaw.length < 2) return null;
+
+  const loweredRaw = cleanedRaw.toLowerCase();
+  const variants = generateMedicineSearchVariants(cleanedRaw)
+    .map(sanitizePostgrestLikeTerm)
+    .filter((v) => v.length >= 2 && v.toLowerCase() !== loweredRaw);
+  const uniqueVariants = Array.from(new Set(variants)).slice(0, 4);
+  if (uniqueVariants.length === 0) return null;
+
+  const clauses: string[] = [];
+  for (const term of uniqueVariants) {
+    clauses.push(`brand_name.ilike.${term}%`);
+    clauses.push(`generic_name_raw.ilike.${term}%`);
+  }
+  return clauses.join(',');
+}
+
+function buildCategoryOrClause(category: string): string | null {
+  if (!category || category === 'ALL') return null;
+  const patterns = CATEGORY_GENERIC_PATTERNS[category];
+  if (!patterns || patterns.length === 0) return null;
+  return patterns.map((p) => `generic_name_raw.ilike.${p}`).join(',');
+}
+
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
-  const rawQuery = (searchParams.get('q') || '').trim();
-  const rawCategory = (searchParams.get('category') || 'ALL').trim().toUpperCase();
-  const page = Math.max(
-    1,
-    Number.parseInt(searchParams.get('page') || '1', 10) || 1
-  );
+  const q = (searchParams.get('q') ?? '').trim();
+  const rawCategory = (searchParams.get('category') || 'ALL')
+    .trim()
+    .toUpperCase();
+
+  const parsedLimit = Number.parseInt(searchParams.get('limit') || '30', 10);
   const limit = Math.min(
     100,
-    Math.max(1, Number.parseInt(searchParams.get('limit') || '36', 10) || 36)
+    Math.max(1, Number.isFinite(parsedLimit) ? parsedLimit : 30)
   );
-  const offset = (page - 1) * limit;
+
+  const rawOffsetParam = searchParams.get('offset');
+  const rawPageParam = searchParams.get('page');
+  let offset = 0;
+  if (rawOffsetParam !== null && rawOffsetParam.trim() !== '') {
+    const parsedOffset = Number.parseInt(rawOffsetParam, 10);
+    offset = Number.isFinite(parsedOffset) ? Math.max(0, parsedOffset) : 0;
+  } else if (rawPageParam !== null && rawPageParam.trim() !== '') {
+    const parsedPage = Number.parseInt(rawPageParam, 10);
+    const safePage = Number.isFinite(parsedPage) ? Math.max(1, parsedPage) : 1;
+    offset = (safePage - 1) * limit;
+  }
 
   const fullFallbackList = attachAlternatives(CANONICAL_BD_EXPLORER_CATALOG);
+  const canonicalByKey = new Map<string, MedicineExplorerItem>();
+  for (const c of fullFallbackList) {
+    canonicalByKey.set(
+      `${c.brandName.toLowerCase()}__${c.strengthNormalized.toUpperCase()}`,
+      c
+    );
+  }
 
   const supabaseUrl =
     process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -819,121 +950,125 @@ export async function GET(req: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     '';
 
-  let dbMatchedItems: MedicineExplorerItem[] = [];
-  let supabaseTotalCount = 0;
-
-  if (
-    supabaseUrl &&
-    supabaseKey &&
+  const hasSupabaseCreds =
+    Boolean(supabaseUrl) &&
+    Boolean(supabaseKey) &&
     !supabaseUrl.includes('placeholder') &&
-    !supabaseKey.includes('placeholder')
-  ) {
+    !supabaseKey.includes('placeholder');
+
+  if (hasSupabaseCreds) {
     try {
       const supabase = createClient(supabaseUrl, supabaseKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-      // 1. Fetch exact total count & paginated rows from real Supabase `brands` joined with `generics`
-      let tableQuery = supabase
-        .from('brands')
-        .select(
-          `
+      const primarySearchClause = buildPrimarySearchOrClause(q);
+      const phoneticSearchClause = buildPhoneticFallbackOrClause(q);
+      const categoryOrClause = buildCategoryOrClause(rawCategory);
+
+      const selectColumns = `
+        id,
+        brand_name,
+        dosage_form,
+        strength,
+        strength_normalized,
+        manufacturer,
+        package_container,
+        generic_id,
+        generic_name_raw,
+        generics (
           id,
-          brand_name,
-          dosage_form,
-          strength,
-          strength_normalized,
-          manufacturer,
-          package_container,
-          generic_id,
-          generic_name_raw,
-          generics (
-            id,
-            generic_name,
-            indication,
-            indication_description,
-            dosage_description,
-            contraindications_description,
-            side_effects_description,
-            off_label_uses,
-            safety_rules
-          )
-        `,
-          { count: 'exact' }
-        );
+          generic_name,
+          indication,
+          indication_description,
+          dosage_description,
+          contraindications_description,
+          side_effects_description,
+          off_label_uses,
+          safety_rules
+        )
+      `;
 
-      const searchVariants = generateMedicineSearchVariants(rawQuery);
-
-      if (rawQuery.length > 0) {
-        const terms = searchVariants.length > 0 ? searchVariants : [rawQuery];
-        const orClauses = terms
-          .flatMap((t) => [
-            `brand_name.ilike.%${t}%`,
-            `generic_name_raw.ilike.%${t}%`,
-          ])
-          .concat([`manufacturer.ilike.%${rawQuery}%`])
-          .join(',');
-        tableQuery = tableQuery.or(orClauses);
-      }
-
-      if (rawCategory && rawCategory !== 'ALL') {
-        const categoryPatterns: Record<string, string> = {
-          GASTRIC: '%omeprazole%,%pantoprazole%,%rabeprazole%,%famotidine%,%antacid%',
-          ANTIBIOTIC: '%azithromycin%,%amoxicillin%,%cef%,%ciprofloxacin%,%metronidazole%',
-          DIABETES: '%metformin%,%glimepiride%,%linagliptin%,%sitagliptin%,%vildagliptin%,%insulin%',
-          HIGH_BP: '%amlodipine%,%losartan%,%olmesartan%,%bisoprolol%,%atenolol%,%telmisartan%',
-          ALLERGY_ASTHMA: '%montelukast%,%fexofenadine%,%cetirizine%,%levocetirizine%,%salbutamol%',
-          FEVER_PAIN: '%paracetamol%,%naproxen%,%ketorolac%,%aceclofenac%,%ibuprofen%,%tramadol%',
-        };
-        const pat = categoryPatterns[rawCategory];
-        if (pat) {
-          const clauses = pat
-            .split(',')
-            .map((p) => `generic_name_raw.ilike.${p}`)
-            .join(',');
-          tableQuery = tableQuery.or(clauses);
-        }
-      }
-
-      const { data: brandRows, count } = await tableQuery
-        .order('brand_name', { ascending: true })
-        .range(offset, offset + limit - 1);
-
-      if (typeof count === 'number' && count > 0) {
-        supabaseTotalCount = count;
-      }
-
-      // 2. Also run pg_trgm RPC match_bd_medicine on page 1 when a search query is provided (including top phonetic variant)
-      let rpcRows: any[] = [];
-      if (rawQuery.length >= 2 && page === 1) {
-        const rpcQueries = searchVariants.slice(0, 2);
-        if (rpcQueries.length === 0) rpcQueries.push(rawQuery);
-        const rpcResponses = await Promise.all(
-          rpcQueries.map((qVariant) =>
-            supabase.rpc('match_bd_medicine', {
-              p_brand_query: qVariant,
-              p_strength_query: null,
-              p_limit: 15,
-            })
-          )
-        );
-        for (const rpcRes of rpcResponses) {
-          if (Array.isArray(rpcRes.data)) {
-            rpcRows.push(...rpcRes.data);
+      const executeUnifiedQuery = async (activeSearchClause: string | null) => {
+        const applyFilters = <T extends { or: (filters: string) => T }>(
+          queryBuilder: T
+        ): T => {
+          let qb = queryBuilder;
+          if (activeSearchClause) {
+            qb = qb.or(activeSearchClause);
           }
+          if (categoryOrClause) {
+            qb = qb.or(categoryOrClause);
+          }
+          return qb;
+        };
+
+        const { data, count, error } = await applyFilters(
+          supabase.from('brands').select(selectColumns, { count: 'exact' })
+        )
+          .order('brand_name', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + limit - 1);
+
+        if (error && error.code === 'PGRST103') {
+          const { count: exactCount } = await applyFilters(
+            supabase.from('brands').select('id', { count: 'exact', head: true })
+          );
+          return {
+            rows: [] as any[],
+            totalCount: typeof exactCount === 'number' ? exactCount : 0,
+            outOfRange: true,
+          };
         }
+
+        if (error) {
+          throw error;
+        }
+
+        const rows = Array.isArray(data) ? data : [];
+        return {
+          rows,
+          totalCount: typeof count === 'number' ? count : rows.length,
+          outOfRange: false,
+        };
+      };
+
+      // Single unified query so `count` and `items` always come from the exact same filtered dataset.
+      let queryResult = await executeUnifiedQuery(primarySearchClause);
+
+      // Only fall back to phonetic prefix matching when the exact search returned 0 total matches
+      // (e.g. spelling confusion like "Seklo" -> "Seclo" or "Sargel" -> "Sergel").
+      if (queryResult.totalCount === 0 && phoneticSearchClause) {
+        queryResult = await executeUnifiedQuery(phoneticSearchClause);
       }
 
-      const combinedRawRows: any[] = [
-        ...rpcRows.map((r) => ({ ...r, _fromRpc: true })),
-        ...(Array.isArray(brandRows) ? brandRows : []),
-      ];
+      const rawRows = queryResult.rows;
+      const totalCount = queryResult.totalCount;
+
+      if (queryResult.outOfRange || (offset >= totalCount && totalCount > 0)) {
+        return NextResponse.json(
+          {
+            items: [],
+            medicines: [],
+            totalCount,
+            total: 0,
+            hasMore: false,
+            query: q,
+            echoQuery: q,
+            offset,
+            limit,
+            page: Math.floor(offset / limit) + 1,
+            category: rawCategory,
+          },
+          { status: 200, headers: NO_STORE_HEADERS }
+        );
+      }
 
       // Fetch sibling brands from Supabase for discovered generic_ids so Same-Generic Alternatives are populated
       const genericIds = Array.from(
         new Set(
-          combinedRawRows
-            .map((r) => Number(r.generic_id))
+          rawRows
+            .map((r: any) => Number(r.generic_id))
             .filter((id) => Number.isFinite(id) && id > 0)
         )
       ).slice(0, 20);
@@ -952,12 +1087,12 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const seenBrandKeys = new Set<string>();
+      const items: MedicineExplorerItem[] = [];
 
-      for (const row of combinedRawRows) {
-        const brandIdNum = Number(row.brand_id || row.id || Date.now());
+      for (const row of rawRows as any[]) {
+        const brandIdNum = Number(row.id);
         const bName = String(row.brand_name || '').trim();
-        if (!bName) continue;
+        if (!Number.isFinite(brandIdNum) || !bName) continue;
 
         const rowNormStrength = normalizeStrength(
           String(row.strength || '')
@@ -966,59 +1101,41 @@ export async function GET(req: NextRequest) {
           row.strength_normalized || rowNormStrength
         ).toUpperCase();
 
-        const uniqueKey = `${bName.toLowerCase()}__${normStr}`;
-        if (seenBrandKeys.has(uniqueKey)) continue;
-        seenBrandKeys.add(uniqueKey);
-
-        // If on page 1, check if already covered by our rich canonical item
-        if (page === 1) {
-          const alreadyInCanonical = fullFallbackList.some(
-            (c) =>
-              c.brandName.toLowerCase() === bName.toLowerCase() &&
-              c.strengthNormalized.toUpperCase() === normStr
-          );
-          if (alreadyInCanonical) continue;
-        }
-
         const joinedGeneric = Array.isArray(row.generics)
           ? row.generics[0]
           : row.generics;
 
         const gName = sanitizeClinicalText(
-          row.generic_name ||
-            joinedGeneric?.generic_name ||
+          joinedGeneric?.generic_name ||
             row.generic_name_raw ||
             'Generic Molecule'
         );
         const conciseIndication = cleanMedexText(
-          row.indication ||
-            joinedGeneric?.indication ||
-            row.indication_description ||
+          joinedGeneric?.indication ||
             joinedGeneric?.indication_description ||
             '',
           220
         );
         const indicationRaw = cleanMedexText(
-          row.indication_description ||
-            row.indication ||
-            joinedGeneric?.indication_description ||
+          joinedGeneric?.indication_description ||
             joinedGeneric?.indication ||
             '',
           260
         );
 
         const catInfo = inferCategoryFromGeneric(gName, indicationRaw);
+        const canonicalExact = canonicalByKey.get(
+          `${bName.toLowerCase()}__${normStr}`
+        );
         const canonicalGenericTemplate = CANONICAL_BD_EXPLORER_CATALOG.find(
           (c) => c.genericName.toLowerCase() === gName.toLowerCase()
         );
 
-        const unitPrice =
-          typeof row.unit_price === 'number' && row.unit_price > 0
-            ? row.unit_price
-            : extractUnitPriceFromPackageText(
-                row.package_container,
-                catInfo.categoryKey === 'ANTIBIOTIC' ? 35.0 : 7.0
-              );
+        const unitPrice = extractUnitPriceFromPackageText(
+          row.package_container,
+          canonicalExact?.unitPrice ??
+            (catInfo.categoryKey === 'ANTIBIOTIC' ? 35.0 : 7.0)
+        );
 
         const canonicalSiblings = CANONICAL_BD_EXPLORER_CATALOG.filter(
           (c) =>
@@ -1062,33 +1179,45 @@ export async function GET(req: NextRequest) {
         );
 
         const cleanDosage = cleanMedexText(
-          row.dosage_description || joinedGeneric?.dosage_description,
+          joinedGeneric?.dosage_description,
           240
         );
         const cleanContra = cleanMedexText(
-          row.contraindications_description ||
-            joinedGeneric?.contraindications_description,
+          joinedGeneric?.contraindications_description,
           240
         );
         const cleanSideEffects = cleanMedexText(
-          row.side_effects_description || joinedGeneric?.side_effects_description,
+          joinedGeneric?.side_effects_description,
           240
         );
 
-        dbMatchedItems.push({
-          brandId: brandIdNum + 10000,
+        items.push({
+          id: brandIdNum,
+          brandId: brandIdNum,
           brandName: bName,
           genericId: Number(row.generic_id || joinedGeneric?.id || 0),
           genericName: gName,
-          categoryKey: catInfo.categoryKey,
-          categoryLabelBn: catInfo.categoryLabelBn,
-          categoryLabelEn: catInfo.categoryLabelEn,
-          dosageForm: sanitizeClinicalText(row.dosage_form) || 'Tablet',
-          strength: sanitizeClinicalText(row.strength) || 'Standard',
+          categoryKey: canonicalExact?.categoryKey || catInfo.categoryKey,
+          categoryLabelBn:
+            canonicalExact?.categoryLabelBn || catInfo.categoryLabelBn,
+          categoryLabelEn:
+            canonicalExact?.categoryLabelEn || catInfo.categoryLabelEn,
+          dosageForm:
+            sanitizeClinicalText(row.dosage_form) ||
+            canonicalExact?.dosageForm ||
+            'Tablet',
+          strength:
+            sanitizeClinicalText(row.strength) ||
+            canonicalExact?.strength ||
+            'Standard',
           strengthNormalized: normStr,
-          manufacturer: sanitizeClinicalText(row.manufacturer) || 'Bangladesh Pharma',
+          manufacturer:
+            sanitizeClinicalText(row.manufacturer) ||
+            canonicalExact?.manufacturer ||
+            'Bangladesh Pharma',
           unitPrice,
           indicationBn:
+            canonicalExact?.indicationBn ||
             canonicalGenericTemplate?.indicationBn ||
             formatBanglaClinicalText(
               conciseIndication || indicationRaw,
@@ -1096,16 +1225,20 @@ export async function GET(req: NextRequest) {
               `${catInfo.categoryLabelBn} চিকিৎসায় ব্যবহৃত`
             ),
           indicationEn:
+            canonicalExact?.indicationEn ||
             conciseIndication ||
             indicationRaw ||
             'Used as prescribed by a registered physician.',
           dosageGuideBn:
+            canonicalExact?.dosageGuideBn ||
             canonicalGenericTemplate?.dosageGuideBn ||
             'ডাক্তারের প্রেসক্রিপশনে উল্লেখিত মাত্রা (যেমন ১+০+১ বা ০+০+১) অনুযায়ী সেবন করুন।',
           dosageGuideEn:
+            canonicalExact?.dosageGuideEn ||
             cleanDosage ||
             'Follow the exact dosing schedule written on your physician prescription.',
           contraindicationsBn:
+            canonicalExact?.contraindicationsBn ||
             canonicalGenericTemplate?.contraindicationsBn ||
             formatBanglaClinicalText(
               cleanContra,
@@ -1113,9 +1246,11 @@ export async function GET(req: NextRequest) {
               'সতর্কতা ও প্রতিনির্দেশনা'
             ),
           contraindicationsEn:
+            canonicalExact?.contraindicationsEn ||
             cleanContra ||
             'Avoid in known hypersensitivity to the active generic ingredient.',
           sideEffectsBn:
+            canonicalExact?.sideEffectsBn ||
             canonicalGenericTemplate?.sideEffectsBn ||
             formatBanglaClinicalText(
               cleanSideEffects,
@@ -1123,75 +1258,110 @@ export async function GET(req: NextRequest) {
               'সম্ভাব্য পার্শ্বপ্রতিক্রিয়া'
             ),
           sideEffectsEn:
+            canonicalExact?.sideEffectsEn ||
             cleanSideEffects ||
             'Generally well tolerated at therapeutic doses.',
-          offLabelUses: Array.isArray(
-            row.off_label_uses || joinedGeneric?.off_label_uses
-          )
-            ? (row.off_label_uses || joinedGeneric?.off_label_uses).map(
-                (u: unknown) => sanitizeClinicalText(u)
+          offLabelUses: Array.isArray(joinedGeneric?.off_label_uses)
+            ? joinedGeneric.off_label_uses.map((u: unknown) =>
+                sanitizeClinicalText(u)
               )
-            : [],
+            : canonicalExact?.offLabelUses || [],
           safetyRules:
-            (row.safety_rules || joinedGeneric?.safety_rules) &&
-            typeof (row.safety_rules || joinedGeneric?.safety_rules) === 'object'
-              ? row.safety_rules || joinedGeneric?.safety_rules
-              : {},
+            joinedGeneric?.safety_rules &&
+            typeof joinedGeneric.safety_rules === 'object'
+              ? joinedGeneric.safety_rules
+              : canonicalExact?.safetyRules || {},
           sameGenericAlternatives: mergedSiblings,
         });
       }
-    } catch {
-      // Gracefully continue with canonical fallback list if Supabase is unreachable
+
+      // When the full filtered dataset fits in a single page, put exact/prefix brand matches first
+      // (e.g. "Napa" before "Dayhista (Mebhydrolin Napadisylate)") without changing totalCount or pagination.
+      if (q.length > 0 && offset === 0 && totalCount <= limit && items.length > 1) {
+        const qLower = q.toLowerCase();
+        const rankItem = (m: MedicineExplorerItem) => {
+          const b = m.brandName.toLowerCase();
+          const g = m.genericName.toLowerCase();
+          if (b === qLower) return 0;
+          if (b.startsWith(qLower)) return 1;
+          if (b.includes(qLower)) return 2;
+          if (g.startsWith(qLower)) return 3;
+          return 4;
+        };
+        items.sort((a, b) => {
+          const diff = rankItem(a) - rankItem(b);
+          if (diff !== 0) return diff;
+          const nameCmp = a.brandName.localeCompare(b.brandName);
+          return nameCmp !== 0 ? nameCmp : a.id - b.id;
+        });
+      }
+
+      const hasMore = offset + items.length < totalCount;
+
+      return NextResponse.json(
+        {
+          items,
+          medicines: items,
+          totalCount,
+          total: items.length,
+          hasMore,
+          query: q,
+          echoQuery: q,
+          offset,
+          limit,
+          page: Math.floor(offset / limit) + 1,
+          category: rawCategory,
+        },
+        { status: 200, headers: NO_STORE_HEADERS }
+      );
+    } catch (err) {
+      console.error('[api/medicines] Supabase query error, falling back:', err);
     }
   }
 
-  // Filter canonical fallback items for page 1
-  let canonicalFiltered = fullFallbackList;
+  // Offline / no-Supabase fallback using one unified filter for both count and slice.
+  let filteredFallback = fullFallbackList;
   if (rawCategory && rawCategory !== 'ALL') {
-    canonicalFiltered = canonicalFiltered.filter(
+    filteredFallback = filteredFallback.filter(
       (item) => item.categoryKey === rawCategory
     );
   }
-
-  let medicinesPage: MedicineExplorerItem[] = [];
-  if (rawQuery.length > 0) {
-    const combinedPool =
-      page === 1 ? [...canonicalFiltered, ...dbMatchedItems] : dbMatchedItems;
-    const ranked = rankAndFilterMedicinesByRelevance(rawQuery, combinedPool);
-    medicinesPage = ranked.slice(0, limit);
-  } else {
-    medicinesPage =
-      page === 1
-        ? [...canonicalFiltered, ...dbMatchedItems].slice(0, limit)
-        : dbMatchedItems;
+  if (q.length > 0) {
+    const loweredTerms = Array.from(
+      new Set([
+        q.toLowerCase(),
+        ...generateMedicineSearchVariants(q).map((v) => v.toLowerCase()),
+      ])
+    ).filter(Boolean);
+    filteredFallback = filteredFallback.filter((item) => {
+      const haystack =
+        `${item.brandName} ${item.genericName} ${item.manufacturer} ${item.strength}`.toLowerCase();
+      return loweredTerms.some((term) => haystack.includes(term));
+    });
   }
 
-  const isUnfiltered =
-    rawQuery.length === 0 && (!rawCategory || rawCategory === 'ALL');
-
-  const effectiveTotalCount = isUnfiltered
-    ? Math.max(supabaseTotalCount, 21480)
-    : supabaseTotalCount > 0
-      ? Math.max(supabaseTotalCount, medicinesPage.length)
-      : medicinesPage.length;
-
-  const hasMore =
-    supabaseTotalCount > 0
-      ? offset + medicinesPage.length < supabaseTotalCount
-      : dbMatchedItems.length >= limit;
+  const fallbackTotal = filteredFallback.length;
+  const fallbackItems =
+    offset >= fallbackTotal
+      ? []
+      : filteredFallback.slice(offset, offset + limit);
+  const hasMore = offset + fallbackItems.length < fallbackTotal;
 
   return NextResponse.json(
     {
-      medicines: medicinesPage,
-      totalCount: effectiveTotalCount,
-      total: medicinesPage.length,
-      page,
-      limit,
+      items: fallbackItems,
+      medicines: fallbackItems,
+      totalCount: fallbackTotal,
+      total: fallbackItems.length,
       hasMore,
-      query: rawQuery,
+      query: q,
+      echoQuery: q,
+      offset,
+      limit,
+      page: Math.floor(offset / limit) + 1,
       category: rawCategory,
     },
-    { status: 200 }
+    { status: 200, headers: NO_STORE_HEADERS }
   );
 }
 

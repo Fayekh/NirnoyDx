@@ -1501,9 +1501,31 @@ export function PharmacyRadarDrawer({
                   <div className="rounded-2xl bg-[#FBF0D1]/80 border border-[#EDD096] px-4 py-3 flex items-start gap-2.5 text-[12.5px] text-[#6E3B04] font-medium leading-snug">
                     <Route className="w-4 h-4 text-[#B46914] shrink-0 mt-0.5" />
                     <span>
-                      {language === 'bn'
-                        ? `${splitTripHint.primaryPharmacy.name} (${splitTripHint.primaryPharmacy.count}টি) এবং ${splitTripHint.secondaryPharmacy.name} (${splitTripHint.secondaryPharmacy.count}টি, ${formatDistanceLabel(splitTripHint.secondaryPharmacy.distanceMeters, 'bn')} দূরে) থেকে একসাথে সব ${splitTripHint.totalCovered}টি ঔষধ সংগ্রহ করতে পারবেন।`
-                        : `You can get all ${splitTripHint.totalCovered} medicines by visiting ${splitTripHint.primaryPharmacy.name} (${splitTripHint.primaryPharmacy.count}) and ${splitTripHint.secondaryPharmacy.name} (${splitTripHint.secondaryPharmacy.count}, ${formatDistanceLabel(splitTripHint.secondaryPharmacy.distanceMeters, 'en')} away).`}
+                      {(() => {
+                        const secDist = splitTripHint.secondaryPharmacy
+                          .isUniversalDemo
+                          ? 'Live Demo · Nationwide'
+                          : formatDistanceLabel(
+                              splitTripHint.secondaryPharmacy.distanceMeters,
+                              language
+                            );
+                        if (language === 'bn') {
+                          const secSuffix = splitTripHint.secondaryPharmacy
+                            .isUniversalDemo
+                            ? `, ${secDist}`
+                            : secDist
+                              ? `, ${secDist} দূরে`
+                              : '';
+                          return `${splitTripHint.primaryPharmacy.name} (${splitTripHint.primaryPharmacy.count}টি) এবং ${splitTripHint.secondaryPharmacy.name} (${splitTripHint.secondaryPharmacy.count}টি${secSuffix}) থেকে একসাথে সব ${splitTripHint.totalCovered}টি ঔষধ সংগ্রহ করতে পারবেন।`;
+                        }
+                        const secSuffix = splitTripHint.secondaryPharmacy
+                          .isUniversalDemo
+                          ? `, ${secDist}`
+                          : secDist
+                            ? `, ${secDist} away`
+                            : '';
+                        return `You can get all ${splitTripHint.totalCovered} medicines by visiting ${splitTripHint.primaryPharmacy.name} (${splitTripHint.primaryPharmacy.count}) and ${splitTripHint.secondaryPharmacy.name} (${splitTripHint.secondaryPharmacy.count}${secSuffix}).`;
+                      })()}
                     </span>
                   </div>
                 </motion.div>
@@ -1724,13 +1746,29 @@ export function PharmacyRadarDrawer({
                               <h3 className="text-[15px] font-bold text-[#111815] truncate">
                                 {pharm.name}
                               </h3>
-                              <span className="text-[12px] font-semibold text-[#133829] tabular-nums">
-                                ·{' '}
-                                {formatDistanceLabel(
-                                  pharm.distance_meters,
+                              {pharm.isUniversalDemo ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#EAF0EC] text-[#53645C] text-[11px] font-medium whitespace-nowrap">
+                                  Live Demo · Nationwide
+                                </span>
+                              ) : (() => {
+                                const distMeters =
+                                  typeof pharm.distance_meters === 'number' &&
+                                  Number.isFinite(pharm.distance_meters)
+                                    ? pharm.distance_meters
+                                    : typeof pharm.distanceKm === 'number' &&
+                                        Number.isFinite(pharm.distanceKm)
+                                      ? pharm.distanceKm * 1000
+                                      : null;
+                                const distLabel = formatDistanceLabel(
+                                  distMeters,
                                   language
-                                )}
-                              </span>
+                                );
+                                return distLabel ? (
+                                  <span className="text-[12px] font-semibold text-[#133829] tabular-nums">
+                                    · {distLabel}
+                                  </span>
+                                ) : null;
+                              })()}
                             </div>
                             <p className="text-[12px] text-[#64706A] truncate">
                               {pharm.address || 'Partner Pharmacy'}
@@ -1936,13 +1974,29 @@ export function PharmacyRadarDrawer({
                                     : 'Counter QR'}
                                 </span>
                               )}
-                              <span className="text-[12px] font-semibold text-[#133829] tabular-nums">
-                                ·{' '}
-                                {formatDistanceLabel(
-                                  pharm.distance_meters,
+                              {pharm.isUniversalDemo ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#EAF0EC] text-[#53645C] text-[11px] font-medium whitespace-nowrap">
+                                  Live Demo · Nationwide
+                                </span>
+                              ) : (() => {
+                                const distMeters =
+                                  typeof pharm.distance_meters === 'number' &&
+                                  Number.isFinite(pharm.distance_meters)
+                                    ? pharm.distance_meters
+                                    : typeof pharm.distanceKm === 'number' &&
+                                        Number.isFinite(pharm.distanceKm)
+                                      ? pharm.distanceKm * 1000
+                                      : null;
+                                const distLabel = formatDistanceLabel(
+                                  distMeters,
                                   language
-                                )}
-                              </span>
+                                );
+                                return distLabel ? (
+                                  <span className="text-[12px] font-semibold text-[#133829] tabular-nums">
+                                    · {distLabel}
+                                  </span>
+                                ) : null;
+                              })()}
                             </div>
                             <p className="text-[12px] text-[#64706A] truncate">
                               {pharm.address || 'Partner Pharmacy'} · ID:{' '}

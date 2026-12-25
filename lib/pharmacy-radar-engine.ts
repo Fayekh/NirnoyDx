@@ -18,6 +18,7 @@ export interface PublicPharmacy {
   lng: number;
   is_claimed: boolean;
   is_open: boolean;
+  is_universal_demo?: boolean;
 }
 
 export interface PharmacyStockStatusRow {
@@ -66,7 +67,9 @@ export interface SampleInStockMedicine {
 
 export interface RadarPharmacyItem extends PublicPharmacy {
   isOpen?: boolean;
-  distance_meters: number;
+  isUniversalDemo?: boolean;
+  distanceKm?: number | null;
+  distance_meters: number | null;
   isLockedShop?: boolean;
   activeStockCount?: number;
   sampleInStockMedicines?: SampleInStockMedicine[];
@@ -82,7 +85,9 @@ export interface RadarPharmacyItem extends PublicPharmacy {
 
 export interface BatchRadarPharmacyItem extends PublicPharmacy {
   isOpen?: boolean;
-  distance_meters: number;
+  isUniversalDemo?: boolean;
+  distanceKm?: number | null;
+  distance_meters: number | null;
   isLockedShop?: boolean;
   stock_status?: RadarPharmacyItem['stock_status'];
   medicineStatuses: Record<string, BatchMedicineStatusEntry>;
@@ -103,13 +108,15 @@ export interface SplitTripHint {
     id: string;
     name: string;
     count: number;
-    distanceMeters: number;
+    distanceMeters: number | null;
+    isUniversalDemo?: boolean;
   };
   secondaryPharmacy: {
     id: string;
     name: string;
     count: number;
-    distanceMeters: number;
+    distanceMeters: number | null;
+    isUniversalDemo?: boolean;
   };
   totalCovered: number;
 }
@@ -346,7 +353,56 @@ export function sanitizePatientPharmacyRow(raw: Record<string, any>): PublicPhar
     lng: Number(raw.lng ?? DEFAULT_PATIENT_COORDS.lng),
     is_claimed: Boolean(raw.is_claimed),
     is_open: raw.is_open !== undefined ? Boolean(raw.is_open) : true,
+    is_universal_demo: Boolean(raw.is_universal_demo),
   };
+}
+
+/**
+ * Safely resolves numeric distance in km for sorting without ever producing NaN.
+ * Null/undefined/non-finite distances sort after valid numeric distances.
+ */
+function safeSortableDistanceKm(item: {
+  distanceKm?: number | null;
+  distance_meters?: number | null;
+}): number {
+  if (typeof item.distanceKm === 'number' && Number.isFinite(item.distanceKm)) {
+    return item.distanceKm;
+  }
+  if (
+    typeof item.distance_meters === 'number' &&
+    Number.isFinite(item.distance_meters)
+  ) {
+    return item.distance_meters / 1000;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Sorts pharmacies with strict priority:
+ * 1. `isLockedShop` first
+ * 2. `isUniversalDemo` second
+ * 3. Real local pharmacies by ascending numeric `distanceKm` (handling `null` safely without `NaN`)
+ */
+export function sortRadarPharmacies<
+  T extends {
+    isLockedShop?: boolean;
+    isUniversalDemo?: boolean;
+    distanceKm?: number | null;
+    distance_meters?: number | null;
+  },
+>(pharmacies: T[]): T[] {
+  return [...pharmacies].sort((a, b) => {
+    const lockedDiff = (b.isLockedShop ? 1 : 0) - (a.isLockedShop ? 1 : 0);
+    if (lockedDiff !== 0) return lockedDiff;
+
+    const demoDiff = (b.isUniversalDemo ? 1 : 0) - (a.isUniversalDemo ? 1 : 0);
+    if (demoDiff !== 0) return demoDiff;
+
+    const distA = safeSortableDistanceKm(a);
+    const distB = safeSortableDistanceKm(b);
+    if (distA === distB) return 0;
+    return distA - distB;
+  });
 }
 
 /**
@@ -716,15 +772,23 @@ export function summarizePharmacyBatchMatch(
 
 /**
  * Smart Pharmacy Ranking for multi-medicine prescription mode:
- * 1. Highest count of exact available medicines (`ENOUGH` + `LOW`)
- * 2. Highest count of alternative available (`ALT_AVAILABLE`)
- * 3. Closest distance (`distance_meters ASC`)
+ * 1. Locked counter QR shop first (`isLockedShop`)
+ * 2. Universal live demo pharmacy next (`isUniversalDemo`)
+ * 3. Highest count of exact available medicines (`ENOUGH` + `LOW`)
+ * 4. Highest count of alternative available (`ALT_AVAILABLE`)
+ * 5. Closest numeric distance (`distanceKm` / `distance_meters` ASC, null-safe without NaN)
  */
 export function rankBatchPharmacies<T extends BatchRadarPharmacyItem>(
   pharmacies: T[],
   selectedMedicines: BatchMedicineInput[]
 ): T[] {
   return [...pharmacies].sort((a, b) => {
+    const lockedDiff = (b.isLockedShop ? 1 : 0) - (a.isLockedShop ? 1 : 0);
+    if (lockedDiff !== 0) return lockedDiff;
+
+    const demoDiff = (b.isUniversalDemo ? 1 : 0) - (a.isUniversalDemo ? 1 : 0);
+    if (demoDiff !== 0) return demoDiff;
+
     const sumA = summarizePharmacyBatchMatch(a, selectedMedicines);
     const sumB = summarizePharmacyBatchMatch(b, selectedMedicines);
 
@@ -734,7 +798,11 @@ export function rankBatchPharmacies<T extends BatchRadarPharmacyItem>(
     if (sumB.altAvailableCount !== sumA.altAvailableCount) {
       return sumB.altAvailableCount - sumA.altAvailableCount;
     }
-    return (a.distance_meters ?? 999999) - (b.distance_meters ?? 999999);
+
+    const distA = safeSortableDistanceKm(a);
+    const distB = safeSortableDistanceKm(b);
+    if (distA === distB) return 0;
+    return distA - distB;
   });
 }
 
@@ -791,10 +859,18 @@ export function computeSplitTripHint(
       if (unionSet.size < total) continue;
 
       // Choose the pharmacy with more items (or closer on tie) as primary
+      const p1Dist =
+        typeof p1.distance_meters === 'number' && Number.isFinite(p1.distance_meters)
+          ? p1.distance_meters
+          : Number.POSITIVE_INFINITY;
+      const p2Dist =
+        typeof p2.distance_meters === 'number' && Number.isFinite(p2.distance_meters)
+          ? p2.distance_meters
+          : Number.POSITIVE_INFINITY;
+
       const p1First =
         p1Covered.length > p2Covered.length ||
-        (p1Covered.length === p2Covered.length &&
-          p1.distance_meters <= p2.distance_meters);
+        (p1Covered.length === p2Covered.length && p1Dist <= p2Dist);
 
       const primary = p1First ? p1 : p2;
       const secondary = p1First ? p2 : p1;
@@ -806,7 +882,17 @@ export function computeSplitTripHint(
       if (secondaryOnlyCount === 0) continue;
 
       const primaryCount = primaryKeys.size;
-      const scoreDistance = primary.distance_meters + secondary.distance_meters;
+      const safePrimaryDist =
+        typeof primary.distance_meters === 'number' &&
+        Number.isFinite(primary.distance_meters)
+          ? primary.distance_meters
+          : 999999;
+      const safeSecondaryDist =
+        typeof secondary.distance_meters === 'number' &&
+        Number.isFinite(secondary.distance_meters)
+          ? secondary.distance_meters
+          : 999999;
+      const scoreDistance = safePrimaryDist + safeSecondaryDist;
 
       if (
         !bestPair ||
@@ -832,13 +918,19 @@ export function computeSplitTripHint(
       id: bestPair.primary.id,
       name: bestPair.primary.name,
       count: bestPair.primaryCount,
-      distanceMeters: bestPair.primary.distance_meters,
+      distanceMeters: bestPair.primary.isUniversalDemo
+        ? null
+        : bestPair.primary.distance_meters,
+      isUniversalDemo: Boolean(bestPair.primary.isUniversalDemo),
     },
     secondaryPharmacy: {
       id: bestPair.secondary.id,
       name: bestPair.secondary.name,
       count: bestPair.secondaryOnlyCount,
-      distanceMeters: bestPair.secondary.distance_meters,
+      distanceMeters: bestPair.secondary.isUniversalDemo
+        ? null
+        : bestPair.secondary.distance_meters,
+      isUniversalDemo: Boolean(bestPair.secondary.isUniversalDemo),
     },
     totalCovered: total,
   };
@@ -1090,6 +1182,7 @@ const SEED_PARTNER_PHARMACIES: InternalPharmacyRecord[] = [
     lng: 88.6248,
     is_claimed: true,
     is_open: true,
+    is_universal_demo: true,
     created_at: '2026-01-15T08:00:00.000Z',
   },
 ];

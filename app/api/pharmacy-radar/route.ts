@@ -14,6 +14,7 @@ import {
   rankBatchPharmacies,
   resolveAreaNameFromCoords,
   sanitizePatientPharmacyRow,
+  sortRadarPharmacies,
   type BatchMedicineInput,
   type BatchRadarPharmacyItem,
   type PharmacyStockStatusRow,
@@ -66,6 +67,9 @@ const VALID_PARTNER_RESPONSE_STATUSES: Exclude<
 >[] = ['ENOUGH', 'LOW', 'OUT', 'ALT_AVAILABLE'];
 
 const PUBLIC_PHARMACY_COLUMNS =
+  'id, partner_code, name, owner_name, phone, address, lat, lng, is_claimed, is_open, is_universal_demo';
+
+const PUBLIC_PHARMACY_COLUMNS_LEGACY =
   'id, partner_code, name, owner_name, phone, address, lat, lng, is_claimed, is_open';
 
 const STOCK_STATUS_COLUMNS =
@@ -116,31 +120,139 @@ function deriveStockSource(
   return 'COUNTER';
 }
 
-function pinLockedShopFirst<
-  T extends PublicPharmacy & { distance_meters: number; isLockedShop?: boolean },
->(
-  list: T[],
-  allCandidates: PublicPharmacy[],
-  lockedShopCode: string,
-  lat: number,
-  lng: number,
-  buildLockedItem: (shop: PublicPharmacy, distanceMeters: number) => T
-): T[] {
-  if (!lockedShopCode) return list;
-  const targetCode = lockedShopCode.trim().toUpperCase();
-  const idx = list.findIndex(
-    (p) => p.partner_code.toUpperCase() === targetCode
+type AssembledRadarCandidate = PublicPharmacy & {
+  isLockedShop: boolean;
+  isUniversalDemo: boolean;
+  distance_meters: number | null;
+  distanceKm: number | null;
+};
+
+function assembleRadarPharmacies(params: {
+  candidatePharmacies: PublicPharmacy[];
+  lat: number;
+  lng: number;
+  radiusKm: number;
+  lockedShopCode: string;
+  division?: string;
+  maxLocal?: number;
+}): {
+  pharmacies: AssembledRadarCandidate[];
+  outsideRadiusFallback: boolean;
+  effectiveRadiusKm: number;
+  autoExpandedRadius: boolean;
+} {
+  const {
+    candidatePharmacies,
+    lat,
+    lng,
+    radiusKm,
+    lockedShopCode,
+    division,
+    maxLocal,
+  } = params;
+
+  const normalizedDivision = (division || '').trim().toLowerCase();
+
+  // Bypass both radius and division filters for any open universal demo pharmacy.
+  const universalDemoCandidates = candidatePharmacies.filter(
+    (p) => Boolean(p.is_universal_demo) && p.is_open === true
   );
-  if (idx >= 0) {
-    const pinned = { ...list[idx], isLockedShop: true };
-    return [pinned, ...list.filter((_, i) => i !== idx)];
+
+  let localCandidates = candidatePharmacies.filter(
+    (p) => !p.is_universal_demo && p.is_open === true
+  );
+  if (normalizedDivision) {
+    localCandidates = localCandidates.filter((p) =>
+      `${p.address || ''} ${p.name || ''}`
+        .toLowerCase()
+        .includes(normalizedDivision)
+    );
   }
-  const found = allCandidates.find(
-    (p) => p.partner_code.toUpperCase() === targetCode
-  );
-  if (!found) return list;
-  const dist = computeHaversineDistanceMeters(lat, lng, found.lat, found.lng);
-  return [buildLockedItem(found, dist), ...list];
+
+  const {
+    pharmacies: rawLocalNearby,
+    outsideRadiusFallback,
+    effectiveRadiusKm,
+    autoExpandedRadius,
+  } = filterNearbyPharmaciesWithFallback(localCandidates, lat, lng, radiusKm);
+
+  const cappedLocalNearby =
+    typeof maxLocal === 'number' && maxLocal > 0
+      ? rawLocalNearby.slice(0, maxLocal)
+      : rawLocalNearby;
+
+  const assembled: AssembledRadarCandidate[] = [];
+  const seenIds = new Set<string>();
+  const seenCodes = new Set<string>();
+
+  const pushUnique = (
+    shop: PublicPharmacy,
+    opts: { isLockedShop: boolean; rawDistanceMeters: number | null }
+  ) => {
+    const normCode = shop.partner_code.trim().toUpperCase();
+    if (seenIds.has(shop.id) || (normCode && seenCodes.has(normCode))) {
+      return;
+    }
+    seenIds.add(shop.id);
+    if (normCode) {
+      seenCodes.add(normCode);
+    }
+
+    const safe = sanitizePatientPharmacyRow(shop);
+    const isUniversalDemo = Boolean(safe.is_universal_demo);
+    const distanceMeters = isUniversalDemo
+      ? null
+      : typeof opts.rawDistanceMeters === 'number' &&
+          Number.isFinite(opts.rawDistanceMeters)
+        ? opts.rawDistanceMeters
+        : null;
+    const distanceKm =
+      isUniversalDemo || distanceMeters === null
+        ? null
+        : Number((distanceMeters / 1000).toFixed(2));
+
+    assembled.push({
+      ...safe,
+      isLockedShop: opts.isLockedShop,
+      isUniversalDemo,
+      distance_meters: distanceMeters,
+      distanceKm,
+    });
+  };
+
+  // 1. Explicitly requested lockedShopCode (?shop=CODE) — even if currently closed
+  if (lockedShopCode) {
+    const targetCode = lockedShopCode.trim().toUpperCase();
+    const lockedShop = candidatePharmacies.find(
+      (p) => p.partner_code.trim().toUpperCase() === targetCode
+    );
+    if (lockedShop) {
+      const dist = Boolean(lockedShop.is_universal_demo)
+        ? null
+        : computeHaversineDistanceMeters(lat, lng, lockedShop.lat, lockedShop.lng);
+      pushUnique(lockedShop, { isLockedShop: true, rawDistanceMeters: dist });
+    }
+  }
+
+  // 2. All open universal demo pharmacies (deduplicated against lockedShopCode)
+  for (const demoShop of universalDemoCandidates) {
+    pushUnique(demoShop, { isLockedShop: false, rawDistanceMeters: null });
+  }
+
+  // 3. Real local nearby pharmacies (deduplicated)
+  for (const localShop of cappedLocalNearby) {
+    pushUnique(localShop, {
+      isLockedShop: false,
+      rawDistanceMeters: localShop.distance_meters,
+    });
+  }
+
+  return {
+    pharmacies: sortRadarPharmacies(assembled),
+    outsideRadiusFallback,
+    effectiveRadiusKm,
+    autoExpandedRadius,
+  };
 }
 
 async function fetchAllOpenCandidatePharmacies(
@@ -154,10 +266,19 @@ async function fetchAllOpenCandidatePharmacies(
   if (supabase) {
     try {
       // Security rule: NEVER select secret_pin. Strictly filter is_open = true.
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('pharmacies')
         .select(PUBLIC_PHARMACY_COLUMNS)
         .eq('is_open', true);
+
+      if (error && /is_universal_demo/i.test(error.message || '')) {
+        const legacyRes = await supabase
+          .from('pharmacies')
+          .select(PUBLIC_PHARMACY_COLUMNS_LEGACY)
+          .eq('is_open', true);
+        data = legacyRes.data as typeof data;
+        error = legacyRes.error;
+      }
 
       if (!error && Array.isArray(data)) {
         for (const row of data) {
@@ -180,11 +301,21 @@ async function fetchAllOpenCandidatePharmacies(
             (p) => p.partner_code.toUpperCase() === lockedShopCode.toUpperCase()
           )
         ) {
-          const { data: lockedRow, error: lockedErr } = await supabase
+          let { data: lockedRow, error: lockedErr } = await supabase
             .from('pharmacies')
             .select(PUBLIC_PHARMACY_COLUMNS)
             .ilike('partner_code', lockedShopCode)
             .maybeSingle();
+
+          if (lockedErr && /is_universal_demo/i.test(lockedErr.message || '')) {
+            const legacyLocked = await supabase
+              .from('pharmacies')
+              .select(PUBLIC_PHARMACY_COLUMNS_LEGACY)
+              .ilike('partner_code', lockedShopCode)
+              .maybeSingle();
+            lockedRow = legacyLocked.data as typeof lockedRow;
+            lockedErr = legacyLocked.error;
+          }
 
           if (!lockedErr && lockedRow && lockedRow.id) {
             const safe = sanitizePatientPharmacyRow(lockedRow);
@@ -363,6 +494,7 @@ export async function GET(req: NextRequest) {
   const brandName = (sp.get('brandName') || '').trim();
   const strength = (sp.get('strength') || '').trim();
   const lockedShopCode = (sp.get('lockedShopCode') || '').trim().toUpperCase();
+  const division = (sp.get('division') || '').trim();
 
   const candidatePharmacies = await fetchAllOpenCandidatePharmacies(
     supabase,
@@ -371,57 +503,18 @@ export async function GET(req: NextRequest) {
   );
 
   const {
-    pharmacies: rawNearby,
+    pharmacies: nearbyPharmacies,
     outsideRadiusFallback,
     effectiveRadiusKm,
     autoExpandedRadius,
-  } = filterNearbyPharmaciesWithFallback(
+  } = assembleRadarPharmacies({
     candidatePharmacies,
     lat,
     lng,
-    radiusKm
-  );
-
-  // Ensure lockedShopCode is pinned first, and when outsideRadiusFallback is true include NDX-DEMO if present
-  let nearbyPharmacies = pinLockedShopFirst(
-    rawNearby.map((p) => ({ ...p, isLockedShop: false as boolean })),
-    candidatePharmacies,
+    radiusKm,
     lockedShopCode,
-    lat,
-    lng,
-    (shop, distanceMeters) => ({
-      ...sanitizePatientPharmacyRow(shop),
-      distance_meters: distanceMeters,
-      isLockedShop: true,
-    })
-  );
-
-  // Only surface NDX-DEMO in fallback/showcase mode if it is explicitly OPEN (`is_open === true`).
-  if (
-    (!brandName || outsideRadiusFallback) &&
-    !nearbyPharmacies.some(
-      (p) => p.partner_code.toUpperCase() === 'NDX-DEMO'
-    )
-  ) {
-    const demoShop = candidatePharmacies.find(
-      (p) => p.partner_code.toUpperCase() === 'NDX-DEMO' && p.is_open === true
-    );
-    if (demoShop) {
-      nearbyPharmacies = [
-        ...nearbyPharmacies,
-        {
-          ...sanitizePatientPharmacyRow(demoShop),
-          distance_meters: computeHaversineDistanceMeters(
-            lat,
-            lng,
-            demoShop.lat,
-            demoShop.lng
-          ),
-          isLockedShop: lockedShopCode === 'NDX-DEMO',
-        },
-      ];
-    }
-  }
+    division,
+  });
 
   const pharmacyIds = nearbyPharmacies.map((p) => p.id);
   const allActiveRowsById = new Map<string, PharmacyStockStatusRow>();
@@ -563,19 +656,23 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const enrichedPharmacies: RadarPharmacyItem[] = nearbyPharmacies.map((p) => {
-    const safe = sanitizePatientPharmacyRow(p);
-    const samples = samplesByPharmacy.get(p.id) || [];
-    return {
-      ...safe,
-      isOpen: safe.is_open,
-      distance_meters: p.distance_meters,
-      isLockedShop: Boolean(p.isLockedShop),
-      activeStockCount: samples.length,
-      sampleInStockMedicines: samples.slice(0, 8),
-      stock_status: stockByPharmacyId.get(p.id) || null,
-    };
-  });
+  const enrichedPharmacies: RadarPharmacyItem[] = sortRadarPharmacies(
+    nearbyPharmacies.map((p) => {
+      const safe = sanitizePatientPharmacyRow(p);
+      const samples = samplesByPharmacy.get(p.id) || [];
+      return {
+        ...safe,
+        isOpen: safe.is_open,
+        isUniversalDemo: p.isUniversalDemo,
+        distanceKm: p.distanceKm,
+        distance_meters: p.distance_meters,
+        isLockedShop: Boolean(p.isLockedShop),
+        activeStockCount: samples.length,
+        sampleInStockMedicines: samples.slice(0, 8),
+        stock_status: stockByPharmacyId.get(p.id) || null,
+      };
+    })
+  );
 
   const areaNames = resolveAreaNameFromCoords(lat, lng);
 
@@ -639,6 +736,7 @@ export async function POST(req: NextRequest) {
       const lockedShopCode = String(body?.lockedShopCode || '')
         .trim()
         .toUpperCase();
+      const division = String(body?.division || '').trim();
 
       const candidatePharmacies = await fetchAllOpenCandidatePharmacies(
         supabase,
@@ -647,32 +745,21 @@ export async function POST(req: NextRequest) {
       );
 
       const {
-        pharmacies: rawNearby,
+        pharmacies: assembledBatch,
         outsideRadiusFallback,
         effectiveRadiusKm,
         autoExpandedRadius,
-      } = filterNearbyPharmaciesWithFallback(
+      } = assembleRadarPharmacies({
         candidatePharmacies,
         lat,
         lng,
-        radiusKm
-      );
-
-      const nearbyWithPin = pinLockedShopFirst(
-        rawNearby
-          .slice(0, 10)
-          .map((p) => ({ ...p, isLockedShop: false as boolean })),
-        candidatePharmacies,
+        radiusKm,
         lockedShopCode,
-        lat,
-        lng,
-        (shop, distanceMeters) => ({
-          ...sanitizePatientPharmacyRow(shop),
-          distance_meters: distanceMeters,
-          isLockedShop: true,
-        })
-      ).slice(0, 10);
+        division,
+        maxLocal: 10,
+      });
 
+      const nearbyWithPin = assembledBatch.slice(0, 12);
       const pharmacyIds = nearbyWithPin.map((p) => p.id);
       const activeRowsById = new Map<string, PharmacyStockStatusRow>();
       let dbBatchRowsLoaded = false;
@@ -719,6 +806,8 @@ export async function POST(req: NextRequest) {
           return {
             ...safe,
             isOpen: safe.is_open,
+            isUniversalDemo: p.isUniversalDemo,
+            distanceKm: p.distanceKm,
             distance_meters: p.distance_meters,
             isLockedShop: Boolean(p.isLockedShop),
             medicineStatuses: buildPharmacyMedicineStatuses(
@@ -730,14 +819,10 @@ export async function POST(req: NextRequest) {
           };
         });
 
-      const ranked = rankBatchPharmacies(enrichedBatchPharmacies, medicines);
-      // Keep locked shop pinned first even after ranking
-      const finalPharmacies = lockedShopCode
-        ? [
-            ...ranked.filter((p) => p.isLockedShop),
-            ...ranked.filter((p) => !p.isLockedShop),
-          ]
-        : ranked;
+      const finalPharmacies = rankBatchPharmacies(
+        enrichedBatchPharmacies,
+        medicines
+      );
 
       const areaNames = resolveAreaNameFromCoords(lat, lng);
       return jsonNoStore({

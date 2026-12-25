@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type * as LeafletNamespace from 'leaflet';
 import {
+  computeHaversineDistanceMeters,
   formatDistanceLabel,
   type PharmacyStockStatusType,
   type RadarPharmacyItem,
@@ -214,13 +215,24 @@ export default function PharmacyRadarMap({
     patientMarker.addTo(layerGroup);
 
     // 2. Pharmacy markers
+    const maxRadiusMeters = Math.max(0.5, radiusKm) * 1000;
     for (const pharm of pharmacies) {
       if (!Number.isFinite(pharm.lat) || !Number.isFinite(pharm.lng)) continue;
 
       const isSelected = pharm.id === selectedPharmacyId;
       const status = pharm.stock_status?.status ?? null;
       const colors = getPinColors(status);
-      const distText = formatDistanceLabel(pharm.distance_meters, language);
+      const rawDistMeters =
+        typeof pharm.distance_meters === 'number' &&
+        Number.isFinite(pharm.distance_meters)
+          ? pharm.distance_meters
+          : typeof pharm.distanceKm === 'number' &&
+              Number.isFinite(pharm.distanceKm)
+            ? pharm.distanceKm * 1000
+            : null;
+      const distText = pharm.isUniversalDemo
+        ? 'Live Demo · Nationwide'
+        : formatDistanceLabel(rawDistMeters, language);
       const statusLabel = language === 'bn' ? colors.labelBn : colors.labelEn;
 
       const sizePx = isSelected ? 34 : 28;
@@ -258,32 +270,68 @@ export default function PharmacyRadarMap({
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
+      const subtitleHtml = distText
+        ? `${distText} · <strong style="color:${colors.bg};">${statusLabel}</strong>`
+        : `<strong style="color:${colors.bg};">${statusLabel}</strong>`;
       marker.bindPopup(
         `<div style="font-family:sans-serif;min-width:160px;padding:2px 0;">
           <div style="font-size:13px;font-weight:700;color:#111815;margin-bottom:2px;">${safeName}</div>
-          <div style="font-size:11px;color:#53645C;">${distText} · <strong style="color:${colors.bg};">${statusLabel}</strong></div>
+          <div style="font-size:11px;color:#53645C;">${subtitleHtml}</div>
         </div>`
       );
 
       marker.addTo(layerGroup);
 
       if (isSelected) {
-        marker.openPopup();
+        const geoMeters = computeHaversineDistanceMeters(
+          patientLat,
+          patientLng,
+          pharm.lat,
+          pharm.lng
+        );
+        if (!pharm.isUniversalDemo || geoMeters <= maxRadiusMeters) {
+          marker.openPopup();
+        }
       }
     }
 
     if (selectedPharmacyId) {
       const target = pharmacies.find((p) => p.id === selectedPharmacyId);
-      if (target) {
-        map.panTo([target.lat, target.lng], { animate: true });
-        return;
+      if (target && Number.isFinite(target.lat) && Number.isFinite(target.lng)) {
+        const geoMeters = computeHaversineDistanceMeters(
+          patientLat,
+          patientLng,
+          target.lat,
+          target.lng
+        );
+        if (!target.isUniversalDemo || geoMeters <= maxRadiusMeters) {
+          map.panTo([target.lat, target.lng], { animate: true });
+          return;
+        }
       }
     }
 
-    const circleBounds = radiusCircle.getBounds();
+    // Fit map bounds around the patient's search radius and nearby local markers only;
+    // explicitly exclude distant isUniversalDemo markers so the map never zooms out nationwide.
+    const bounds = radiusCircle.getBounds();
+    for (const pharm of pharmacies) {
+      if (!Number.isFinite(pharm.lat) || !Number.isFinite(pharm.lng)) continue;
+      const geoMeters = computeHaversineDistanceMeters(
+        patientLat,
+        patientLng,
+        pharm.lat,
+        pharm.lng
+      );
+      if (pharm.isUniversalDemo && geoMeters > maxRadiusMeters) {
+        continue;
+      }
+      if (geoMeters <= maxRadiusMeters) {
+        bounds.extend([pharm.lat, pharm.lng]);
+      }
+    }
     const maxZoomForRadius =
       radiusKm <= 1.5 ? 15 : radiusKm <= 3 ? 13 : 11;
-    map.fitBounds(circleBounds, {
+    map.fitBounds(bounds, {
       padding: [20, 20],
       maxZoom: maxZoomForRadius,
       animate: true,
