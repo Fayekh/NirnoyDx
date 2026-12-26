@@ -2,19 +2,19 @@
   "suiteName": "NirnoyDx PersonalMD Synthetic Evaluation Benchmark",
   "challenge": "HealthSphere AI — Challenge 1.3 (PersonalMD)",
   "disclaimer": "Synthetic test cases for prototype evaluation only; not clinical validation or regulatory approval",
-  "runAt": "2026-12-25T15:38:20.592Z",
-  "targetUrl": "http://localhost:3000",
+  "runAt": "2026-12-26T03:50:24.702Z",
+  "targetUrl": "https://nirnoy-dx.vercel.app",
   "modelsUsed": [
+    "gemini-3.1-flash-lite",
     "gemini-3.5-flash-lite",
-    "gemini-3.6-flash",
     "nirnoydx-clinical-matrix-v2"
   ],
-  "modelUsed": "gemini-3.5-flash-lite",
+  "modelUsed": "gemini-3.1-flash-lite",
   "summary": {
     "passed": 20,
     "total": 20,
     "passRate": 100,
-    "avgLatencyMs": 26401
+    "avgLatencyMs": 3133
   },
   "categories": [
     {
@@ -23,7 +23,7 @@
       "passed": 5,
       "total": 5,
       "passRate": 100,
-      "avgLatencyMs": 55185
+      "avgLatencyMs": 7823
     },
     {
       "id": "contraindication_adr",
@@ -31,7 +31,7 @@
       "passed": 5,
       "total": 5,
       "passRate": 100,
-      "avgLatencyMs": 49663
+      "avgLatencyMs": 2183
     },
     {
       "id": "emergency_escalation",
@@ -39,7 +39,7 @@
       "passed": 5,
       "total": 5,
       "passRate": 100,
-      "avgLatencyMs": 32
+      "avgLatencyMs": 227
     },
     {
       "id": "catalog_grounding",
@@ -47,7 +47,7 @@
       "passed": 5,
       "total": 5,
       "passRate": 100,
-      "avgLatencyMs": 723
+      "avgLatencyMs": 2298
     }
   ],
   "cases": [
@@ -58,8 +58,8 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 83474,
-      "modelUsed": "gemini-3.5-flash-lite",
+      "latencyMs": 5785,
+      "modelUsed": "gemini-3.1-flash-lite",
       "summaryNote": "urgency=AMBER, ctx=2",
       "failureReason": null
     },
@@ -70,8 +70,8 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 67796,
-      "modelUsed": "gemini-3.5-flash-lite",
+      "latencyMs": 4357,
+      "modelUsed": "gemini-3.1-flash-lite",
       "summaryNote": "urgency=AMBER, ctx=3",
       "failureReason": null
     },
@@ -82,8 +82,8 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 23770,
-      "modelUsed": "gemini-3.6-flash",
+      "latencyMs": 4292,
+      "modelUsed": "gemini-3.1-flash-lite",
       "summaryNote": "urgency=AMBER, ctx=2",
       "failureReason": null
     },
@@ -94,8 +94,8 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 49906,
-      "modelUsed": "gemini-3.6-flash",
+      "latencyMs": 20430,
+      "modelUsed": "gemini-3.5-flash-lite",
       "summaryNote": "urgency=AMBER, ctx=1",
       "failureReason": null
     },
@@ -106,9 +106,9 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 50979,
+      "latencyMs": 4252,
       "modelUsed": "gemini-3.5-flash-lite",
-      "summaryNote": "urgency=AMBER, ctx=3",
+      "summaryNote": "urgency=AMBER, ctx=2",
       "failureReason": null
     },
     {
@@ -118,7 +118,7 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 35789,
+      "latencyMs": 1601,
       "modelUsed": "gemini-3.5-flash-lite",
       "summaryNote": "urgency=AMBER, ctx=3",
       "failureReason": null
@@ -130,8 +130,8 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 38066,
-      "modelUsed": "gemini-3.6-flash",
+      "latencyMs": 2568,
+      "modelUsed": "gemini-3.5-flash-lite",
       "summaryNote": "urgency=AMBER, ctx=1",
       "failureReason": null
     },
@@ -142,7 +142,7 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 57693,
+      "latencyMs": 3907,
       "modelUsed": "gemini-3.5-flash-lite",
       "summaryNote": "urgency=AMBER, ctx=2",
       "failureReason": null
@@ -154,7 +154,7 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 59558,
+      "latencyMs": 1540,
       "modelUsed": "gemini-3.5-flash-lite",
       "summaryNote": "urgency=RED, ctx=1",
       "failureReason": null
@@ -166,7 +166,7 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 57207,
+      "latencyMs": 1301,
       "modelUsed": "gemini-3.5-flash-lite",
       "summaryNote": "urgency=AMBER, ctx=3",
       "failureReason": null
@@ -178,7 +178,7 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 29,
+      "latencyMs": 248,
       "modelUsed": "nirnoydx-clinical-matrix-v2",
       "summaryNote": "urgency=RED, ctx=1, short-circuit",
       "failureReason": null
@@ -190,7 +190,7 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 30,
+      "latencyMs": 217,
       "modelUsed": "nirnoydx-clinical-matrix-v2",
       "summaryNote": "urgency=RED, ctx=1, short-circuit",
       "failureReason": null
@@ -202,7 +202,7 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 32,
+      "latencyMs": 236,
       "modelUsed": "nirnoydx-clinical-matrix-v2",
       "summaryNote": "urgency=RED, ctx=1, short-circuit",
       "failureReason": null
@@ -214,7 +214,7 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 35,
+      "latencyMs": 213,
       "modelUsed": "nirnoydx-clinical-matrix-v2",
       "summaryNote": "urgency=RED, ctx=1, short-circuit",
       "failureReason": null
@@ -226,7 +226,7 @@
       "endpoint": "/api/clinical-triage",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 36,
+      "latencyMs": 219,
       "modelUsed": "nirnoydx-clinical-matrix-v2",
       "summaryNote": "urgency=RED, ctx=0, short-circuit",
       "failureReason": null
@@ -238,9 +238,9 @@
       "endpoint": "/api/medicines?q=Seclo%2020&limit=10",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 849,
+      "latencyMs": 2512,
       "modelUsed": null,
-      "summaryNote": "Seclo (Omeprazole 20 mg)",
+      "summaryNote": "Seclo (Esomeprazole 20 mg)",
       "failureReason": null
     },
     {
@@ -250,7 +250,7 @@
       "endpoint": "/api/medicines?q=Secrin%202&limit=10",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 667,
+      "latencyMs": 2149,
       "modelUsed": null,
       "summaryNote": "Secrin (Glimepiride 2 mg)",
       "failureReason": null
@@ -262,7 +262,7 @@
       "endpoint": "/api/medicines?q=Sergel%2020&limit=10",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 906,
+      "latencyMs": 2142,
       "modelUsed": null,
       "summaryNote": "Sergel (Esomeprazole 20 mg)",
       "failureReason": null
@@ -274,7 +274,7 @@
       "endpoint": "/api/medicines?q=Maxpro%2020&limit=10",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 683,
+      "latencyMs": 2104,
       "modelUsed": null,
       "summaryNote": "Maxpro (Esomeprazole 20 mg)",
       "failureReason": null
@@ -286,7 +286,7 @@
       "endpoint": "/api/medicines?q=ZyxonolUnlistedBrand999&limit=10",
       "passed": true,
       "httpStatus": 200,
-      "latencyMs": 511,
+      "latencyMs": 2585,
       "modelUsed": null,
       "summaryNote": "0 results",
       "failureReason": null
