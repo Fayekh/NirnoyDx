@@ -43,6 +43,7 @@ import {
   MapPin,
   X,
   Edit3,
+  Loader2,
 } from 'lucide-react';
 import {
   type DocsPortalRow,
@@ -65,7 +66,12 @@ import {
   generateDocsMarkdownExport,
   buildDefaultLiveMetrics,
   evaluateDocsPortalAccess,
+  applyLiveMetricsToSections,
+  applyLiveMetricsToEndpoints,
+  applyLiveMetricsToFeatureMatrix,
+  applyLiveMetricsToChangelog,
 } from '@/lib/docs-portal-engine';
+import { exportDocsToPdf } from '@/lib/docs-pdf-export';
 import {
   PersonalMdEvidenceSections,
   PERSONALMD_NAV_ITEMS,
@@ -130,6 +136,7 @@ export default function NirnoyDocsPortalPage() {
   >('ALL');
   const [activeAnchorId, setActiveAnchorId] = useState<string>('pitch-problem');
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Admin Control State
@@ -258,14 +265,31 @@ export default function NirnoyDocsPortalPage() {
         : portal.sections && portal.sections.length > 0
           ? portal.sections
           : DEFAULT_DOCS_SECTIONS;
-    return filterDocsSectionsBySearch(baseSections, searchQuery, categoryFilter);
+    const interpolated = applyLiveMetricsToSections(baseSections, liveMetrics);
+    return filterDocsSectionsBySearch(interpolated, searchQuery, categoryFilter);
   }, [
     isAdminAuthenticated,
     editableSections,
     portal.sections,
+    liveMetrics,
     searchQuery,
     categoryFilter,
   ]);
+
+  const displayedFeatureMatrix = useMemo(
+    () => applyLiveMetricsToFeatureMatrix(featureMatrix, liveMetrics),
+    [featureMatrix, liveMetrics]
+  );
+
+  const displayedApiEndpoints = useMemo(
+    () => applyLiveMetricsToEndpoints(apiEndpoints, liveMetrics),
+    [apiEndpoints, liveMetrics]
+  );
+
+  const displayedChangelog = useMemo(
+    () => applyLiveMetricsToChangelog(changelog, liveMetrics),
+    [changelog, liveMetrics]
+  );
 
   const pitchDeckSections = useMemo(
     () => displayedSections.filter((s) => s.category === 'PITCH_DECK'),
@@ -329,7 +353,11 @@ export default function NirnoyDocsPortalPage() {
             : DEFAULT_DOCS_SECTIONS,
         updated_at: portal.updated_at,
       },
-      liveMetrics
+      liveMetrics,
+      {
+        apiEndpoints,
+        benchmarkResults,
+      }
     );
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -342,9 +370,26 @@ export default function NirnoyDocsPortalPage() {
     URL.revokeObjectURL(url);
   };
 
-  const handlePrintPdf = () => {
-    if (typeof window !== 'undefined') {
-      window.print();
+  const handleExportPdf = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      await exportDocsToPdf({
+        teamName: displayedTeamName,
+        teamMembers: displayedTeamMembers,
+        sections:
+          portal.sections && portal.sections.length > 0
+            ? portal.sections
+            : DEFAULT_DOCS_SECTIONS,
+        liveMetrics,
+        apiEndpoints,
+        benchmarkResults,
+        updatedAt: portal.updated_at,
+      });
+    } catch (err) {
+      console.error('[Docs PDF Export] Failed to generate PDF:', err);
+    } finally {
+      setIsExportingPdf(false);
     }
   };
 
@@ -493,7 +538,10 @@ export default function NirnoyDocsPortalPage() {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-[#F4F6F4] text-[#111815] print:static print:inset-auto print:z-auto print:overflow-visible print:bg-white">
+    <div
+      data-docs-content="true"
+      className="fixed inset-0 z-[60] overflow-y-auto bg-[#F4F6F4] text-[#111815] print:static print:inset-auto print:z-auto print:overflow-visible print:bg-white"
+    >
       <style>{`nav[aria-label="Primary Navigation"] { display: none !important; }`}</style>
       {/* =====================================================================
           STANDALONE TOP HEADER BAR
@@ -567,12 +615,19 @@ export default function NirnoyDocsPortalPage() {
               <>
                 <button
                   type="button"
-                  onClick={handlePrintPdf}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold bg-[#EAF0EC] text-[#133829] hover:bg-[#DCE5E0] transition-colors cursor-pointer"
-                  title="Export as PDF via Print Layout"
+                  onClick={handleExportPdf}
+                  disabled={isExportingPdf}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold bg-[#EAF0EC] text-[#133829] hover:bg-[#DCE5E0] disabled:opacity-60 transition-colors cursor-pointer"
+                  title="Download Multi-Page PDF Document"
                 >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Export PDF</span>
+                  {isExportingPdf ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Printer className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {isExportingPdf ? 'Exporting...' : 'Export PDF'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -826,7 +881,7 @@ export default function NirnoyDocsPortalPage() {
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 <div className="bg-[#F4F6F4] rounded-2xl p-3.5 border border-[#E4EAE6]">
                   <div className="text-xl sm:text-2xl font-bold text-[#111815] tabular-nums">
-                    {liveMetrics.brandsCount.toLocaleString()}+
+                    {liveMetrics.brandsCount.toLocaleString('en-US')}
                   </div>
                   <div className="text-xs font-medium text-[#53645C] mt-0.5">
                     Indexed BD Brands
@@ -880,7 +935,7 @@ export default function NirnoyDocsPortalPage() {
           {/* =================================================================
               TWO-COLUMN LAYOUT: STICKY SIDEBAR + MAIN CONTENT
           ================================================================= */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start print:block">
             {/* Sticky Left Anchor-Navigation Sidebar */}
             <aside className="lg:col-span-3 lg:sticky lg:top-20 bg-white rounded-3xl border border-[#E4EAE6] p-4 print:hidden">
               {/* Category Filter Pills */}
@@ -1270,7 +1325,7 @@ export default function NirnoyDocsPortalPage() {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#E4EAE6] bg-white">
-                              {featureMatrix.map((row) => (
+                              {displayedFeatureMatrix.map((row) => (
                                 <tr key={row.module}>
                                   <td className="py-3 px-4 font-bold text-[#111815]">
                                     {row.module}
@@ -1683,7 +1738,8 @@ export default function NirnoyDocsPortalPage() {
                                 fontSize="11"
                                 fontWeight="700"
                               >
-                                21,480+ Brands &amp; Generics
+                                {liveMetrics.brandsCount.toLocaleString('en-US')}{' '}
+                                Brands &amp; Generics
                               </text>
                               <text
                                 x="738"
@@ -1805,7 +1861,7 @@ export default function NirnoyDocsPortalPage() {
                               {
                                 step: '03',
                                 title: 'pg_trgm & Foil Loop',
-                                desc: 'Matches 21,480+ brands or triggers Self-Healing Foil Generic lookup',
+                                desc: `Matches ${liveMetrics.brandsCount.toLocaleString('en-US')} brands or triggers Self-Healing Foil Generic lookup`,
                               },
                               {
                                 step: '04',
@@ -1842,7 +1898,7 @@ export default function NirnoyDocsPortalPage() {
                       ===================================================== */}
                       {sec.id === 'doc-g-api' && (
                         <div className="mt-5 space-y-3">
-                          {apiEndpoints.map((ep) => (
+                          {displayedApiEndpoints.map((ep) => (
                             <div
                               key={`${ep.method}-${ep.path}`}
                               className="bg-[#F4F6F4] rounded-2xl border border-[#E4EAE6] p-4"
@@ -1940,7 +1996,7 @@ export default function NirnoyDocsPortalPage() {
                       ===================================================== */}
                       {sec.id === 'doc-o-changelog' && (
                         <div className="mt-5 space-y-3">
-                          {changelog.map((entry) => (
+                          {displayedChangelog.map((entry) => (
                             <div
                               key={entry.version}
                               className="bg-[#F4F6F4] rounded-2xl border border-[#E4EAE6] p-4"
@@ -1981,7 +2037,10 @@ export default function NirnoyDocsPortalPage() {
               )}
 
               {/* Part C · PersonalMD (Challenge 1.3) Evidence & Traceability Sections */}
-              <PersonalMdEvidenceSections benchmarkResults={benchmarkResults} />
+              <PersonalMdEvidenceSections
+                benchmarkResults={benchmarkResults}
+                liveMetrics={liveMetrics}
+              />
             </div>
           </div>
 

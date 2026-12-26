@@ -957,6 +957,401 @@ export function normalizeDocsPortalRow(
   };
 }
 
+export interface BenchmarkCategoryStat {
+  id: string;
+  label: string;
+  passed: number;
+  total: number;
+  passRate: number;
+  avgLatencyMs: number;
+}
+
+export interface BenchmarkCaseOutcome {
+  id: string;
+  category: string;
+  title: string;
+  endpoint: string;
+  passed: boolean;
+  httpStatus: number;
+  latencyMs: number;
+  modelUsed: string | null;
+  summaryNote?: string;
+  failureReason: string | null;
+}
+
+export interface BenchmarkResultsPayload {
+  suiteName: string;
+  challenge?: string;
+  disclaimer: string;
+  runAt: string;
+  targetUrl: string;
+  modelsUsed?: string[];
+  modelUsed?: string;
+  summary: {
+    passed: number;
+    total: number;
+    passRate: number;
+    avgLatencyMs: number;
+  };
+  categories: BenchmarkCategoryStat[];
+  cases: BenchmarkCaseOutcome[];
+}
+
+export interface PersonalMdTraceabilityRow {
+  criterion: string;
+  files: string[];
+  routes: string;
+  status: 'VERIFIED' | 'SUPPORTED';
+}
+
+export interface PersonalMdCompetitiveRow {
+  dimension: string;
+  nirnoy: string;
+  medex: string;
+  chatbots: string;
+  telemed: string;
+  pos: string;
+}
+
+export interface PersonalMdProvenanceColumn {
+  id: 'live' | 'seeded' | 'limitations';
+  title: string;
+  bullets: string[];
+}
+
+export interface PersonalMdUnitEconomicsCard {
+  label: string;
+  value: string;
+  detail: string;
+}
+
+export interface PersonalMdScaleStream {
+  stream: string;
+  footprint: string;
+  assumptions: string;
+  annualRevenue: string;
+}
+
+export const PERSONALMD_SYNTHETIC_DEFAULT_DISCLAIMER =
+  'Synthetic benchmark — not clinical validation. Results verify software guardrails, profile attribution, and response structure on synthetic scenarios only; they do not represent clinical diagnostic accuracy or regulatory approval.';
+
+export const PERSONALMD_NON_REALIZED_DISCLAIMER =
+  'Illustrative Multi-Market Scenario Analysis — Not Realized Revenue.';
+
+export const PERSONALMD_TRACEABILITY_ROWS: PersonalMdTraceabilityRow[] = [
+  {
+    criterion: 'Onboarding & Consent',
+    files: [
+      'components/QuickProfileModal.tsx',
+      'app/profiles/page.tsx',
+      'components/layout/app-shell.tsx',
+      'lib/analytics-ingest.ts',
+    ],
+    routes: '/profiles, /',
+    status: 'VERIFIED',
+  },
+  {
+    criterion: 'Longitudinal Multi-Member History',
+    files: [
+      'lib/offline-cache.ts',
+      'hooks/use-patient-store.tsx',
+      'types/clinical-case-sheet.ts',
+      'lib/sample-profile.ts',
+      'app/profiles/page.tsx',
+    ],
+    routes: '/profiles',
+    status: 'VERIFIED',
+  },
+  {
+    criterion: 'Context-Attributed Personalized Guidance',
+    files: [
+      'app/api/clinical-triage/route.ts',
+      'lib/clinical-triage-engine.ts',
+      'app/api/verify/route.ts',
+      'lib/clinical-audit-engine.ts',
+      'components/ui/ProfileAttributionPill.tsx',
+      'app/triage/page.tsx',
+      'components/results/verdict-dashboard.tsx',
+    ],
+    routes: '/triage, /',
+    status: 'VERIFIED',
+  },
+  {
+    criterion: 'Emergency Escalation & Clinical Boundaries',
+    files: [
+      'lib/clinical-triage-engine.ts',
+      'app/api/clinical-triage/route.ts',
+      'lib/ai-prompt-schemas.ts',
+      'lib/clinical-audit-engine.ts',
+    ],
+    routes: '/triage, /',
+    status: 'VERIFIED',
+  },
+  {
+    criterion: 'Clinician Handoff (Case Sheet & Specialist Routing)',
+    files: [
+      'components/triage/DoctorCaseSheetModal.tsx',
+      'components/triage/DoctorBangladeshSection.tsx',
+      'app/api/doctor-bangladesh/route.ts',
+      'app/api/specialists/route.ts',
+      'lib/doctor-bangladesh-engine.ts',
+    ],
+    routes: '/triage',
+    status: 'VERIFIED',
+  },
+  {
+    criterion: 'Privacy & PDPA 2026 Controls',
+    files: [
+      'lib/offline-cache.ts',
+      'lib/analytics-ingest.ts',
+      'lib/insights-auth.ts',
+      'lib/partner-auth.ts',
+      'app/api/insights/route.ts',
+    ],
+    routes: '/profiles, /insights',
+    status: 'SUPPORTED',
+  },
+  {
+    criterion: 'Last-Mile Continuity & Pharmacy Ops',
+    files: [
+      'app/medicines/page.tsx',
+      'app/api/medicines/route.ts',
+      'components/PharmacyRadarDrawer.tsx',
+      'app/api/pharmacy-radar/route.ts',
+      'components/PharmacyPartnerMode.tsx',
+      'app/api/pharmacy-ops/route.ts',
+    ],
+    routes: '/medicines, /profiles?mode=partner',
+    status: 'VERIFIED',
+  },
+];
+
+export const PERSONALMD_COMPETITIVE_ROWS: PersonalMdCompetitiveRow[] = [
+  {
+    dimension: 'Handwritten Rx & Foil Strip Dispensing Audit',
+    nirnoy: 'Yes — multimodal + BD catalog cross-check',
+    medex: 'No (manual lookup only)',
+    chatbots: 'Unverified guesses / LASA hallucination risk',
+    telemed: 'Manual doctor call only',
+    pos: 'No patient dispensing audit',
+  },
+  {
+    dimension: 'Longitudinal Multi-Member Family Vault + Visible Attribution',
+    nirnoy: 'Yes — IndexedDB family vault + plain attribution pills',
+    medex: 'No patient profile',
+    chatbots: 'Session-bound, no structured family history',
+    telemed: 'Clinic-siloed records',
+    pos: 'Invoice history only',
+  },
+  {
+    dimension: 'Deterministic 21,000+ BD Brand / Generic & LASA Grounding',
+    nirnoy: 'Yes — Supabase pg_trgm + deterministic generic match',
+    medex: 'Yes — static reference directory',
+    chatbots: 'No deterministic DGDA/BD brand index',
+    telemed: 'Partial / manual',
+    pos: 'Local unstandardized SKU names',
+  },
+  {
+    dimension: 'Zero-Latency Emergency Red-Flag Short-Circuit',
+    nirnoy: 'Yes — deterministic rule gate before LLM',
+    medex: 'No triage',
+    chatbots: 'Probabilistic text warning only',
+    telemed: 'Queue wait time',
+    pos: 'None',
+  },
+  {
+    dimension: 'Structured MBBS Doctor Case Sheet & City Specialist Routing',
+    nirnoy: 'Yes — printable/shareable HPI + BD city chambers',
+    medex: 'No',
+    chatbots: 'Unstructured chat transcript',
+    telemed: 'In-app call notes only',
+    pos: 'No',
+  },
+  {
+    dimension: 'Last-Mile Nearby Stock Radar & 30-Min Hold',
+    nirnoy: 'Yes — real-time open-shop ping + QR lock',
+    medex: 'No live pharmacy inventory',
+    chatbots: 'No',
+    telemed: 'Central warehouse delivery only',
+    pos: 'Offline desktop silo',
+  },
+  {
+    dimension: 'Zero-Hardware Pharmacy Counter Ops (Challan OCR, Expiry, DGDA Log)',
+    nirnoy: 'Yes — mobile browser / PWA, zero POS hardware',
+    medex: 'No',
+    chatbots: 'No',
+    telemed: 'No',
+    pos: 'Requires PC, barcode scanner & license',
+  },
+];
+
+export const PERSONALMD_PROVENANCE_COLUMNS: PersonalMdProvenanceColumn[] = [
+  {
+    id: 'live',
+    title: 'Real & Live Today',
+    bullets: [
+      'Live Supabase PostgreSQL catalog with 21,000+ Bangladeshi commercial brands and ~1,800 canonical generics.',
+      'Live Gemini multimodal prescription/strip verification, bilingual Check-Up triage, and deterministic red-flag short-circuits.',
+      'Local-first IndexedDB family profiles with visible saved-profile attribution pills on warnings and Doctor Case Sheets.',
+      'Operational Pharmacy Partner counter mode (Challan OCR, expiry & MPO return sheets, DGDA antibiotic log, 30-min stock holds) and live /insights pipeline.',
+    ],
+  },
+  {
+    id: 'seeded',
+    title: 'Seeded / Simulated for Demo',
+    bullets: [
+      'One-tap Rahim Uddin (Sample Profile) longitudinal record stored locally with an explicit muted "Sample Profile" badge.',
+      'Demo Pharmacy Partner account (NDX-DEMO) seeded for live counter & stock-radar walkthroughs.',
+      '20 synthetic clinical scenarios in eval/personalmd-benchmark.json for deterministic regression testing.',
+    ],
+  },
+  {
+    id: 'limitations',
+    title: 'Current Limitations & Next Milestone',
+    bullets: [
+      '$0 realized revenue — pre-commercial working prototype built for HealthSphere AI.',
+      'No formal clinical validation or regulatory approval yet — informational safety companion only, never a replacement for an MBBS physician.',
+      'Heavily smudged cursive handwriting or low-light foil glare still triggers "Confirm with pharmacist" caution states.',
+      'Next milestone: Clinician-reviewed accuracy validation (BMDC physicians) paired with a 1 km² medical-hub pilot (Laxmipur, Rajshahi) covering 20+ independent pharmacies.',
+    ],
+  },
+];
+
+export const PERSONALMD_UNIT_ECONOMICS_CARDS: PersonalMdUnitEconomicsCard[] = [
+  {
+    label: 'Direct Compute Cost',
+    value: '~$0.004 – $0.012',
+    detail:
+      'Per multimodal encounter (client WebP compression + single-language structured JSON + local IndexedDB state).',
+  },
+  {
+    label: 'Annual Family Serving Cost',
+    value: '< $0.08 / family / yr',
+    detail:
+      'Enables a permanently free patient tier supported by pharmacy and clinical-referral monetization.',
+  },
+  {
+    label: 'BD Pharmacy SaaS Entry Tier',
+    value: '৳500 / mo (~$4.20 / mo)',
+    detail:
+      '~77%–81% estimated gross margin after OCR/API compute, payment fees, and Supabase hosting.',
+  },
+];
+
+export const PERSONALMD_SCALE_STREAMS: PersonalMdScaleStream[] = [
+  {
+    stream: '1. Pharmacy Partner SaaS',
+    footprint:
+      'Independent pharmacies across South & Southeast Asia (BD, India, Pakistan, Indonesia, Philippines)',
+    assumptions:
+      '~500,000 active shops at ~$6/mo blended regional ARPU (BD entry tier ৳500/mo ≈ $4.20/mo)',
+    annualRevenue: '$36.0M',
+  },
+  {
+    stream: '2. Diagnostic & Clinic Booking / Case-Sheet Handoff Fees',
+    footprint:
+      'High-volume diagnostic centers & specialist chambers integrated with Doctor Case Sheet referrals',
+    assumptions:
+      '~13M completed lab/clinic referrals/yr at ~$3.00 blended platform coordination fee',
+    annualRevenue: '$39.0M',
+  },
+  {
+    stream: '3. De-Identified Regional Health & Supply Insights (Enterprise)',
+    footprint:
+      'Public health agencies, NGOs, and pharma supply-chain planners (strictly k-anonymized, zero PII)',
+    assumptions:
+      '~250 enterprise & institutional annual licenses across multi-country syndromic + stock-out feeds',
+    annualRevenue: '$25.0M',
+  },
+];
+
+export const PERSONALMD_SCALING_FRICTIONS: string[] = [
+  'Clinical & Regulatory Hurdles: Requires formal clinician validation studies and country-by-country health-tech / SaMD boundary compliance before scaling diagnostic claims.',
+  'Fragmented Pharmacy Onboarding CAC: Converting independent pharmacies to monthly SaaS requires field distribution (MPO / distributor partnerships) and strict churn control.',
+  'Two-Sided Liquidity & Settlement: Diagnostic & clinic referral fees require reliable partner reconciliation and anti-leakage booking flows.',
+  'Data Residency & Privacy Governance: Multi-country rollout must comply with Bangladesh PDPA 2026 and local health-data localization rules while preserving zero-PII analytics guarantees.',
+];
+
+/**
+ * Replaces stale hardcoded brand/generic counts (`21,480+`, `21,000+`, `~1,800`, `1,812+`)
+ * with live production counts from `DocsLiveMetrics` so rendered `/docs` copy and all exports
+ * stay 100% consistent with live Supabase PostgreSQL telemetry.
+ */
+export function interpolateLiveMetricsCopy(
+  text: string,
+  metrics: DocsLiveMetrics
+): string {
+  if (!text) return text;
+  const brandsStr = Number(metrics?.brandsCount || 0).toLocaleString('en-US');
+  const genericsStr = Number(metrics?.genericsCount || 0).toLocaleString('en-US');
+
+  return text
+    .replace(/\b21,480\b\+?/g, brandsStr)
+    .replace(/\b21,000\b\+?/g, brandsStr)
+    .replace(/~?\b1,812\b\+?/g, genericsStr)
+    .replace(/~?\b1,800\b\+?/g, genericsStr);
+}
+
+export function applyLiveMetricsToSections(
+  sections: DocsSectionItem[],
+  metrics: DocsLiveMetrics
+): DocsSectionItem[] {
+  return (sections || []).map((sec) => ({
+    ...sec,
+    title: interpolateLiveMetricsCopy(sec.title, metrics),
+    subtitle: interpolateLiveMetricsCopy(sec.subtitle, metrics),
+    summary: interpolateLiveMetricsCopy(sec.summary, metrics),
+    bullets: (sec.bullets || []).map((b) =>
+      interpolateLiveMetricsCopy(b, metrics)
+    ),
+  }));
+}
+
+export function applyLiveMetricsToEndpoints(
+  endpoints: DocsEndpointSpec[],
+  metrics: DocsLiveMetrics
+): DocsEndpointSpec[] {
+  return (endpoints || []).map((ep) => ({
+    ...ep,
+    summary: interpolateLiveMetricsCopy(ep.summary, metrics),
+    requestParams: interpolateLiveMetricsCopy(ep.requestParams, metrics),
+    responseShape: interpolateLiveMetricsCopy(ep.responseShape, metrics),
+  }));
+}
+
+export function applyLiveMetricsToFeatureMatrix(
+  rows: DocsFeatureMatrixRow[],
+  metrics: DocsLiveMetrics
+): DocsFeatureMatrixRow[] {
+  return (rows || []).map((row) => ({
+    ...row,
+    module: interpolateLiveMetricsCopy(row.module, metrics),
+    capabilities: interpolateLiveMetricsCopy(row.capabilities, metrics),
+    verificationLayer: interpolateLiveMetricsCopy(
+      row.verificationLayer,
+      metrics
+    ),
+  }));
+}
+
+export function applyLiveMetricsToChangelog(
+  entries: DocsChangelogEntry[],
+  metrics: DocsLiveMetrics
+): DocsChangelogEntry[] {
+  return (entries || []).map((entry) => ({
+    ...entry,
+    title: interpolateLiveMetricsCopy(entry.title, metrics),
+    highlights: (entry.highlights || []).map((h) =>
+      interpolateLiveMetricsCopy(h, metrics)
+    ),
+  }));
+}
+
+export interface DocsMarkdownExportOptions {
+  apiEndpoints?: DocsEndpointSpec[];
+  benchmarkResults?: BenchmarkResultsPayload | null;
+}
+
 /**
  * Strips `admin_pin` before returning the portal state to any client.
  */
@@ -979,16 +1374,32 @@ export function redactDocsPortalRow(
 
 /**
  * Generates a complete, standalone Markdown (`.md`) document for downloading the entire
- * NirnoyDx Pitch Deck + Technical Documentation + Live Metrics + Team Showcase.
+ * NirnoyDx Pitch Deck + Technical Documentation + Live Metrics + Team Showcase + PersonalMD Evidence.
  */
 export function generateDocsMarkdownExport(
   portal: Pick<
     DocsPortalRow,
     'team_name' | 'team_members' | 'sections' | 'updated_at'
   >,
-  metrics: DocsLiveMetrics
+  metrics: DocsLiveMetrics,
+  options: DocsMarkdownExportOptions = {}
 ): string {
   const lines: string[] = [];
+  const interp = (s: string) => interpolateLiveMetricsCopy(s, metrics);
+  const resolvedSections = applyLiveMetricsToSections(
+    portal.sections && portal.sections.length > 0
+      ? portal.sections
+      : DEFAULT_DOCS_SECTIONS,
+    metrics
+  );
+  const resolvedEndpoints = applyLiveMetricsToEndpoints(
+    options.apiEndpoints && options.apiEndpoints.length > 0
+      ? options.apiEndpoints
+      : DOCS_API_ENDPOINT_SPECS,
+    metrics
+  );
+  const benchmark = options.benchmarkResults ?? null;
+
   lines.push('# NirnoyDx — Pitch Deck & Technical Documentation');
   lines.push(
     '> Zero-cost clinical prescription verification, adaptive MBBS case sheet triage, and nearby pharmacy stock radar for Bangladesh.'
@@ -1001,19 +1412,31 @@ export function generateDocsMarkdownExport(
   );
   lines.push('');
   lines.push('## Live Production Database Metrics');
-  lines.push(`- **Indexed Bangladeshi Brands:** ${metrics.brandsCount.toLocaleString()}`);
-  lines.push(`- **Canonical Generics:** ${metrics.genericsCount.toLocaleString()}`);
-  lines.push(`- **Registered Partner Pharmacies:** ${metrics.pharmaciesCount.toLocaleString()}`);
-  lines.push(`- **Live/Cached Stock Checks:** ${metrics.stockChecksCount.toLocaleString()}`);
-  lines.push(`- **Verified Specialists & Clinics:** ${metrics.specialistsCount.toLocaleString()} specialists · ${metrics.clinicsCount.toLocaleString()} clinics`);
-  lines.push(`- **Generated Doctor Case Sheets:** ${metrics.caseSheetsCount.toLocaleString()}`);
+  lines.push(
+    `- **Indexed Bangladeshi Brands:** ${metrics.brandsCount.toLocaleString('en-US')}`
+  );
+  lines.push(
+    `- **Canonical Generics:** ${metrics.genericsCount.toLocaleString('en-US')}`
+  );
+  lines.push(
+    `- **Registered Partner Pharmacies:** ${metrics.pharmaciesCount.toLocaleString('en-US')}`
+  );
+  lines.push(
+    `- **Live/Cached Stock Checks:** ${metrics.stockChecksCount.toLocaleString('en-US')}`
+  );
+  lines.push(
+    `- **Verified Specialists & Clinics:** ${metrics.specialistsCount.toLocaleString('en-US')} specialists · ${metrics.clinicsCount.toLocaleString('en-US')} clinics`
+  );
+  lines.push(
+    `- **Generated Doctor Case Sheets:** ${metrics.caseSheetsCount.toLocaleString('en-US')}`
+  );
   lines.push('');
   lines.push('---');
   lines.push('');
   lines.push('## Part A: Y Combinator–Style Pitch Deck');
   lines.push('');
 
-  const pitchSections = portal.sections.filter(
+  const pitchSections = resolvedSections.filter(
     (s) => s.category === 'PITCH_DECK'
   );
   for (const sec of pitchSections) {
@@ -1033,9 +1456,11 @@ export function generateDocsMarkdownExport(
   lines.push('## Team — ' + (portal.team_name || DEFAULT_TEAM_NAME));
   lines.push('');
   for (const member of portal.team_members) {
-    lines.push(`- **${member.fullName}** — ${member.role} (\`${member.email}\`)`);
+    lines.push(
+      `- **${member.fullName}** — ${member.role} (\`${member.email}\`)`
+    );
     if (member.bio) {
-      lines.push(`  - ${member.bio}`);
+      lines.push(`  - ${interp(member.bio)}`);
     }
   }
   lines.push('');
@@ -1044,7 +1469,7 @@ export function generateDocsMarkdownExport(
   lines.push('## Part B: Engineering & Technical Documentation');
   lines.push('');
 
-  const techSections = portal.sections.filter(
+  const techSections = resolvedSections.filter(
     (s) => s.category === 'TECH_DOCS'
   );
   for (const sec of techSections) {
@@ -1061,10 +1486,126 @@ export function generateDocsMarkdownExport(
 
   lines.push('### Structured API Reference');
   lines.push('');
-  for (const api of DOCS_API_ENDPOINT_SPECS) {
-    lines.push(`- **\`${api.method} ${api.path}\`** (${api.auth}): ${api.summary}`);
+  for (const api of resolvedEndpoints) {
+    lines.push(
+      `- **\`${api.method} ${api.path}\`** (${api.auth}): ${api.summary}`
+    );
     lines.push(`  - Request: \`${api.requestParams}\``);
     lines.push(`  - Response: \`${api.responseShape}\``);
+  }
+  lines.push('');
+
+  // =========================================================================
+  // PART C: PERSONALMD (CHALLENGE 1.3) EVIDENCE & TRACEABILITY
+  // =========================================================================
+  lines.push('---');
+  lines.push('');
+  lines.push('## Part C: PersonalMD (Challenge 1.3) Evaluation Evidence');
+  lines.push('');
+
+  // P1: Traceability Matrix
+  lines.push('### P1. PersonalMD Traceability Matrix');
+  lines.push('');
+  lines.push('| Criterion | Verified Implementation Files | Live Routes | Status |');
+  lines.push('| --- | --- | --- | --- |');
+  for (const row of PERSONALMD_TRACEABILITY_ROWS) {
+    lines.push(
+      `| ${row.criterion} | ${row.files.map((f) => `\`${f}\``).join(', ')} | \`${row.routes}\` | **${row.status}** |`
+    );
+  }
+  lines.push('');
+
+  // P2: Synthetic Benchmark Results
+  lines.push('### P2. Synthetic Benchmark Results');
+  lines.push('');
+  if (benchmark) {
+    lines.push(
+      `> **Disclaimer:** ${benchmark.disclaimer || PERSONALMD_SYNTHETIC_DEFAULT_DISCLAIMER}`
+    );
+    lines.push('');
+    const modelsLabel =
+      benchmark.modelsUsed && benchmark.modelsUsed.length > 0
+        ? benchmark.modelsUsed.join(', ')
+        : benchmark.modelUsed || 'Live endpoint cascade';
+    lines.push(`- **Suite:** ${benchmark.suiteName}`);
+    lines.push(
+      `- **Overall Score:** ${benchmark.summary.passed}/${benchmark.summary.total} passed (${benchmark.summary.passRate}%)`
+    );
+    lines.push(
+      `- **Average Latency:** ${(benchmark.summary.avgLatencyMs / 1000).toFixed(1)}s`
+    );
+    lines.push(`- **Models Used:** ${modelsLabel}`);
+    lines.push(`- **Run Timestamp:** ${new Date(benchmark.runAt).toUTCString()}`);
+    lines.push('');
+    lines.push('| Benchmark Category | Score | Pass Rate | Avg Latency |');
+    lines.push('| --- | --- | --- | --- |');
+    for (const cat of benchmark.categories) {
+      lines.push(
+        `| ${cat.label} | ${cat.passed}/${cat.total} | ${cat.passRate}% | ${(cat.avgLatencyMs / 1000).toFixed(1)}s |`
+      );
+    }
+    lines.push('');
+  } else {
+    lines.push(`> **Disclaimer:** ${PERSONALMD_SYNTHETIC_DEFAULT_DISCLAIMER}`);
+    lines.push('');
+    lines.push(
+      '_No saved `eval/results.json` benchmark snapshot was loaded during this export._'
+    );
+    lines.push('');
+  }
+
+  // P3: Competitive Comparison Matrix
+  lines.push('### P3. Competitive Comparison Matrix');
+  lines.push('');
+  lines.push(
+    '| Capability | NirnoyDx | MedEx | Generic AI Chatbots | Telemedicine Apps | Desktop Pharmacy POS |'
+  );
+  lines.push('| --- | --- | --- | --- | --- | --- |');
+  for (const row of PERSONALMD_COMPETITIVE_ROWS) {
+    lines.push(
+      `| ${interp(row.dimension)} | ${interp(row.nirnoy)} | ${row.medex} | ${row.chatbots} | ${row.telemed} | ${row.pos} |`
+    );
+  }
+  lines.push('');
+
+  // P4: Honest Stage, Data Provenance & Limitations
+  lines.push('### P4. Honest Stage, Data Provenance & Limitations');
+  lines.push('');
+  for (const col of PERSONALMD_PROVENANCE_COLUMNS) {
+    lines.push(`#### ${col.title}`);
+    for (const bullet of col.bullets) {
+      lines.push(`- ${interp(bullet)}`);
+    }
+    lines.push('');
+  }
+
+  // P5: Unit Economics & Illustrative USD 100M Annual Revenue Scenario
+  lines.push(
+    '### P5. Unit Economics & Illustrative USD 100M Annual Revenue Scenario'
+  );
+  lines.push('');
+  lines.push(`> **Notice:** ${PERSONALMD_NON_REALIZED_DISCLAIMER}`);
+  lines.push('');
+  for (const card of PERSONALMD_UNIT_ECONOMICS_CARDS) {
+    lines.push(`- **${card.label}:** ${card.value} — ${card.detail}`);
+  }
+  lines.push('');
+  lines.push(
+    '| Revenue Stream | Multi-Country Footprint | Illustrative Volume & Pricing | Annual Run-Rate |'
+  );
+  lines.push('| --- | --- | --- | --- |');
+  for (const s of PERSONALMD_SCALE_STREAMS) {
+    lines.push(
+      `| ${s.stream} | ${s.footprint} | ${s.assumptions} | **${s.annualRevenue}** |`
+    );
+  }
+  lines.push(
+    '| **Combined Multi-Country Illustrative Scenario** | Requires $15M–$25M multi-year capital across Seed–Series B | Blended 3-stream target | **$100.0M / yr** |'
+  );
+  lines.push('');
+  lines.push('#### Explicit Scaling Friction & Execution Risks');
+  for (const friction of PERSONALMD_SCALING_FRICTIONS) {
+    lines.push(`- ${friction}`);
   }
   lines.push('');
 
@@ -1073,8 +1614,8 @@ export function generateDocsMarkdownExport(
 
 export function buildDefaultLiveMetrics(): DocsLiveMetrics {
   return {
-    brandsCount: 21480,
-    genericsCount: 1812,
+    brandsCount: 21662,
+    genericsCount: 1715,
     pharmaciesCount: 18,
     stockChecksCount: 42,
     specialistsCount: 128,

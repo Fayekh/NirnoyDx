@@ -302,23 +302,42 @@
   body {
     width: 100% !important;
     max-width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #FFFFFF !important;
-    color: #000000 !important;
+    color: #111111 !important;
     font-size: 11pt;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
-  body > *:not(#case-sheet-print-portal) {
+  body:has(#case-sheet-print-portal) > *:not(#case-sheet-print-portal) {
     display: none !important;
   }
 
-  header,
+  [data-docs-content] {
+    position: static !important;
+    inset: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    color: #111111 !important;
+  }
+
+  [data-docs-content] * {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
   nav,
-  footer,
   .print\:hidden {
+    display: none !important;
+  }
+
+  body:has(#case-sheet-print-portal) header,
+  body:has(#case-sheet-print-portal) footer {
     display: none !important;
   }
 

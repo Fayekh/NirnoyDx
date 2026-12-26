@@ -15,45 +15,23 @@ import {
   X,
 } from 'lucide-react';
 
-export interface BenchmarkCategoryStat {
-  id: string;
-  label: string;
-  passed: number;
-  total: number;
-  passRate: number;
-  avgLatencyMs: number;
-}
+import {
+  type BenchmarkCategoryStat,
+  type BenchmarkCaseOutcome,
+  type BenchmarkResultsPayload,
+  type DocsLiveMetrics,
+  PERSONALMD_COMPETITIVE_ROWS,
+  PERSONALMD_SCALE_STREAMS,
+  PERSONALMD_TRACEABILITY_ROWS,
+  buildDefaultLiveMetrics,
+  interpolateLiveMetricsCopy,
+} from '@/lib/docs-portal-engine';
 
-export interface BenchmarkCaseOutcome {
-  id: string;
-  category: string;
-  title: string;
-  endpoint: string;
-  passed: boolean;
-  httpStatus: number;
-  latencyMs: number;
-  modelUsed: string | null;
-  summaryNote?: string;
-  failureReason: string | null;
-}
-
-export interface BenchmarkResultsPayload {
-  suiteName: string;
-  challenge?: string;
-  disclaimer: string;
-  runAt: string;
-  targetUrl: string;
-  modelsUsed?: string[];
-  modelUsed?: string;
-  summary: {
-    passed: number;
-    total: number;
-    passRate: number;
-    avgLatencyMs: number;
-  };
-  categories: BenchmarkCategoryStat[];
-  cases: BenchmarkCaseOutcome[];
-}
+export type {
+  BenchmarkCategoryStat,
+  BenchmarkCaseOutcome,
+  BenchmarkResultsPayload,
+};
 
 export const PERSONALMD_NAV_ITEMS = [
   { id: 'personalmd-traceability', code: 'P1', label: 'Traceability Matrix' },
@@ -63,182 +41,23 @@ export const PERSONALMD_NAV_ITEMS = [
   { id: 'personalmd-economics', code: 'P5', label: 'Unit Economics & Scale' },
 ] as const;
 
-const TRACEABILITY_ROWS = [
-  {
-    criterion: 'Onboarding & Consent',
-    files: [
-      'components/QuickProfileModal.tsx',
-      'app/profiles/page.tsx',
-      'components/layout/app-shell.tsx',
-      'lib/analytics-ingest.ts',
-    ],
-    routes: '/profiles, /',
-    status: 'VERIFIED' as const,
-  },
-  {
-    criterion: 'Longitudinal Multi-Member History',
-    files: [
-      'lib/offline-cache.ts',
-      'hooks/use-patient-store.tsx',
-      'types/clinical-case-sheet.ts',
-      'lib/sample-profile.ts',
-      'app/profiles/page.tsx',
-    ],
-    routes: '/profiles',
-    status: 'VERIFIED' as const,
-  },
-  {
-    criterion: 'Context-Attributed Personalized Guidance',
-    files: [
-      'app/api/clinical-triage/route.ts',
-      'lib/clinical-triage-engine.ts',
-      'app/api/verify/route.ts',
-      'lib/clinical-audit-engine.ts',
-      'components/ui/ProfileAttributionPill.tsx',
-      'app/triage/page.tsx',
-      'components/results/verdict-dashboard.tsx',
-    ],
-    routes: '/triage, /',
-    status: 'VERIFIED' as const,
-  },
-  {
-    criterion: 'Emergency Escalation & Clinical Boundaries',
-    files: [
-      'lib/clinical-triage-engine.ts',
-      'app/api/clinical-triage/route.ts',
-      'lib/ai-prompt-schemas.ts',
-      'lib/clinical-audit-engine.ts',
-    ],
-    routes: '/triage, /',
-    status: 'VERIFIED' as const,
-  },
-  {
-    criterion: 'Clinician Handoff (Case Sheet & Specialist Routing)',
-    files: [
-      'components/triage/DoctorCaseSheetModal.tsx',
-      'components/triage/DoctorBangladeshSection.tsx',
-      'app/api/doctor-bangladesh/route.ts',
-      'app/api/specialists/route.ts',
-      'lib/doctor-bangladesh-engine.ts',
-    ],
-    routes: '/triage',
-    status: 'VERIFIED' as const,
-  },
-  {
-    criterion: 'Privacy & PDPA 2026 Controls',
-    files: [
-      'lib/offline-cache.ts',
-      'lib/analytics-ingest.ts',
-      'lib/insights-auth.ts',
-      'lib/partner-auth.ts',
-      'app/api/insights/route.ts',
-    ],
-    routes: '/profiles, /insights',
-    status: 'SUPPORTED' as const,
-  },
-  {
-    criterion: 'Last-Mile Continuity & Pharmacy Ops',
-    files: [
-      'app/medicines/page.tsx',
-      'app/api/medicines/route.ts',
-      'components/PharmacyRadarDrawer.tsx',
-      'app/api/pharmacy-radar/route.ts',
-      'components/PharmacyPartnerMode.tsx',
-      'app/api/pharmacy-ops/route.ts',
-    ],
-    routes: '/medicines, /profiles?mode=partner',
-    status: 'VERIFIED' as const,
-  },
-];
-
-const COMPETITIVE_ROWS = [
-  {
-    dimension: 'Handwritten Rx & Foil Strip Dispensing Audit',
-    nirnoy: 'Yes — multimodal + BD catalog cross-check',
-    medex: 'No (manual lookup only)',
-    chatbots: 'Unverified guesses / LASA hallucination risk',
-    telemed: 'Manual doctor call only',
-    pos: 'No patient dispensing audit',
-  },
-  {
-    dimension: 'Longitudinal Multi-Member Family Vault + Visible Attribution',
-    nirnoy: 'Yes — IndexedDB family vault + plain attribution pills',
-    medex: 'No patient profile',
-    chatbots: 'Session-bound, no structured family history',
-    telemed: 'Clinic-siloed records',
-    pos: 'Invoice history only',
-  },
-  {
-    dimension: 'Deterministic 21,000+ BD Brand / Generic & LASA Grounding',
-    nirnoy: 'Yes — Supabase pg_trgm + deterministic generic match',
-    medex: 'Yes — static reference directory',
-    chatbots: 'No deterministic DGDA/BD brand index',
-    telemed: 'Partial / manual',
-    pos: 'Local unstandardized SKU names',
-  },
-  {
-    dimension: 'Zero-Latency Emergency Red-Flag Short-Circuit',
-    nirnoy: 'Yes — deterministic rule gate before LLM',
-    medex: 'No triage',
-    chatbots: 'Probabilistic text warning only',
-    telemed: 'Queue wait time',
-    pos: 'None',
-  },
-  {
-    dimension: 'Structured MBBS Doctor Case Sheet & City Specialist Routing',
-    nirnoy: 'Yes — printable/shareable HPI + BD city chambers',
-    medex: 'No',
-    chatbots: 'Unstructured chat transcript',
-    telemed: 'In-app call notes only',
-    pos: 'No',
-  },
-  {
-    dimension: 'Last-Mile Nearby Stock Radar & 30-Min Hold',
-    nirnoy: 'Yes — real-time open-shop ping + QR lock',
-    medex: 'No live pharmacy inventory',
-    chatbots: 'No',
-    telemed: 'Central warehouse delivery only',
-    pos: 'Offline desktop silo',
-  },
-  {
-    dimension: 'Zero-Hardware Pharmacy Counter Ops (Challan OCR, Expiry, DGDA Log)',
-    nirnoy: 'Yes — mobile browser / PWA, zero POS hardware',
-    medex: 'No',
-    chatbots: 'No',
-    telemed: 'No',
-    pos: 'Requires PC, barcode scanner & license',
-  },
-];
-
-const SCALE_STREAMS = [
-  {
-    stream: '1. Pharmacy Partner SaaS',
-    footprint: 'Independent pharmacies across South & Southeast Asia (BD, India, Pakistan, Indonesia, Philippines)',
-    assumptions: '~500,000 active shops at ~$6/mo blended regional ARPU (BD entry tier ৳500/mo ≈ $4.20/mo)',
-    annualRevenue: '$36.0M',
-  },
-  {
-    stream: '2. Diagnostic & Clinic Booking / Case-Sheet Handoff Fees',
-    footprint: 'High-volume diagnostic centers & specialist chambers integrated with Doctor Case Sheet referrals',
-    assumptions: '~13M completed lab/clinic referrals/yr at ~$3.00 blended platform coordination fee',
-    annualRevenue: '$39.0M',
-  },
-  {
-    stream: '3. De-Identified Regional Health & Supply Insights (Enterprise)',
-    footprint: 'Public health agencies, NGOs, and pharma supply-chain planners (strictly k-anonymized, zero PII)',
-    assumptions: '~250 enterprise & institutional annual licenses across multi-country syndromic + stock-out feeds',
-    annualRevenue: '$25.0M',
-  },
-];
+const TRACEABILITY_ROWS = PERSONALMD_TRACEABILITY_ROWS;
+const COMPETITIVE_ROWS = PERSONALMD_COMPETITIVE_ROWS;
+const SCALE_STREAMS = PERSONALMD_SCALE_STREAMS;
 
 interface PersonalMdEvidenceSectionsProps {
   benchmarkResults: BenchmarkResultsPayload | null;
+  liveMetrics?: DocsLiveMetrics;
 }
 
 export function PersonalMdEvidenceSections({
   benchmarkResults,
+  liveMetrics,
 }: PersonalMdEvidenceSectionsProps) {
   const [showAllCases, setShowAllCases] = useState(false);
+  const resolvedMetrics = liveMetrics ?? buildDefaultLiveMetrics();
+  const interp = (text: string) =>
+    interpolateLiveMetricsCopy(text, resolvedMetrics);
 
   return (
     <div className="space-y-6 pt-2">
@@ -591,10 +410,10 @@ export function PersonalMdEvidenceSections({
               {COMPETITIVE_ROWS.map((row) => (
                 <tr key={row.dimension} className="align-top">
                   <td className="py-3 pr-3 font-bold text-[#111815]">
-                    {row.dimension}
+                    {interp(row.dimension)}
                   </td>
                   <td className="py-3 px-3 bg-[#EAF0EC]/50 font-semibold text-[#133829]">
-                    {row.nirnoy}
+                    {interp(row.nirnoy)}
                   </td>
                   <td className="py-3 px-3 text-[#53645C]">{row.medex}</td>
                   <td className="py-3 px-3 text-[#53645C]">{row.chatbots}</td>
@@ -643,7 +462,11 @@ export function PersonalMdEvidenceSections({
             </div>
             <ul className="space-y-1.5 text-xs text-[#111815] leading-relaxed">
               <li>
-                • Live Supabase PostgreSQL catalog with 21,000+ Bangladeshi commercial brands and ~1,800 canonical generics.
+                • Live Supabase PostgreSQL catalog with{' '}
+                {resolvedMetrics.brandsCount.toLocaleString('en-US')} Bangladeshi
+                commercial brands and{' '}
+                {resolvedMetrics.genericsCount.toLocaleString('en-US')}{' '}
+                canonical generics.
               </li>
               <li>
                 • Live Gemini multimodal prescription/strip verification, bilingual Check-Up triage, and deterministic red-flag short-circuits.
