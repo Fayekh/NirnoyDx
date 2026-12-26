@@ -852,53 +852,83 @@ const CATEGORY_GENERIC_PATTERNS: Record<string, string[]> = {
   ],
 };
 
-function sanitizePostgrestLikeTerm(raw: string): string {
+const SEARCHABLE_BRAND_COLUMNS = [
+  'brand_name',
+  'generic_name_raw',
+  'strength',
+  'strength_normalized',
+  'dosage_form',
+  'manufacturer',
+] as const;
+
+function sanitizePostgrestToken(raw: string): string {
   return raw
-    .replace(/[,()*%\\]/g, ' ')
+    .replace(/[,()*%\\"']/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 80);
+    .slice(0, 60);
 }
 
-function buildPrimarySearchOrClause(q: string): string | null {
-  const cleanedRaw = sanitizePostgrestLikeTerm(q);
-  if (!cleanedRaw) return null;
+function tokenizeSearchQuery(q: string): string[] {
+  const sanitizedFull = q.replace(/[,()*%\\"']/g, ' ').trim();
+  if (!sanitizedFull) return [];
 
-  const baseWithoutStrength = sanitizePostgrestLikeTerm(
-    cleanedRaw.replace(/\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|iu)\b/gi, ' ')
-  );
-  const terms = Array.from(
-    new Set(
-      [cleanedRaw, baseWithoutStrength].filter((t) => t.length >= 2 || t === cleanedRaw)
-    )
-  );
+  const tokens: string[] = [];
+  const seen = new Set<string>();
 
-  const clauses: string[] = [];
-  for (const term of terms) {
-    clauses.push(`brand_name.ilike.%${term}%`);
-    clauses.push(`generic_name_raw.ilike.%${term}%`);
+  for (const part of sanitizedFull.split(/\s+/)) {
+    const clean = sanitizePostgrestToken(part);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tokens.push(clean);
+    if (tokens.length >= 5) break;
   }
-  clauses.push(`manufacturer.ilike.%${cleanedRaw}%`);
-  return clauses.join(',');
+
+  return tokens;
 }
 
-function buildPhoneticFallbackOrClause(q: string): string | null {
-  const cleanedRaw = sanitizePostgrestLikeTerm(q);
-  if (!cleanedRaw || cleanedRaw.length < 2) return null;
+function buildTokenOrClause(token: string): string {
+  return SEARCHABLE_BRAND_COLUMNS.map(
+    (col) => `${col}.ilike.%${token}%`
+  ).join(',');
+}
 
-  const loweredRaw = cleanedRaw.toLowerCase();
-  const variants = generateMedicineSearchVariants(cleanedRaw)
-    .map(sanitizePostgrestLikeTerm)
-    .filter((v) => v.length >= 2 && v.toLowerCase() !== loweredRaw);
+function buildPrimarySearchOrClauses(q: string): string[] {
+  const tokens = tokenizeSearchQuery(q);
+  if (tokens.length === 0) return [];
+  return tokens.map((token) => buildTokenOrClause(token));
+}
+
+function buildPhoneticFallbackOrClauses(q: string): string[] | null {
+  const tokens = tokenizeSearchQuery(q);
+  if (tokens.length === 0) return null;
+
+  // Apply phonetic variant expansion on the first alphabetic token (e.g. "Seklo 20" -> ["Seclo", "20"])
+  const primaryIdx = tokens.findIndex((t) => /[a-zA-Z]{2,}/.test(t));
+  if (primaryIdx === -1) return null;
+
+  const targetToken = tokens[primaryIdx];
+  const loweredTarget = targetToken.toLowerCase();
+  const variants = generateMedicineSearchVariants(targetToken)
+    .map(sanitizePostgrestToken)
+    .filter((v) => v.length >= 2 && v.toLowerCase() !== loweredTarget);
   const uniqueVariants = Array.from(new Set(variants)).slice(0, 4);
   if (uniqueVariants.length === 0) return null;
 
-  const clauses: string[] = [];
+  const phoneticClauses: string[] = [];
   for (const term of uniqueVariants) {
-    clauses.push(`brand_name.ilike.${term}%`);
-    clauses.push(`generic_name_raw.ilike.${term}%`);
+    phoneticClauses.push(`brand_name.ilike.${term}%`);
+    phoneticClauses.push(`generic_name_raw.ilike.${term}%`);
   }
-  return clauses.join(',');
+
+  const allClauses = [phoneticClauses.join(',')];
+  for (let i = 0; i < tokens.length; i++) {
+    if (i === primaryIdx) continue;
+    allClauses.push(buildTokenOrClause(tokens[i]));
+  }
+  return allClauses;
 }
 
 function buildCategoryOrClause(category: string): string | null {
@@ -962,8 +992,8 @@ export async function GET(req: NextRequest) {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-      const primarySearchClause = buildPrimarySearchOrClause(q);
-      const phoneticSearchClause = buildPhoneticFallbackOrClause(q);
+      const primarySearchClauses = buildPrimarySearchOrClauses(q);
+      const phoneticSearchClauses = buildPhoneticFallbackOrClauses(q);
       const categoryOrClause = buildCategoryOrClause(rawCategory);
 
       const selectColumns = `
@@ -989,13 +1019,15 @@ export async function GET(req: NextRequest) {
         )
       `;
 
-      const executeUnifiedQuery = async (activeSearchClause: string | null) => {
+      const executeUnifiedQuery = async (activeSearchClauses: string[]) => {
         const applyFilters = <T extends { or: (filters: string) => T }>(
           queryBuilder: T
         ): T => {
           let qb = queryBuilder;
-          if (activeSearchClause) {
-            qb = qb.or(activeSearchClause);
+          for (const clause of activeSearchClauses) {
+            if (clause) {
+              qb = qb.or(clause);
+            }
           }
           if (categoryOrClause) {
             qb = qb.or(categoryOrClause);
@@ -1034,12 +1066,16 @@ export async function GET(req: NextRequest) {
       };
 
       // Single unified query so `count` and `items` always come from the exact same filtered dataset.
-      let queryResult = await executeUnifiedQuery(primarySearchClause);
+      let queryResult = await executeUnifiedQuery(primarySearchClauses);
 
       // Only fall back to phonetic prefix matching when the exact search returned 0 total matches
-      // (e.g. spelling confusion like "Seklo" -> "Seclo" or "Sargel" -> "Sergel").
-      if (queryResult.totalCount === 0 && phoneticSearchClause) {
-        queryResult = await executeUnifiedQuery(phoneticSearchClause);
+      // (e.g. spelling confusion like "Seklo 20" -> "Seclo 20" or "Sargel" -> "Sergel").
+      if (
+        queryResult.totalCount === 0 &&
+        phoneticSearchClauses &&
+        phoneticSearchClauses.length > 0
+      ) {
+        queryResult = await executeUnifiedQuery(phoneticSearchClauses);
       }
 
       const rawRows = queryResult.rows;
@@ -1276,16 +1312,18 @@ export async function GET(req: NextRequest) {
       }
 
       // When the full filtered dataset fits in a single page, put exact/prefix brand matches first
-      // (e.g. "Napa" before "Dayhista (Mebhydrolin Napadisylate)") without changing totalCount or pagination.
+      // (e.g. "Napa" before "Dayhista (Mebhydrolin Napadisylate)", or "Seclo 20" with Seclo first)
+      // without changing totalCount or pagination.
       if (q.length > 0 && offset === 0 && totalCount <= limit && items.length > 1) {
         const qLower = q.toLowerCase();
+        const primaryToken = tokenizeSearchQuery(q)[0]?.toLowerCase() || qLower;
         const rankItem = (m: MedicineExplorerItem) => {
           const b = m.brandName.toLowerCase();
           const g = m.genericName.toLowerCase();
-          if (b === qLower) return 0;
-          if (b.startsWith(qLower)) return 1;
-          if (b.includes(qLower)) return 2;
-          if (g.startsWith(qLower)) return 3;
+          if (b === qLower || b === primaryToken) return 0;
+          if (b.startsWith(qLower) || b.startsWith(primaryToken)) return 1;
+          if (b.includes(qLower) || b.includes(primaryToken)) return 2;
+          if (g.startsWith(qLower) || g.startsWith(primaryToken)) return 3;
           return 4;
         };
         items.sort((a, b) => {
@@ -1327,17 +1365,29 @@ export async function GET(req: NextRequest) {
     );
   }
   if (q.length > 0) {
-    const loweredTerms = Array.from(
-      new Set([
-        q.toLowerCase(),
-        ...generateMedicineSearchVariants(q).map((v) => v.toLowerCase()),
-      ])
-    ).filter(Boolean);
-    filteredFallback = filteredFallback.filter((item) => {
-      const haystack =
-        `${item.brandName} ${item.genericName} ${item.manufacturer} ${item.strength}`.toLowerCase();
-      return loweredTerms.some((term) => haystack.includes(term));
-    });
+    const tokens = tokenizeSearchQuery(q).map((t) => t.toLowerCase());
+    if (tokens.length > 0) {
+      const exactTokenMatches = filteredFallback.filter((item) => {
+        const haystack =
+          `${item.brandName} ${item.genericName} ${item.strength} ${item.strengthNormalized} ${item.dosageForm} ${item.manufacturer}`.toLowerCase();
+        return tokens.every((tok) => haystack.includes(tok));
+      });
+      if (exactTokenMatches.length > 0) {
+        filteredFallback = exactTokenMatches;
+      } else {
+        const loweredTerms = Array.from(
+          new Set([
+            q.toLowerCase(),
+            ...generateMedicineSearchVariants(q).map((v) => v.toLowerCase()),
+          ])
+        ).filter(Boolean);
+        filteredFallback = filteredFallback.filter((item) => {
+          const haystack =
+            `${item.brandName} ${item.genericName} ${item.strength} ${item.strengthNormalized} ${item.dosageForm} ${item.manufacturer}`.toLowerCase();
+          return loweredTerms.some((term) => haystack.includes(term));
+        });
+      }
+    }
   }
 
   const fallbackTotal = filteredFallback.length;

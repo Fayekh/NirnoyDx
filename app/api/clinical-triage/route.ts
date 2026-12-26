@@ -49,8 +49,51 @@ import {
   ensureBilingualDoctorQuestions,
 } from '@/lib/verification-guard';
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 export const dynamic = 'force-dynamic';
+
+const TRIAGE_PER_MODEL_TIMEOUT_MS = 18000;
+const TRIAGE_TOTAL_AI_BUDGET_MS = 52000;
+const TRIAGE_MODEL_COOLDOWN_MS = 180000;
+
+// Fastest working flash models first so stalled/rate-limited models never block for 50s+
+const FAST_TRIAGE_PREFERRED_MODELS = [
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-4-hydrogen',
+] as const;
+
+const triageModelCooldownUntil = new Map<string, number>();
+
+function getFastTriageModelQueue(): string[] {
+  const configuredQueue = getModelRotationQueue();
+  const explicitOverride = (process.env.GEMINI_TRIAGE_MODEL || '').trim();
+
+  const ordered = Array.from(
+    new Set([
+      ...(explicitOverride ? [explicitOverride] : []),
+      ...FAST_TRIAGE_PREFERRED_MODELS,
+      ...configuredQueue,
+    ])
+  ).filter(Boolean);
+
+  const now = Date.now();
+  const healthy: string[] = [];
+  const coolingDown: string[] = [];
+
+  for (const model of ordered) {
+    const until = triageModelCooldownUntil.get(model) ?? 0;
+    if (until > now) {
+      coolingDown.push(model);
+    } else {
+      healthy.push(model);
+    }
+  }
+
+  return [...healthy, ...coolingDown];
+}
 
 const STATIC_CLINICAL_TRIAGE_SYSTEM_PROMPT = `You are NirnoyDx's Clinical History, Triage & Doctor Case Sheet Engine trained on standard Bangladeshi MBBS clinical history-taking protocols (DMCH / BSMMU / RMC format).
 
@@ -390,19 +433,107 @@ BASELINE HPI: ${JSON.stringify(deterministicResult.hpiStructured)}`;
     }
 
     const modelStartedAt = Date.now();
+    const triageModelsQueue = getFastTriageModelQueue();
     try {
-      const { data: parsed, modelUsed } =
-        await generateValidatedJsonWithFallback({
-          contents: { parts: contentsParts },
-          thinkingLevel,
-          timeoutMs: 25000,
-          schema: ClinicalTriageStepZodSchema,
-          config: {
-            systemInstruction: buildAdaptiveClinicalSystemPrompt(uiLang),
-            responseMimeType: 'application/json',
-            responseSchema: buildClinicalStepSchema(uiLang),
-          },
-        });
+      let parsed: Awaited<
+        ReturnType<
+          typeof generateValidatedJsonWithFallback<
+            typeof ClinicalTriageStepZodSchema
+          >
+        >
+      >['data'] | null = null;
+      let modelUsed = triageModelsQueue[0] || primaryDefaultModel;
+      let lastModelError: unknown = null;
+
+      for (const candidateModel of triageModelsQueue) {
+        const elapsedMs = Date.now() - modelStartedAt;
+        const remainingBudgetMs = TRIAGE_TOTAL_AI_BUDGET_MS - elapsedMs;
+        if (remainingBudgetMs < 4000) {
+          break;
+        }
+
+        const attemptTimeoutMs = Math.min(
+          TRIAGE_PER_MODEL_TIMEOUT_MS,
+          remainingBudgetMs
+        );
+        // Flash-lite models respond in ~1-3s with 'low' thinking but can stall >15s on 'medium'
+        const candidateThinkingLevel: AdaptiveThinkingLevel =
+          candidateModel.includes('flash-lite') ? 'low' : thinkingLevel;
+
+        let raceTimeoutId: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const attemptSignal =
+            typeof AbortSignal !== 'undefined' &&
+            typeof AbortSignal.timeout === 'function'
+              ? AbortSignal.timeout(attemptTimeoutMs)
+              : undefined;
+
+          const attemptResult = await Promise.race([
+            generateValidatedJsonWithFallback({
+              contents: { parts: contentsParts },
+              thinkingLevel: candidateThinkingLevel,
+              timeoutMs: attemptTimeoutMs,
+              modelsOverride: [candidateModel],
+              schema: ClinicalTriageStepZodSchema,
+              config: {
+                systemInstruction: buildAdaptiveClinicalSystemPrompt(uiLang),
+                responseMimeType: 'application/json',
+                responseSchema: buildClinicalStepSchema(uiLang),
+                ...(attemptSignal ? { abortSignal: attemptSignal } : {}),
+              },
+            }),
+            new Promise<never>((_, reject) => {
+              raceTimeoutId = setTimeout(
+                () =>
+                  reject(
+                    Object.assign(
+                      new Error(
+                        `Clinical triage timeout (${attemptTimeoutMs}ms) on ${candidateModel}`
+                      ),
+                      { name: 'TimeoutError', status: 503 }
+                    )
+                  ),
+                attemptTimeoutMs + 250
+              );
+            }),
+          ]);
+
+          if (raceTimeoutId) clearTimeout(raceTimeoutId);
+          parsed = attemptResult.data;
+          modelUsed = attemptResult.modelUsed;
+          triageModelCooldownUntil.delete(candidateModel);
+          break;
+        } catch (modelErr: unknown) {
+          if (raceTimeoutId) clearTimeout(raceTimeoutId);
+          lastModelError = modelErr;
+          triageModelCooldownUntil.set(
+            candidateModel,
+            Date.now() + TRIAGE_MODEL_COOLDOWN_MS
+          );
+          const errStatus =
+            (modelErr as { status?: number; statusCode?: number })?.status ??
+            (modelErr as { status?: number; statusCode?: number })?.statusCode;
+          const errMsg = String(
+            (modelErr as { message?: string })?.message || modelErr || ''
+          ).toLowerCase();
+          if (
+            errStatus === 403 ||
+            errMsg.includes('api_key_invalid') ||
+            errMsg.includes('api key not valid') ||
+            errMsg.includes('permission_denied')
+          ) {
+            throw modelErr;
+          }
+          continue;
+        }
+      }
+
+      if (!parsed) {
+        throw (
+          lastModelError ||
+          new Error('All clinical triage models failed or timed out within budget')
+        );
+      }
 
       const mergedExtractedPrescriptionMedicines = Array.from(
         new Set([
