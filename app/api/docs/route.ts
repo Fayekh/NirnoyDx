@@ -2,17 +2,23 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import bundledBenchmarkResults from '@/eval/results.json';
 import {
   type DocsPortalRow,
   type DocsLiveMetrics,
   type DocsSectionItem,
   type DocsTeamMember,
   type DocsVersionSnapshot,
+  DOCS_CONTENT_VERSION,
+  DEFAULT_DOCS_SECTIONS,
+  DEFAULT_TEAM_MEMBERS,
+  DEFAULT_TEAM_NAME,
   DOCS_API_ENDPOINT_SPECS,
   DOCS_FEATURE_MATRIX_ROWS,
   DOCS_CHANGELOG_ENTRIES,
   evaluateDocsPortalAccess,
   computeDurationPresetWindow,
+  isCurrentDocsPortalVersion,
   normalizeDocsPortalRow,
   redactDocsPortalRow,
   buildDefaultLiveMetrics,
@@ -57,19 +63,36 @@ function getDocsSupabaseClient(): SupabaseClient | null {
   }
 }
 
+function buildDefaultV3Snapshot(
+  sections: DocsSectionItem[],
+  teamMembers: DocsTeamMember[]
+): DocsVersionSnapshot {
+  return {
+    id: `ver-${DOCS_CONTENT_VERSION}`,
+    version: DOCS_CONTENT_VERSION,
+    createdAt: new Date().toISOString(),
+    label: `${DOCS_CONTENT_VERSION} Production Release (PersonalMD + Pitch Deck + Tech Docs)`,
+    author: 'Md. Azmayeen Fayekh',
+    sectionCount: sections.length,
+    sections,
+    teamMembers,
+  };
+}
+
 function getMemoryDocsPortalRow(): DocsPortalRow {
-  if (!globalThis.__nirnoydxDocsPortalRow) {
-    const initialNorm = normalizeDocsPortalRow(null);
-    const initialSnapshot: DocsVersionSnapshot = {
-      id: 'ver-initial-v2.5',
-      createdAt: new Date().toISOString(),
-      label: 'v2.5 Initial Production Release (Pitch Deck + Tech Docs)',
-      author: 'Md. Azmayeen Fayekh',
-      sectionCount: initialNorm.sections.length,
-      sections: initialNorm.sections,
-      teamMembers: initialNorm.team_members,
-    };
-    initialNorm.versions = [initialSnapshot];
+  if (
+    !globalThis.__nirnoydxDocsPortalRow ||
+    !isCurrentDocsPortalVersion(globalThis.__nirnoydxDocsPortalRow)
+  ) {
+    const initialNorm = normalizeDocsPortalRow({
+      version: DOCS_CONTENT_VERSION,
+      team_name: DEFAULT_TEAM_NAME,
+      team_members: DEFAULT_TEAM_MEMBERS,
+      sections: DEFAULT_DOCS_SECTIONS,
+    });
+    initialNorm.versions = [
+      buildDefaultV3Snapshot(initialNorm.sections, initialNorm.team_members),
+    ];
     globalThis.__nirnoydxDocsPortalRow = initialNorm;
   }
   return globalThis.__nirnoydxDocsPortalRow;
@@ -89,21 +112,54 @@ async function loadPortalState(
       .maybeSingle();
 
     if (!error && data) {
+      const hasCurrentVersion = isCurrentDocsPortalVersion(
+        data as Partial<DocsPortalRow>
+      );
+
+      // Always keep live access controls, schedule window, and admin PIN from `public.docs_portal`.
+      // If stored content/team predates `DOCS_CONTENT_VERSION` (`v3.0-aibc2026`), automatically
+      // serve the built-in v3.0 content & 3-member `The Hustlers` roster so stale v2.5 rows
+      // never overwrite production documentation.
       const merged = normalizeDocsPortalRow({
         ...mem,
-        ...data,
-        sections:
-          Array.isArray(data.sections) && data.sections.length > 0
-            ? data.sections
-            : mem.sections,
+        is_enabled:
+          typeof data.is_enabled === 'boolean' ? data.is_enabled : mem.is_enabled,
+        bypass_schedule:
+          typeof data.bypass_schedule === 'boolean'
+            ? data.bypass_schedule
+            : mem.bypass_schedule,
+        schedule_start: data.schedule_start || mem.schedule_start,
+        schedule_end: data.schedule_end || mem.schedule_end,
+        admin_pin: data.admin_pin || mem.admin_pin,
+        version: DOCS_CONTENT_VERSION,
+        team_name: hasCurrentVersion
+          ? data.team_name || DEFAULT_TEAM_NAME
+          : DEFAULT_TEAM_NAME,
         team_members:
-          Array.isArray(data.team_members) && data.team_members.length > 0
+          hasCurrentVersion &&
+          Array.isArray(data.team_members) &&
+          data.team_members.length > 0
             ? data.team_members
-            : mem.team_members,
+            : DEFAULT_TEAM_MEMBERS,
+        sections:
+          hasCurrentVersion &&
+          Array.isArray(data.sections) &&
+          data.sections.length > 0
+            ? data.sections
+            : DEFAULT_DOCS_SECTIONS,
+        draft_sections:
+          hasCurrentVersion && Array.isArray(data.draft_sections)
+            ? data.draft_sections
+            : null,
         versions:
-          Array.isArray(data.versions) && data.versions.length > 0
+          hasCurrentVersion &&
+          Array.isArray(data.versions) &&
+          data.versions.length > 0
             ? data.versions
             : mem.versions,
+        updated_at: hasCurrentVersion
+          ? data.updated_at || mem.updated_at
+          : new Date().toISOString(),
       });
       globalThis.__nirnoydxDocsPortalRow = merged;
       return merged;
@@ -161,11 +217,11 @@ async function fetchExactTableCount(
     const { count, error } = await supabase
       .from(tableName)
       .select('id', { count: 'exact', head: true });
-    if (!error && typeof count === 'number' && count > 0) {
+    if (!error && typeof count === 'number' && count >= 0) {
       return count;
     }
   } catch {
-    // Fall back to baseline catalog count
+    // Fall back safely when optional table is absent
   }
   return fallbackCount;
 }
@@ -179,7 +235,7 @@ async function fetchLiveMetrics(
   if (!supabase) {
     return {
       ...defaults,
-      primaryAiModel: cascade[0] || 'gemini-4-hydrogen',
+      primaryAiModel: cascade[0] || defaults.primaryAiModel,
       aiCascadeModels: cascade,
       syncedAt: new Date().toISOString(),
     };
@@ -190,33 +246,19 @@ async function fetchLiveMetrics(
     genericsCount,
     pharmaciesCount,
     stockChecksCount,
+    discoveredBrandsCount,
     specialistsCount,
     clinicsCount,
     caseSheetsCount,
   ] = await Promise.all([
     fetchExactTableCount(supabase, 'brands', defaults.brandsCount),
     fetchExactTableCount(supabase, 'generics', defaults.genericsCount),
-    fetchExactTableCount(supabase, 'pharmacies', defaults.pharmaciesCount),
-    fetchExactTableCount(
-      supabase,
-      'pharmacy_stock_status',
-      defaults.stockChecksCount
-    ),
-    fetchExactTableCount(
-      supabase,
-      'specialist_directory',
-      defaults.specialistsCount
-    ),
-    fetchExactTableCount(
-      supabase,
-      'clinics_directory',
-      defaults.clinicsCount
-    ),
-    fetchExactTableCount(
-      supabase,
-      'clinical_case_sheets',
-      defaults.caseSheetsCount
-    ),
+    fetchExactTableCount(supabase, 'pharmacies', 0),
+    fetchExactTableCount(supabase, 'pharmacy_stock_status', 0),
+    fetchExactTableCount(supabase, 'discovered_brands', 0),
+    fetchExactTableCount(supabase, 'specialist_directory', 0),
+    fetchExactTableCount(supabase, 'clinics_directory', 0),
+    fetchExactTableCount(supabase, 'clinical_case_sheets', 0),
   ]);
 
   return {
@@ -224,10 +266,11 @@ async function fetchLiveMetrics(
     genericsCount,
     pharmaciesCount,
     stockChecksCount,
+    discoveredBrandsCount,
     specialistsCount,
     clinicsCount,
     caseSheetsCount,
-    primaryAiModel: cascade[0] || 'gemini-4-hydrogen',
+    primaryAiModel: cascade[0] || defaults.primaryAiModel,
     aiCascadeModels: cascade,
     syncedAt: new Date().toISOString(),
     source: 'supabase_live',
@@ -254,10 +297,18 @@ async function loadBenchmarkResults(): Promise<Record<string, unknown> | null> {
     if (parsed && typeof parsed === 'object' && Array.isArray(parsed.cases)) {
       return parsed as Record<string, unknown>;
     }
-    return null;
   } catch {
-    return null;
+    // Fall back to statically bundled eval/results.json so Vercel serverless builds always resolve it
   }
+
+  if (
+    bundledBenchmarkResults &&
+    typeof bundledBenchmarkResults === 'object' &&
+    Array.isArray(bundledBenchmarkResults.cases)
+  ) {
+    return bundledBenchmarkResults as unknown as Record<string, unknown>;
+  }
+  return null;
 }
 
 export async function GET(req: NextRequest) {
@@ -348,6 +399,16 @@ export async function POST(req: NextRequest) {
       if (Array.isArray(body.sections)) {
         updatedPortal.draft_sections = body.sections as DocsSectionItem[];
       }
+      if (!isCurrentDocsPortalVersion(updatedPortal)) {
+        updatedPortal.versions = [
+          buildDefaultV3Snapshot(
+            updatedPortal.sections,
+            updatedPortal.team_members
+          ),
+          ...(updatedPortal.versions || []),
+        ].slice(0, 25);
+      }
+      updatedPortal.version = DOCS_CONTENT_VERSION;
       updatedPortal = await persistPortalState(supabase, updatedPortal);
     } else if (action === 'PUBLISH_CONTENT') {
       const nextSections: DocsSectionItem[] = Array.isArray(body.sections)
@@ -364,14 +425,16 @@ export async function POST(req: NextRequest) {
 
       const newVersion: DocsVersionSnapshot = {
         id: `ver-${Date.now()}`,
+        version: DOCS_CONTENT_VERSION,
         createdAt: new Date().toISOString(),
         label: versionLabel,
-        author: String(body.author || 'Admin (The Huslers)'),
+        author: String(body.author || 'Admin (The Hustlers)'),
         sectionCount: nextSections.length,
         sections: nextSections,
         teamMembers: nextTeam,
       };
 
+      updatedPortal.version = DOCS_CONTENT_VERSION;
       updatedPortal.sections = nextSections;
       updatedPortal.team_members = nextTeam;
       updatedPortal.draft_sections = null;
@@ -392,6 +455,7 @@ export async function POST(req: NextRequest) {
           { status: 404 }
         );
       }
+      updatedPortal.version = DOCS_CONTENT_VERSION;
       updatedPortal.sections = target.sections;
       if (Array.isArray(target.teamMembers) && target.teamMembers.length > 0) {
         updatedPortal.team_members = target.teamMembers;
@@ -404,6 +468,16 @@ export async function POST(req: NextRequest) {
       }
       if (Array.isArray(body.team_members)) {
         updatedPortal.team_members = body.team_members as DocsTeamMember[];
+      }
+      updatedPortal.version = DOCS_CONTENT_VERSION;
+      if (!isCurrentDocsPortalVersion(updatedPortal)) {
+        updatedPortal.versions = [
+          buildDefaultV3Snapshot(
+            updatedPortal.sections,
+            updatedPortal.team_members
+          ),
+          ...(updatedPortal.versions || []),
+        ].slice(0, 25);
       }
       updatedPortal = await persistPortalState(supabase, updatedPortal);
     } else {

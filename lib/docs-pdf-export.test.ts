@@ -18,11 +18,12 @@ import { buildDocsPdfDocument, sanitizePdfText } from './docs-pdf-export';
 const SAMPLE_LIVE_METRICS: DocsLiveMetrics = {
   brandsCount: 21662,
   genericsCount: 1715,
-  pharmaciesCount: 22,
-  stockChecksCount: 64,
-  specialistsCount: 128,
-  clinicsCount: 48,
-  caseSheetsCount: 91,
+  pharmaciesCount: 4,
+  stockChecksCount: 16,
+  discoveredBrandsCount: 0,
+  specialistsCount: 0,
+  clinicsCount: 0,
+  caseSheetsCount: 0,
   primaryAiModel: 'gemini-3.8-flash',
   aiCascadeModels: [
     'gemini-3.8-flash',
@@ -49,7 +50,6 @@ test('sanitizePdfText converts currency, arrows, dashes, dots, and smart quotes 
     out,
     'BD tier BDT 500/mo ~ $4.20 -> BDT 1,200 -- "Verified" \'Safe\' | 1 km^2 <= 20 >= 5 - ok...'
   );
-  // Ensure strict printable ASCII only
   assert.equal(/[^\x20-\x7E\n]/.test(out), false);
 });
 
@@ -64,7 +64,7 @@ test('interpolateLiveMetricsCopy replaces stale 21,480+, 21,000+, ~1,800, and 1,
   assert.doesNotMatch(interpolated, /21,480|21,000|1,800|1,812/);
 });
 
-test('buildDocsPdfDocument generates a real multi-page readable PDF with all /docs and PersonalMD sections', () => {
+test('buildDocsPdfDocument generates a real multi-page readable PDF with v3.0 content, The Hustlers roster, and PersonalMD sections', () => {
   const benchmark = loadRealBenchmarkResults();
   const doc = buildDocsPdfDocument(jsPDF, {
     teamName: DEFAULT_TEAM_NAME,
@@ -92,10 +92,12 @@ test('buildDocsPdfDocument generates a real multi-page readable PDF with all /do
     `Expected substantial multi-page PDF bytes, got ${rawPdf.length}`
   );
 
-  // Verify key sections and interpolated counts appear cleanly in PDF streams
   const expectedPhrases = [
     'NirnoyDx -- Pitch Deck & Technical Docs',
-    'The Huslers',
+    'The Hustlers',
+    'Md. Azmayeen Fayekh',
+    'Ali Abrar Moin',
+    'Al Mubin',
     '21,662',
     '1,715',
     'Live Production Database Metrics',
@@ -120,14 +122,18 @@ test('buildDocsPdfDocument generates a real multi-page readable PDF with all /do
     );
   }
 
-  // Ensure stale hardcoded numbers and un-sanitized symbols do not leak into the PDF
+  // Ensure stale hardcoded numbers, old roster names, and un-sanitized symbols do not leak
+  assert.equal(rawPdf.includes('The Huslers'), false, 'Old team spelling found in PDF');
+  assert.equal(rawPdf.includes('Ashiqur'), false, 'Removed member found in PDF');
   assert.equal(rawPdf.includes('21,480'), false, 'Stale 21,480 found in PDF');
   assert.equal(rawPdf.includes('1,812'), false, 'Stale 1,812 found in PDF');
   assert.equal(rawPdf.includes('~1,800'), false, 'Stale ~1,800 found in PDF');
+  assert.equal(rawPdf.includes('128 | 48'), false, 'Fake 128 | 48 found in PDF');
+  assert.equal(rawPdf.includes('()'), false, 'Empty email parentheses leaked into PDF');
   assert.equal(rawPdf.includes('৳'), false, 'Raw ৳ symbol leaked into PDF');
 });
 
-test('generateDocsMarkdownExport includes all PersonalMD sections, benchmark scores, and live metrics', () => {
+test('generateDocsMarkdownExport includes v3.0 PersonalMD sections, The Hustlers roster, benchmark scores, and live metrics', () => {
   const benchmark = loadRealBenchmarkResults();
   const md = generateDocsMarkdownExport(
     {
@@ -143,6 +149,11 @@ test('generateDocsMarkdownExport includes all PersonalMD sections, benchmark sco
     }
   );
 
+  assert.ok(md.includes('Content Version:** `v3.0-aibc2026`'));
+  assert.ok(md.includes('The Hustlers'));
+  assert.ok(md.includes('Md. Azmayeen Fayekh'));
+  assert.ok(md.includes('Ali Abrar Moin'));
+  assert.ok(md.includes('Al Mubin'));
   assert.ok(md.includes('## Part A: Y Combinator–Style Pitch Deck'));
   assert.ok(md.includes('## Part B: Engineering & Technical Documentation'));
   assert.ok(md.includes('## Part C: PersonalMD (Challenge 1.3) Evaluation Evidence'));
@@ -160,5 +171,5 @@ test('generateDocsMarkdownExport includes all PersonalMD sections, benchmark sco
   assert.ok(md.includes('Not Realized Revenue'));
   assert.ok(md.includes('21,662'));
   assert.ok(md.includes('1,715'));
-  assert.doesNotMatch(md, /21,480|1,812|~1,800|21,000\+/);
+  assert.doesNotMatch(md, /The Huslers|Ashiqur|21,480|1,812|~1,800|21,000\+|\(``\)/);
 });

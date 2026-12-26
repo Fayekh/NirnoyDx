@@ -399,12 +399,14 @@ export function buildDocsPdfDocument(
       value: metrics.stockChecksCount.toLocaleString('en-US'),
     },
     {
-      label: 'Verified Specialists & Clinics',
-      value: `${metrics.specialistsCount.toLocaleString('en-US')} | ${metrics.clinicsCount.toLocaleString('en-US')}`,
+      label: 'Self-Healed Discovered Brands',
+      value: Number(metrics.discoveredBrandsCount || 0).toLocaleString('en-US'),
     },
     {
-      label: 'Generated Doctor Case Sheets',
-      value: metrics.caseSheetsCount.toLocaleString('en-US'),
+      label: 'PersonalMD Synthetic Benchmark',
+      value: benchmark
+        ? `${benchmark.summary.passed}/${benchmark.summary.total} (${benchmark.summary.passRate}%)`
+        : 'Pending',
     },
   ]);
 
@@ -431,8 +433,9 @@ export function buildDocsPdfDocument(
   if (input.teamMembers && input.teamMembers.length > 0) {
     addSectionTitle('TEAM', `Core Team -- ${teamName}`);
     for (const member of input.teamMembers) {
+      const emailPart = member.email ? ` (${member.email})` : '';
       addBullet(
-        `${member.fullName} -- ${member.role} (${member.email})${member.bio ? `: ${interp(member.bio)}` : ''}`
+        `${member.fullName} -- ${member.role}${emailPart}${member.bio ? `: ${interp(member.bio)}` : ''}`
       );
     }
     cursorY += 2;

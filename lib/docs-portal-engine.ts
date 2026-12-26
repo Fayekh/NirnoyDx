@@ -50,6 +50,7 @@ export interface DocsSectionItem {
 
 export interface DocsVersionSnapshot {
   id: string;
+  version?: string;
   createdAt: string;
   label: string;
   author: string;
@@ -63,9 +64,12 @@ export interface DocsLiveMetrics {
   genericsCount: number;
   pharmaciesCount: number;
   stockChecksCount: number;
+  discoveredBrandsCount?: number;
   specialistsCount: number;
   clinicsCount: number;
   caseSheetsCount: number;
+  unitTestSuitesCount?: number;
+  unitTestCasesCount?: number;
   primaryAiModel: string;
   aiCascadeModels: string[];
   syncedAt: string;
@@ -74,6 +78,7 @@ export interface DocsLiveMetrics {
 
 export interface DocsPortalRow {
   id: string;
+  version?: string;
   is_enabled: boolean;
   bypass_schedule: boolean;
   schedule_start: string;
@@ -104,7 +109,9 @@ export interface DocsAccessEvaluation {
   evaluatedAtIso: string;
 }
 
-export const DEFAULT_TEAM_NAME = 'The Huslers';
+export const DOCS_CONTENT_VERSION = 'v3.0-aibc2026';
+
+export const DEFAULT_TEAM_NAME = 'The Hustlers';
 
 export const DEFAULT_TEAM_MEMBERS: DocsTeamMember[] = [
   {
@@ -113,17 +120,48 @@ export const DEFAULT_TEAM_MEMBERS: DocsTeamMember[] = [
     role: 'Team Lead & Full-Stack AI Architect',
     email: 'fayekh7565@gmail.com',
     avatarUrl: '',
-    bio: 'Leads full-stack clinical systems architecture, Gemini 4 Hydrogen multimodal extraction pipelines, deterministic PostgreSQL safety verification, and product design.',
+    bio: 'Leads full-stack clinical systems architecture, multimodal Gemini extraction pipelines, deterministic PostgreSQL safety verification, PDPA 2026 analytics security, and product design.',
   },
   {
-    id: 'member-ashiqur',
-    fullName: 'Ashiqur Rahman',
-    role: 'Co-Builder & Product Systems Engineer',
-    email: 'ashiqurrahmansamin@gmail.com',
+    id: 'member-ali-abrar',
+    fullName: 'Ali Abrar Moin',
+    role: 'App Tester',
+    email: '',
     avatarUrl: '',
-    bio: 'Builds real-time neighborhood pharmacy radar workflows, nationwide specialist directory routing, offline IndexedDB resilience, and patient experience flows.',
+    bio: 'Leads QA, edge-case testing, clinical flow verification, and multi-device regression checks across Prescription Verification, Check-Up triage, Medicine Explorer, and Pharmacy Stock Radar.',
+  },
+  {
+    id: 'member-al-mubin',
+    fullName: 'Al Mubin',
+    role: 'Presentation',
+    email: '',
+    avatarUrl: '',
+    bio: 'Leads pitch delivery, demo storytelling, stakeholder communication, and live clinical walkthroughs for judges, clinicians, and pharmacy partners.',
   },
 ];
+
+/**
+ * Checks whether a persisted `public.docs_portal` row was created/saved at the current
+ * `DOCS_CONTENT_VERSION` (`v3.0-aibc2026`). Older v2.5 rows in Supabase automatically
+ * fall back to built-in v3.0 content and roster while preserving live schedule/PIN settings.
+ */
+export function isCurrentDocsPortalVersion(
+  raw?: Partial<DocsPortalRow> | null
+): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  if (raw.version === DOCS_CONTENT_VERSION) return true;
+  if (
+    Array.isArray(raw.versions) &&
+    raw.versions.some(
+      (v) =>
+        v?.version === DOCS_CONTENT_VERSION ||
+        v?.id === `ver-${DOCS_CONTENT_VERSION}`
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
   // =========================================================================
@@ -137,12 +175,12 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     subtitle:
       'High-volume 3-minute chamber visits, cursive prescriptions, and LASA dispensing errors across Bangladesh',
     summary:
-      'In Bangladesh, physicians often see 60–100+ outpatients per evening in 3-minute consultations. Patients leave with handwritten cursive prescriptions choosing from 24,000+ commercial brand names—creating severe verification and communication gaps at retail pharmacy counters.',
+      'In Bangladesh, physicians often see 60–100+ outpatients per evening in 3-minute consultations. Patients leave with handwritten cursive prescriptions spanning {{BRANDS_COUNT}} commercial brands—creating severe verification, contraindication, and last-mile access gaps at retail pharmacy counters.',
     bullets: [
-      'Look-Alike Sound-Alike (LASA) Dispensing Errors: Retail counters confuse cursive brand names such as Seclo 20mg (Omeprazole for gastric ulcer) with Secrin 2mg (Glimepiride for diabetes, causing life-threatening hypoglycemia).',
-      'Unchecked Lab & Comorbidity Contraindications: Potent NSAIDs like Rolac / Torad (Ketorolac 10mg) are dispensed to patients with elevated Serum Creatinine (CKD) or active asthma.',
-      'Off-Label Panic & Non-Adherence: Patients stop taking prescribed medicines like Tryptin 10mg (Amitriptyline prescribed for migraine prophylaxis) when they search online and read it is an antidepressant.',
-      'Zero Local Pharmacy Stock Visibility: Caregivers walk from counter to counter at night searching for urgent antibiotics or cardiac medicines without knowing which nearby pharmacy has stock.',
+      'Look-Alike Sound-Alike (LASA) Dispensing Errors: Retail counters confuse cursive brand names such as Seclo 20mg (Omeprazole / Esomeprazole family for gastric ulcer) with Secrin 2mg (Glimepiride for diabetes, causing dangerous hypoglycemia).',
+      'Unchecked Lab & Comorbidity Contraindications: Potent NSAIDs like Rolac / Torad (Ketorolac 10mg) are dispensed to patients with elevated Serum Creatinine (CKD), active peptic ulcer, or asthma when history is fragmented.',
+      'Off-Label Panic & Non-Adherence: Patients stop taking prescribed medicines like Tryptin 10mg (Amitriptyline prescribed for migraine prophylaxis) when they search online without clinical context.',
+      'Zero Local Pharmacy Stock Visibility: Caregivers walk from counter to counter at night searching for urgent medicines without knowing which open neighborhood pharmacy actually holds stock.',
     ],
     tags: ['Pitch Deck', 'Problem', 'LASA Safety', 'Bangladesh Healthcare'],
   },
@@ -152,16 +190,16 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'PITCH_DECK',
     title: '02. Solution',
     subtitle:
-      'NirnoyDx — The zero-cost clinical verification & pharmacy stock layer for patients in Bangladesh',
+      'NirnoyDx — PersonalMD clinical safety companion & real-time pharmacy stock network for Bangladesh',
     summary:
-      'NirnoyDx bridges patients, doctors, and neighborhood pharmacies across four connected workflows—turning cluttered symptoms and cursive prescriptions into verified clinical clarity.',
+      'NirnoyDx connects longitudinal family health history, adaptive multimodal verification, structured MBBS doctor handoff, and live neighborhood pharmacy ops in one bilingual (Bangla + English) platform.',
     bullets: [
-      'Step 1 — Unified Symptom, Photo & Lab Check-Up: Patients describe symptoms in Bangla or English and upload up to 5 photos (affected skin/eye area + lab reports) with an optional 8-second silent camera check.',
-      'Step 2 — 10-Second MBBS Doctor Case Sheet: Adaptive 3-round clinical interview compiles a structured 1-page medical case sheet (Presenting Complaints, HPI prose, Comorbidities, Medication Adherence, and Suggested Workup) that doctors can scan in 10 seconds.',
-      'Step 3 — Verified Specialist & Clinic Routing: Automatically routes patients to the right specialist and hospital chamber across all 8 Divisions and 64 Districts of Bangladesh.',
-      'Step 4 — Prescription Verification & Nearby Pharmacy Stock Radar: Cross-checks dispensed medicine strips against the doctor’s prescription, patient allergies, and lab biomarkers, then pings open pharmacies within 1–5 km.',
+      'Longitudinal Family Health Vault (IndexedDB): Multi-member family profiles stored privately on-device with a 1-tap Rahim Uddin (Sample Profile) loader and plain-language history attribution (usedProfileContext) on every clinical warning.',
+      'Adaptive Prescription & Strip Verifier (/): Supports full Rx + strip cross-checks (FULL_MATCH), prescription-only (RX_ONLY), strip-only (STRIPS_ONLY), and typed text-only (TEXT_ONLY) audits with server-enforced irrelevant-photo hard-stops and Bangla "ডাক্তারকে যা জিজ্ঞেস করবেন" questions.',
+      'Adaptive Check-Up & 10-Second MBBS Case Sheet (/triage): 3-round clinical history interview with zero-latency emergency red-flag short-circuits, printable/shareable HPI case sheets, and 8-Division / 64-District specialist routing.',
+      'Real-Time Pharmacy Stock Radar & Counter Ops (/medicines & Partner Mode): Multi-word tokenized medicine search, 30-minute patient stock holds over Supabase Realtime, expiry quarantine & MPO return buckets, DGDA antibiotic logging, and universal live demo shop NDX-DEMO.',
     ],
-    tags: ['Pitch Deck', 'Solution', '4-Step Workflow', 'Patient Safety'],
+    tags: ['Pitch Deck', 'Solution', 'PersonalMD', 'Patient Safety'],
     routeLink: {
       label: 'Launch Prescription Verifier',
       href: '/',
@@ -173,15 +211,15 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'PITCH_DECK',
     title: '03. Why Now',
     subtitle:
-      'Convergence of nationwide mobile adoption, DGDA digital indexing, and fast multimodal reasoning',
+      'Convergence of mobile adoption, deterministic DGDA-aligned indexing, and fast multimodal reasoning',
     summary:
-      'Three structural shifts make real-time clinical verification viable across Bangladesh today at zero cost to patients.',
+      'Three structural shifts make real-time prescription verification and longitudinal clinical safety viable across Bangladesh today at zero cost to patients.',
     bullets: [
-      'Mobile-First Healthcare Access: Over 130M+ mobile internet connections across urban and semi-urban Bangladesh allow patients and pharmacy counters to interact instantly via lightweight web and Android PWAs.',
-      'Multimodal Clinical Vision (Gemini 4 Hydrogen): New high-reasoning free-tier multimodal models can cross-reference left-margin clinical notes (C/C, O/E, Dx, Ix) to disambiguate messy right-column Rx handwriting.',
-      'Standardized Generic & Brand Mapping: Connecting 21,480+ commercial Bangladeshi brands to ~1,800 canonical generics enables deterministic generic-equivalence and price transparency.',
+      'Mobile-First Healthcare Access: High smartphone and mobile-data penetration across urban and semi-urban Bangladesh lets patients and independent pharmacy counters run lightweight web and Android PWAs with zero POS hardware.',
+      'Fast Multimodal Clinical Reasoning ({{PRIMARY_AI_MODEL}}): Resilient multi-tier Gemini flash cascades cross-reference left-margin clinical notes (C/C, O/E, Dx, Ix) to disambiguate cursive prescriptions under strict JSON response schemas.',
+      'Deterministic Generic & Brand Grounding: Mapping {{BRANDS_COUNT}} indexed Bangladeshi commercial brands to {{GENERICS_COUNT}} canonical generics prevents LLM hallucination on drug identities, strengths, and generic swaps.',
     ],
-    tags: ['Pitch Deck', 'Why Now', 'Gemini 4 Hydrogen', 'Mobile Health'],
+    tags: ['Pitch Deck', 'Why Now', 'Multimodal AI', 'Mobile Health'],
   },
   {
     id: 'pitch-demo',
@@ -189,14 +227,14 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'PITCH_DECK',
     title: '04. Product Demo & Core Workflows',
     subtitle:
-      'Four production workflows live today across Web and Android (Capacitor)',
+      'Production-ready bilingual workflows live today across Web and mobile',
     summary:
-      'Every module in NirnoyDx is live, bilingual (Bangla + English), and resilient to offline drops and low-end mobile cameras.',
+      'Every core workflow in NirnoyDx is live, bilingual (Bangla + English), grounded in Supabase PostgreSQL, and built for real-world clinical and pharmacy edge cases.',
     bullets: [
-      'Workflow 1 — Prescription & Strip Verifier (/): Upload up to 12 photos of prescriptions, dispensed medicine strips, and lab reports; receive instant Exact Match, Safe Generic Swap, Dosage Mismatch, or Contraindication alerts.',
-      'Workflow 2 — Adaptive Check-Up & Doctor Case Sheet (/triage): 3-round clinical history interview that generates a printable/image-exportable MBBS Doctor Case Sheet and QR/Share Code.',
-      'Workflow 3 — 21,480+ Medicine & Price Directory (/medicines): Phonetic and typo-tolerant search (handling K/C, S/C, J/G/Z confusions) with DGDA unit prices and verified same-generic alternatives.',
-      'Workflow 4 — Nearby Pharmacy Stock Radar & Partner Counter Mode: 1-tap stock ping to open pharmacies within 1–5 km and a 4-button counter console for pharmacists using pre-issued NDX-XXXX Partner IDs.',
+      'Workflow 1 — Adaptive Prescription & Strip Verifier (/): Accepts typed medicine lists (TEXT_ONLY) or up to 12 photos (FULL_MATCH, RX_ONLY, STRIPS_ONLY), blocks irrelevant photos (IRRELEVANT / WRONG_TAB_SYMPTOM), flags LASA/organ/lab conflicts with visible profile attribution, and renders Bangla "ডাক্তারকে যা জিজ্ঞেস করবেন".',
+      'Workflow 2 — Check-Up & MBBS Doctor Case Sheet (/triage): 3-round adaptive history interview with deterministic emergency red-flag short-circuits, saved-profile attribution pills, 1-page printable/PNG MBBS Case Sheet, and 8-Division / 64-District specialist routing.',
+      'Workflow 3 — Tokenized Medicine Explorer (/medicines): Multi-word tokenized search (e.g., Seclo 20, Sergel 20, Maxpro 20) across {{BRANDS_COUNT}} brands and {{GENERICS_COUNT}} generics with phonetic tolerance, AbortController race protection, atomic pagination, and same-generic price comparisons.',
+      'Workflow 4 — Live Pharmacy Stock Radar & Partner Counter Ops: Real-time 30-minute stock holds over Supabase Realtime, dosage-form TTL decay presets, expiry quarantine & MPO return buckets, antibiotic sales logging, and universal live demo pharmacy NDX-DEMO ("Live Demo · Nationwide").',
     ],
     tags: ['Pitch Deck', 'Product Demo', 'Live Workflows'],
     routeLink: {
@@ -210,13 +248,13 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'PITCH_DECK',
     title: '05. Market Opportunity',
     subtitle:
-      'Serving millions of daily outpatient visits and retail medicine transactions across 8 divisions',
+      'Addressing high out-of-pocket outpatient medication spend across Bangladesh and South/Southeast Asia',
     summary:
-      'Bangladesh represents one of the highest out-of-pocket retail pharmaceutical markets in South Asia, with over 70% of healthcare expenditure spent directly on medicines and diagnostics.',
+      'Bangladesh has one of the highest out-of-pocket retail pharmaceutical shares in South Asia, with independent neighborhood counters acting as the everyday healthcare touchpoint for households.',
     bullets: [
-      '150,000+ Retail Pharmacies: Neighborhood medicine counters serve as the primary healthcare touchpoint across all 64 districts of Bangladesh.',
-      'Millions of Daily Prescriptions: Outpatient chambers in medical college hubs (Dhaka, Rajshahi, Chattogram, Sylhet, Khulna, Rangpur, Barishal, Mymensingh) generate millions of handwritten prescriptions every week.',
-      'Family Caregiver Adoption: A single household account manages safety profiles for children, adults, and elderly parents with chronic kidney, cardiac, diabetes, or asthma conditions.',
+      'Independent Retail Pharmacies: Neighborhood medicine counters across all 64 districts operate largely on paper challans and manual recall without affordable clinical safety or inventory software.',
+      'High-Frequency Outpatient Prescriptions: Medical college hubs (Dhaka, Rajshahi, Chattogram, Sylhet, Khulna, Rangpur, Barishal, Mymensingh) generate dense daily prescription volume with repeated family refills.',
+      'Multi-Member Family Adoption: One household vault tracks children, expectant mothers, and elderly parents with chronic kidney, cardiac, diabetes, or asthma profiles—driving repeat retention across every refill.',
     ],
     tags: ['Pitch Deck', 'Market Size', '8 Divisions', 'Retail Pharmacy'],
   },
@@ -224,34 +262,35 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     id: 'pitch-business-model',
     code: '06',
     category: 'PITCH_DECK',
-    title: '06. Business Model',
+    title: '06. Business Model (Illustrative Scenario)',
     subtitle:
-      '100% free for patients; B2B SaaS and verified visibility tier for pharmacies & diagnostic clinics',
+      'Free forever for patients; illustrative B2B SaaS, referral coordination, and de-identified insights model ($0 realized revenue today)',
     summary:
-      'Patient safety verification and symptom preparation remain permanently free, driving high organic patient volume that powers B2B pharmacy and clinic subscriptions.',
+      'NirnoyDx is currently a pre-commercial prototype ($0 realized revenue). Our illustrative commercial model keeps patient safety permanently free while monetizing pharmacy operations, diagnostic/clinic coordination, and k-anonymized supply insights.',
     bullets: [
-      'Patient Layer (Free Forever): Zero-cost prescription verification, MBBS case sheet generation, medicine price lookup, and nearby stock pings.',
-      'Partner Pharmacy Tier (B2B SaaS): Verified neighborhood pharmacies subscribe for priority placement in high-intent 1–5 km patient stock pings, analytics on local demand, and automated stock TTL management.',
-      'Diagnostic & Chamber Integration: Featured chamber scheduling, verified clinic directory badges, and digital intake sheet handoff for private diagnostic centers.',
+      'Patient Layer (Free Forever): Zero-cost prescription verification, longitudinal family vault, MBBS case sheets, medicine price lookup, and 30-minute pharmacy stock holds (< $0.08/family/yr estimated compute).',
+      'Illustrative Stream 1 — Pharmacy Partner SaaS: Entry tier modeled at ৳500/mo (~$4.20/mo in BD) for zero-hardware counter ops (Challan OCR, expiry & MPO return tracking, DGDA antibiotic log, live stock radar visibility).',
+      'Illustrative Stream 2 — Diagnostic & Clinic Handoff Coordination: Referral coordination fees with private diagnostic centers and specialist chambers integrated with structured Doctor Case Sheets.',
+      'Illustrative Stream 3 — De-Identified Enterprise Insights: Strictly k-anonymized (k >= 20, zero PII, PDPA 2026 aligned) regional syndromic and stock-out analytics feeds for institutional planners.',
     ],
-    tags: ['Pitch Deck', 'Business Model', 'B2B SaaS', 'Zero-Cost Patient Layer'],
+    tags: ['Pitch Deck', 'Business Model', 'Illustrative Economics'],
   },
   {
     id: 'pitch-traction',
     code: '07',
     category: 'PITCH_DECK',
-    title: '07. Traction (Live-Synced)',
+    title: '07. Current Stage & Live Telemetry',
     subtitle:
-      'Continuously synced production database metrics from Supabase PostgreSQL',
+      'Honest separation between live production systems, verified synthetic benchmarks, and seeded demo fixtures',
     summary:
-      'NirnoyDx is backed by a live production dataset covering Bangladesh’s pharmaceutical catalog, specialist chambers, and partner pharmacy radar nodes.',
+      'NirnoyDx is a working pre-commercial prototype backed by a live Supabase PostgreSQL pharmaceutical catalog, real-time pharmacy operations, and an automated 20-case synthetic evaluation suite.',
     bullets: [
-      '21,480+ Indexed Bangladeshi Commercial Brands mapped to ~1,800 canonical generic monographs with structured renal, hepatic, asthma, and pregnancy safety flags.',
-      'All 8 Divisions & 64 Districts covered for specialist physician and hospital routing with multi-step fallback resilience.',
-      'Live Pre-Issued Partner Pharmacies (NDX-XXXX) with real-time Supabase Postgres Changes + 15s hybrid polling and Adaptive Anti-Spam TTL caching.',
-      '53+ Automated Deterministic Unit Tests covering clinical audit rules, phonetic drug matching, Haversine radar math, and 3.2 MB media preprocessing guards.',
+      'Live Supabase Catalog: {{BRANDS_COUNT}} indexed Bangladeshi commercial brands mapped to {{GENERICS_COUNT}} canonical generic monographs with structured renal, hepatic, asthma, and pregnancy safety flags.',
+      'Automated PersonalMD Synthetic Benchmark: 20/20 (100%) passing across History Recall, Contraindication & ADR Safety, Emergency Escalation, and Drug Catalog Grounding (synthetic prototype test cases only — not clinical validation).',
+      'Operational Partner & Analytics Stack: Live Pharmacy Partner Mode with 30-minute Realtime holds, universal live demo pharmacy NDX-DEMO ("Live Demo · Nationwide"), and PDPA 2026 /insights pipeline with k >= 20 suppression.',
+      'Pre-Commercial Transparency: $0 realized revenue and no formal clinical validation or regulatory approval yet; next milestone is BMDC clinician-reviewed accuracy testing and a 20+ pharmacy pilot in Rajshahi.',
     ],
-    tags: ['Pitch Deck', 'Traction', 'Supabase Live Metrics'],
+    tags: ['Pitch Deck', 'Traction', 'Live Telemetry', 'Honest Stage'],
   },
   {
     id: 'pitch-competition',
@@ -259,13 +298,14 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'PITCH_DECK',
     title: '08. Competition',
     subtitle:
-      'Why static drug indexes, telemedicine apps, and delivery e-pharmacies miss the chamber-to-counter gap',
+      'Why static drug indexes, generic AI chatbots, telemedicine apps, and desktop POS tools miss the chamber-to-counter gap',
     summary:
-      'Existing health tools in Bangladesh operate in isolated silos and fail to verify what happens between the doctor’s pen and the pharmacist’s shelf.',
+      'Existing tools operate in isolated silos and fail to carry longitudinal family history from symptom triage through prescription dispensing and nearby pharmacy fulfillment.',
     bullets: [
-      'Static Medicine Index Apps (e.g., MedEx / DIMS): Built for doctors/students to look up exact spellings; have zero prescription camera vision, zero LASA strip cross-checking, and no patient comorbidity alerts.',
-      'Telemedicine Apps: Attempt to replace in-person specialist visits with video calls, whereas 95%+ of Bangladeshi patients prefer visiting trusted local chamber specialists—NirnoyDx prepares a 10-second MBBS Case Sheet for that exact visit.',
-      'Delivery E-Pharmacies: Require 12–48 hours for courier delivery in major cities; when a child has a 103°F fever at 10 PM, families need immediate stock confirmation at an open pharmacy within 1 km.',
+      'Static Medicine Directories (e.g., MedEx): Useful for manual spelling lookup, but offer zero multimodal prescription/strip verification, no longitudinal family vault, and no live nearby pharmacy inventory.',
+      'Generic AI Chatbots: Session-bound with no structured family profile, no deterministic {{BRANDS_COUNT}}-brand BD catalog grounding, and high hallucination risk on LASA drug names.',
+      'Telemedicine & Courier E-Pharmacies: Focus on remote video calls or 12–48h courier delivery, whereas Bangladeshi families predominantly visit local specialist chambers and need immediate local stock confirmation.',
+      'Desktop Pharmacy POS Software: Requires PC hardware, barcode scanners, and licenses while offering zero patient-facing stock radar or dispensing safety audits.',
     ],
     tags: ['Pitch Deck', 'Competition', 'Market Positioning'],
   },
@@ -275,14 +315,14 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'PITCH_DECK',
     title: '09. Unique Advantage',
     subtitle:
-      'Clinical-Prior Vision Decoding + Deterministic pg_trgm Safety + Anti-Spam Pharmacy TTL Cache',
+      'Clinical-Prior Vision + Deterministic Catalog Grounding + Visible Profile Attribution + Zero-Hardware Pharmacy Ops',
     summary:
-      'NirnoyDx combines probabilistic multimodal vision with strict, zero-hallucination deterministic database verification.',
+      'NirnoyDx pairs multimodal AI with deterministic database verification, strict safety short-circuits, and local-first privacy.',
     bullets: [
-      'Left-Margin Clinical-Prior OCR: Reads the physician’s left-column notes (C/C, O/E, Dx, Ix) first to constrain right-column Rx cursive decoding—preventing dangerous LASA misreads.',
-      'Self-Healing Foil Generic Loop: When a brand-new Bangladeshi strip is not yet in the brand table, NirnoyDx reads the generic molecule printed on the foil, verifies safety against the canonical generic monograph, and logs the brand to discovered_brands.',
-      'Phonetic & Typo-Tolerant Search Engine: Handles Bangladeshi pronunciation confusions (K/C like Seklo→Seclo, S/C like Sef-3→Cef-3, G/J/Z like Serjel→Sergel, X/KS like Makspro→Maxpro).',
-      'Adaptive Anti-Spam TTL Cache: Protects busy pharmacists by caching Enough Stock for 6 hours, Low Stock for 25 minutes, and Out of Stock for 8 hours—answering repeat patient pings in 0ms without interrupting the counter.',
+      'Left-Margin Clinical-Prior OCR & Relevance Gate: Inspects clinical notes (C/C, O/E, Dx, Ix) to disambiguate cursive Rx names while hard-stopping irrelevant uploads (IRRELEVANT / WRONG_TAB_SYMPTOM) before hallucinating advice.',
+      'Deterministic Grounding & Self-Healing Foil Loop: Matches multi-word queries and extracted strips against {{BRANDS_COUNT}} Supabase brands via pg_trgm, or verifies unlisted strips via their printed foil generic molecule and logs to discovered_brands.',
+      'Visible Saved-Profile Attribution: Plain-language usedProfileContext badges explicitly show patients and doctors which saved allergies, labs, or comorbidities triggered a specific warning.',
+      'Zero-Hardware Counter Ops & Adaptive TTL Decay: Dosage-form TTL presets and 30-minute Realtime stock holds let busy independent pharmacies respond in 1 tap from any mobile browser.',
     ],
     tags: ['Pitch Deck', 'Unique Advantage', 'Defensibility', 'pg_trgm'],
   },
@@ -292,30 +332,31 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'PITCH_DECK',
     title: '10. Go-To-Market Strategy',
     subtitle:
-      'Medical college hub rollout (Rajshahi & Dhaka) via pre-issued Partner IDs and printable doctor case sheets',
+      'Medical college hub pilot rollout via pre-issued Partner IDs and patient-carried MBBS Doctor Case Sheets',
     summary:
-      'Our distribution loop grows organically through two high-frequency physical artifacts: pre-issued pharmacy counter cards and patient-carried MBBS Case Sheets.',
+      'Our distribution strategy starts with dense 1 km² medical-hub clusters where patients, specialist chambers, and independent pharmacies sit within walking distance.',
     bullets: [
-      'Phase 1 — Medical College Hospital Hubs: Onboard dense clusters of retail pharmacies around Rajshahi Medical College (Laxmipur / Shaheb Bazar) and Dhaka (Dhanmondi / Shahbagh) using zero-signup pre-issued Partner IDs (NDX-1001+ + 6-digit PIN).',
-      'Viral Doctor Chamber Loop: Patients bring printed or phone-screen NirnoyDx MBBS Case Sheets into consultations—doctors see structured HPI and vitals in 10 seconds and recommend the app to subsequent patients.',
-      'Zero-Friction Pharmacist Onboarding: Pharmacists log in with their pre-issued ID, tap "Set Shop GPS Location" once, and answer patient pings with a single tap.',
+      'Phase 1 — Medical Hub Pilot (Laxmipur, Rajshahi & Dhaka): Onboard 20+ independent retail pharmacies around major medical college hospital gates using zero-signup pre-issued Partner IDs (NDX-XXXX + PIN).',
+      'Clinician Handoff Loop: Patients bring structured 1-page MBBS Doctor Case Sheets into 3-minute outpatient visits; doctors review chronological HPI and saved allergies in 10 seconds.',
+      'Zero-Hardware Counter Retention: Pharmacists use Challan OCR, expiry quarantine & MPO return buckets, and DGDA antibiotic logging daily—keeping stock signals fresh for nearby patients.',
     ],
-    tags: ['Pitch Deck', 'Go-To-Market', 'Rajshahi & Dhaka', 'Partner Network'],
+    tags: ['Pitch Deck', 'Go-To-Market', 'Pilot Strategy', 'Partner Network'],
   },
   {
     id: 'pitch-team',
     code: '11',
     category: 'PITCH_DECK',
-    title: '11. Team — The Huslers',
+    title: '11. Team — The Hustlers',
     subtitle:
-      'Engineers building clinical-grade healthcare infrastructure for Bangladesh',
+      'Full-stack AI engineering, clinical flow QA, and stakeholder storytelling for Bangladesh healthcare',
     summary:
-      'Built by The Huslers—combining full-stack AI systems architecture, deterministic clinical safety engineering, and real-time geospatial product design.',
+      'Built by The Hustlers—combining full-stack clinical AI systems architecture, rigorous end-to-end edge-case QA, and clear product storytelling.',
     bullets: [
       'Md. Azmayeen Fayekh — Team Lead & Full-Stack AI Architect (fayekh7565@gmail.com)',
-      'Ashiqur Rahman — Co-Builder & Product Systems Engineer (ashiqurrahmansamin@gmail.com)',
+      'Ali Abrar Moin — App Tester (QA, edge-case testing, clinical flow verification)',
+      'Al Mubin — Presentation (Pitch delivery, demo storytelling, stakeholder communication)',
     ],
-    tags: ['Pitch Deck', 'Team', 'The Huslers'],
+    tags: ['Pitch Deck', 'Team', 'The Hustlers'],
   },
   {
     id: 'pitch-vision',
@@ -323,13 +364,13 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'PITCH_DECK',
     title: '12. Vision',
     subtitle:
-      'The standard clinical safety and medicine access layer across Bangladesh',
+      'The trusted personal clinical safety and last-mile medicine access layer for South Asia',
     summary:
-      'Our long-term vision is to eliminate preventable medication errors and connect every household, doctor’s chamber, and neighborhood pharmacy in Bangladesh on one trusted, zero-cost safety network.',
+      'Our vision is to eliminate preventable dispensing errors and fragmented health history across households, chambers, and neighborhood pharmacies—starting in Bangladesh.',
     bullets: [
-      'Zero Preventable Dispensing Errors: Every prescription and dispensed strip verified for generic accuracy, dosage schedule (1+0+1), and organ safety before the first tablet is swallowed.',
-      'Prepared Consultations Everywhere: Every 3-minute outpatient visit starts with a clear, structured MBBS Case Sheet so doctors spend time healing rather than decoding.',
-      'Connected Neighborhood Pharmacies: Instant stock transparency across all 64 districts without waiting days for courier delivery.',
+      'Zero Preventable Dispensing Errors: Every handwritten prescription, strip, or typed regimen verified for generic identity, dosage schedule (1+0+1), and personal organ/allergy safety before the first dose.',
+      'Longitudinal Memory Owned by the Family: Private on-device family records that travel cleanly into every 3-minute outpatient consultation via structured MBBS Case Sheets.',
+      'Connected Neighborhood Pharmacies: Real-time local stock visibility and zero-hardware counter operations across all 64 districts.',
     ],
     tags: ['Pitch Deck', 'Vision', 'Future of Healthcare'],
   },
@@ -343,16 +384,16 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'TECH_DOCS',
     title: 'B. Product Overview',
     subtitle:
-      'Target user personas and end-to-end clinical & dispensing use cases',
+      'Target user personas and PersonalMD (Challenge 1.3) end-to-end clinical & dispensing workflows',
     summary:
-      'NirnoyDx is architected for four interconnected stakeholders in the Bangladeshi outpatient ecosystem, ensuring zero technical jargon on patient screens and clinical precision on physician outputs.',
+      'NirnoyDx serves patients, family caregivers, chamber physicians, and independent pharmacists with plain-language bilingual UX and deterministic clinical safety checks.',
     bullets: [
-      'Patients & Chronic Care Users: Verify dispensed pharmacy strips against handwritten prescriptions, check plain-language Bangla/English dosing schedules (১+০+১ খাবার আগে/পরে), and screen symptoms before chamber visits.',
-      'Family Caregivers: Maintain multi-member safety profiles (children, pregnant mothers, elderly parents with CKD, hypertension, diabetes, or drug allergies) stored privately on-device.',
-      'Chamber Physicians (MBBS / FCPS / MD): Receive a standardized 1-page clinical case sheet with chronological Presenting Complaints, MBBS HPI prose, positive/negative system review, and drug allergy history.',
-      'Neighborhood Pharmacists: Use Partner Counter Mode (NDX-XXXX) to respond to nearby patient medicine requests in 1 tap (Enough Stock, Low Stock, Out of Stock, or Same-Generic Alternative) with a Mistake Undo safeguard.',
+      'Patients & Caregivers: Maintain multi-member longitudinal family profiles in local IndexedDB (or explore immediately via the 1-tap Rahim Uddin Sample Profile), verify prescriptions/strips/typed regimens with Bangla "ডাক্তারকে যা জিজ্ঞেস করবেন" guidance, and check symptoms.',
+      'Chamber Physicians (MBBS / FCPS / MD): Scan a structured 1-page MBBS Case Sheet with chronological Presenting Complaints, HPI prose, attributed family profile history, and suggested workup in 10 seconds.',
+      'Independent Pharmacists: Operate zero-hardware Partner Counter Mode (NDX-XXXX, plus nationwide demo NDX-DEMO) for 30-minute Realtime stock holds, dosage-form TTL decay, expiry quarantine & MPO return buckets, and DGDA antibiotic sales logs.',
+      'Public Health & Supply Analysts (/insights): Inspect de-identified, k-anonymized (k >= 20) symptom and stock-out signals gated by EARS C2 local health notices and PDPA 2026 controls.',
     ],
-    tags: ['Tech Docs', 'Product Overview', 'User Personas'],
+    tags: ['Tech Docs', 'Product Overview', 'PersonalMD', 'User Personas'],
   },
   {
     id: 'doc-c-matrix',
@@ -360,14 +401,14 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'TECH_DOCS',
     title: 'C. Feature Matrix',
     subtitle:
-      'Live production status across all core NirnoyDx clinical and geospatial subsystems',
+      'Live production status across all core NirnoyDx clinical, pharmacy ops, and privacy subsystems',
     summary:
-      'All four core pillars and supporting resilience layers are deployed and verified in production.',
+      'All core PersonalMD workflows, pharmacy counter operations, and PDPA 2026 analytics pipelines are live and verified.',
     bullets: [
-      'Prescription & Medicine Strip Verifier (/): Live — Up to 12 photos, 5ms Canvas quality pre-check, LASA detection, organ contraindication audit, cut-strip "Needs Confirmation" safeguard.',
-      'Unified Check-Up & MBBS Case Sheet Engine (/triage): Live — Symptom text/voice + up to 5 photos + conditional 8s silent video check, 3-round hard cap, emergency red-flag short-circuit, PDF/PNG/Share Code export.',
-      'Nationwide Doctor & Clinic Directory (/triage & /api/doctor-bangladesh): Active — All 8 Divisions & 64 Districts, multi-step specialty/city fallback cascade, OSM Overpass coordinates, GPS denial graceful fallback.',
-      'Nearby Pharmacy Stock Radar (/medicines & /api/pharmacy-radar): Live — Auto-expanding radius (1 km → 3 km → 5 km), 3-minute no-reply direct call fallback, Supabase Realtime + 15s hybrid polling, Adaptive Anti-Spam TTL cache.',
+      'Adaptive Prescription & Strip Verifier (/): Live — FULL_MATCH, RX_ONLY, STRIPS_ONLY, and TEXT_ONLY modes, server-enforced IRRELEVANT / WRONG_TAB_SYMPTOM hard-stop, LASA & lab/allergy checks with visible profile attribution, and Bangla "ডাক্তারকে যা জিজ্ঞেস করবেন".',
+      'Check-Up & MBBS Case Sheet Engine (/triage): Live — 3-round adaptive history interview, zero-latency emergency red-flag short-circuit, usedProfileContext attribution pills, PDF/PNG/Code Case Sheet export, and 8-Division / 64-District specialist routing.',
+      'Tokenized Medicine Explorer & Stock Radar (/medicines): Live — Multi-word tokenized search (Seclo 20, Sergel 20, Maxpro 20) with AbortController and atomic pagination, 30-minute Realtime holds, and universal demo pharmacy NDX-DEMO ("Live Demo · Nationwide").',
+      'Pharmacy Partner Mode & PDPA /insights (/profiles?mode=partner & /insights): Live — Challan OCR, expiry quarantine & MPO return buckets, antibiotic log, unexposed private_analytics schema, HMAC-SHA256 HttpOnly sessions, and k >= 20 suppression.',
     ],
     tags: ['Tech Docs', 'Feature Matrix', 'System Status'],
   },
@@ -377,14 +418,14 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'TECH_DOCS',
     title: 'D. System Architecture',
     subtitle:
-      'End-to-end layered architecture from browser Canvas & IndexedDB to Gemini 4 Hydrogen and Supabase PostgreSQL',
+      'Local-first IndexedDB client, stateless Next.js API routes, resilient Gemini cascade, and hardened Supabase PostgreSQL',
     summary:
-      'NirnoyDx uses a local-first client layer paired with stateless Next.js API routes, a 5-tier Gemini model rotation cascade, and a deterministic Supabase PostgreSQL verification layer.',
+      'NirnoyDx combines a private on-device client vault with server-side multimodal orchestration, deterministic drug catalog RPCs, Supabase Realtime stock holds, and an isolated private_analytics schema.',
     bullets: [
-      'Client Layer (Next.js App Router + React 19): Runs 5ms HTML5 Canvas Laplacian blur & glare detection, 1024px WebP compression (< 3.2 MB payload guard), and IndexedDB offline vault (nirnoydx_offline_db).',
-      'API Gateway Layer (Next.js Route Handlers): Stateless endpoints (/api/verify, /api/clinical-triage, /api/medicines, /api/doctor-bangladesh, /api/pharmacy-radar, /api/docs) with strict payload and schema validation.',
-      'Multimodal AI & Enrichment Layer: Gemini 4 Hydrogen primary model with automatic 5-tier free model fallback, paired with live doctorbangladesh.com HTML parsing and OpenStreetMap Overpass geocoding.',
-      'Deterministic Data & Realtime Layer (Supabase PostgreSQL): 21,480+ brands, ~1,800 generics, pg_trgm trigram RPC (match_bd_medicine), SECURITY DEFINER pharmacy RPCs, and Supabase Realtime postgres_changes.',
+      'Client Layer (Next.js App Router + React 19): Runs 5ms HTML5 Canvas Laplacian sharpness & glare checks, 1024px WebP compression (< 3.2 MB payload guard), AbortController-protected medicine search, and local IndexedDB family vault (nirnoydx_offline_db).',
+      'API Gateway Layer (Next.js Route Handlers): Stateless routes (/api/verify, /api/clinical-triage, /api/medicines, /api/doctor-bangladesh, /api/pharmacy-radar, /api/pharmacy-ops, /api/insights, /api/docs) with strict schema validation and per-attempt failover timeouts.',
+      'Multimodal AI & Enrichment Layer: Primary {{PRIMARY_AI_MODEL}} with automatic multi-tier Gemini cascade and 18s per-model failover guard, paired with live doctorbangladesh.com parsing and OpenStreetMap Overpass geocoding.',
+      'Deterministic Data, Realtime & Private Analytics (Supabase PostgreSQL): {{BRANDS_COUNT}} brands, {{GENERICS_COUNT}} generics, pg_trgm RPCs, Realtime 30-min stock holds, and unexposed private_analytics schema accessed strictly through SECURITY DEFINER RPCs with SET search_path = "".',
     ],
     tags: ['Tech Docs', 'Architecture', 'Diagram'],
   },
@@ -394,15 +435,15 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'TECH_DOCS',
     title: 'E. Clinical & Dispensing Data Flow',
     subtitle:
-      'Deterministic 5-stage pipeline from raw patient upload to verified clinical output',
+      'Deterministic 5-stage pipeline from raw patient input to attributed clinical guidance',
     summary:
-      'Every patient interaction passes through five sequential validation gates so probabilistic AI extraction is always anchored by deterministic medical rules.',
+      'Every submission passes through strict relevance, grounding, and profile-attribution gates so AI outputs remain bounded by deterministic rules.',
     bullets: [
-      'Stage 1 — Client Pre-Check (5ms): Validates image sharpness (Laplacian variance >= 75), lighting (mean luminance >= 42), and foil glare before compressing to 1024px WebP under the 3.2 MB payload ceiling.',
-      'Stage 2 — Clinical-Prior Multimodal Extraction: Gemini 4 Hydrogen extracts left-margin clinical notes (C/C, O/E, Dx, Ix), right-column Rx medicines, dispensed strip text, and lab biomarkers under a strict JSON responseSchema.',
-      'Stage 3 — Deterministic Database Resolution: Resolves extracted brands against 21,480+ Supabase brands via pg_trgm similarity and phonetic normalization, or triggers the Self-Healing Foil Generic loop.',
-      'Stage 4 — Safety & Contraindication Engine: Cross-checks resolved generic safety_rules (renal, hepatic, asthma, pregnancy, max daily dose) against the active patient profile and extracted lab values (e.g., Serum Creatinine, SGPT).',
-      'Stage 5 — Actionable Output & Sync: Renders the color-coded Verdict Dashboard or 1-page MBBS Doctor Case Sheet, persists to local IndexedDB, and enables 1-tap Nearby Pharmacy Stock Radar pings.',
+      'Stage 1 — Client Pre-Check & Input Normalization (5ms): Validates image sharpness (Laplacian >= 75), lighting, and glare, compresses to 1024px WebP (< 3.2 MB), or routes text-only medicine queries directly to TEXT_ONLY verification.',
+      'Stage 2 — Relevance Gate & Clinical-Prior Extraction ({{PRIMARY_AI_MODEL}}): Hard-stops non-medical uploads (IRRELEVANT) or symptom-only queries on the Verifier tab (WRONG_TAB_SYMPTOM); otherwise extracts C/C, Dx, Rx, and strips under strict JSON responseSchema.',
+      'Stage 3 — Deterministic Catalog Resolution: Matches extracted or typed medicines against {{BRANDS_COUNT}} Supabase brands via multi-word tokenized / pg_trgm search or resolves unlisted strips through the Self-Healing Foil Generic loop.',
+      'Stage 4 — Longitudinal Profile & Safety Audit: Cross-checks resolved generic safety_rules (renal, hepatic, asthma, pregnancy, allergy) against the active IndexedDB family profile and emits explicit usedProfileContext attribution tags.',
+      'Stage 5 — Bilingual Verdict, Handoff & Realtime Stock Hold: Renders adaptive verdicts (hiding unused strip-comparison cards when not FULL_MATCH), Bangla doctor questions, 1-page MBBS Case Sheets, and 30-minute pharmacy stock holds.',
     ],
     tags: ['Tech Docs', 'Data Flow', 'Pipeline'],
   },
@@ -412,17 +453,17 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'TECH_DOCS',
     title: 'F. Technology Stack',
     subtitle:
-      'Production-grade, zero-cost full-stack architecture built for speed and reliability in Bangladesh',
+      'Zero-cost, high-reliability web & mobile architecture built for Bangladesh network conditions',
     summary:
-      'Every dependency in NirnoyDx is selected to maximize clinical reliability, mobile performance on budget Android devices, and zero-cost scalability.',
+      'Every package and infrastructure layer is chosen for fast mobile rendering, deterministic safety, and seamless Vercel + Supabase deployment.',
     bullets: [
-      'Frontend Framework: Next.js (App Router), React 19, TypeScript 5.9, Tailwind CSS v4 (@tailwindcss/postcss), Framer Motion / Motion for 60fps compositor animations, Lucide React icons.',
-      'Typography & Localization: Bilingual typography pairing Latin geometric sans with Nikosh Bangla Web Font (size-adjust: 112% and tabular-nums on all numeric metrics).',
-      'AI & Multimodal SDK: Official @google/genai SDK with centralized generateWithFallback helper (gemini-4-hydrogen → gemini-3.8-flash → gemini-3.6-flash → gemini-3.5-flash-lite → gemini-3.1-flash-lite).',
-      'Database & Realtime Backend: Supabase (@supabase/supabase-js) PostgreSQL with pg_trgm extension, Row-Level Security (RLS), SECURITY DEFINER RPCs, and Supabase Realtime WebSockets.',
-      'Geospatial & Offline Storage: Leaflet + OpenStreetMap tiles & Overpass API for Bangladesh hospital/pharmacy mapping; native browser IndexedDB + sessionStorage for offline persistence.',
+      'Frontend Framework: Next.js App Router, React 19, TypeScript, Tailwind CSS v4 (@tailwindcss/postcss), Motion / Framer Motion, Lucide React icons, and programmatic jsPDF multi-page export.',
+      'Bilingual Typography: Poppins for English paired with Nikosh Bangla Web Font (size-adjust: 112%, tabular-nums enforced on all clinical and database numbers).',
+      'AI & Multimodal SDK: Official @google/genai SDK with centralized multi-tier model rotation ({{PRIMARY_AI_MODEL}} primary) and strict per-attempt timeout failover.',
+      'Database & Realtime Backend: Supabase (@supabase/supabase-js) PostgreSQL with pg_trgm trigram indexing, Row-Level Security, SECURITY DEFINER RPCs (SET search_path = ""), private_analytics schema, and Supabase Realtime.',
+      'Geospatial & Local Privacy: Leaflet + OpenStreetMap tiles & Overpass API for pharmacy/clinic mapping (excluding distant universal demo pins from fitBounds), plus native browser IndexedDB for private family records.',
     ],
-    tags: ['Tech Docs', 'Tech Stack', 'Next.js', 'Supabase', 'Gemini 4 Hydrogen'],
+    tags: ['Tech Docs', 'Tech Stack', 'Next.js', 'Supabase'],
   },
   {
     id: 'doc-g-api',
@@ -432,14 +473,14 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     subtitle:
       'Structured REST & RPC endpoint reference for all NirnoyDx backend services',
     summary:
-      'All server-side routes enforce JSON schema validation, graceful offline/fallback degradation, and strict credential redaction.',
+      'All server-side routes enforce strict JSON schemas, server-only credential isolation, cache-control headers, and graceful fallback behavior.',
     bullets: [
-      'POST /api/verify — Multimodal prescription, medicine strip, and lab report verification against patient profile and 21,480+ BD medicine catalog.',
-      'POST /api/clinical-triage — Adaptive 3-round clinical history interview, emergency red-flag short-circuit, and MBBS Doctor Case Sheet generator.',
-      'GET /api/medicines — Paginated, phonetic & typo-tolerant medicine explorer with category filters, pg_trgm RPC matching, and same-generic alternatives.',
+      'POST /api/verify — Adaptive prescription, strip, lab, and text-only verification (FULL_MATCH | RX_ONLY | STRIPS_ONLY | TEXT_ONLY | IRRELEVANT | WRONG_TAB_SYMPTOM) grounded in {{BRANDS_COUNT}} BD brands.',
+      'POST /api/clinical-triage — Adaptive 3-round MBBS history interview with maxDuration = 120, 18s per-model failover, zero-latency red-flag short-circuits, and usedProfileContext attribution.',
+      'GET /api/medicines — Multi-word tokenized & phonetic medicine search (Seclo 20, Sergel 20, Maxpro 20) with unified exact count, Cache-Control: no-store, and atomic offset pagination.',
       'GET /api/doctor-bangladesh — Live specialist & hospital chamber discovery across all 8 Divisions and 64 Districts with multi-step fallback cascade.',
-      'GET & POST /api/pharmacy-radar — Haversine nearby pharmacy stock radar (1 km → 3 km → 5 km auto-expansion), patient stock ping, and Partner PIN authentication.',
-      'GET & POST /api/docs — Public schedule/access evaluation, live Supabase table row counters, and Admin PIN–protected portal management.',
+      'GET & POST /api/pharmacy-radar + /api/pharmacy-ops — Nearby stock radar (including is_universal_demo nationwide NDX-DEMO bypass), 30-min Realtime stock holds, dosage-form TTL decay, expiry/MPO buckets, and DGDA antibiotic logs.',
+      'GET & POST /api/insights + /api/docs — PDPA 2026 k-anonymized analytics (HMAC-SHA256 HttpOnly cookie auth) and versioned /docs telemetry, benchmark loader, and Admin PIN controls.',
     ],
     tags: ['Tech Docs', 'API Reference', 'REST Endpoints'],
   },
@@ -449,14 +490,14 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'TECH_DOCS',
     title: 'H. Data Layer & Self-Healing Catalog',
     subtitle:
-      '21,480+ DGDA-aligned brands, ~1,800 generics, self-healing foil loop, and local-first IndexedDB privacy',
+      '{{BRANDS_COUNT}} indexed BD brands, {{GENERICS_COUNT}} canonical generics, self-healing foil loop, and local-first IndexedDB vault',
     summary:
-      'NirnoyDx separates public clinical reference data (stored in Supabase PostgreSQL) from private family health records (stored locally in on-device IndexedDB).',
+      'NirnoyDx separates public clinical reference catalogs (Supabase PostgreSQL) from private household health histories (on-device IndexedDB) and de-identified population signals (private_analytics).',
     bullets: [
-      'Canonical Generics Table (generics): ~1,800 active pharmaceutical ingredients with structured indication, dosage, contraindications, side effects, off-label uses, and deterministic safety_rules JSONB.',
-      'Commercial Brands Table (brands): 21,480+ Bangladeshi brand entries linked via generic_id with normalized dosage strengths (500mg, 5mg+20mg), dosage forms, manufacturers, and DGDA unit pricing.',
-      'Self-Healing Foil Layer (discovered_brands): Automatically captures newly launched commercial brands from physical strip packaging by resolving their printed generic molecule and logging the brand for catalog enrichment.',
-      'Local-First Patient Privacy (nirnoydx_offline_db): Family profiles, chronic conditions, allergies, and past verification reports are stored in browser IndexedDB (capped at 50 recent verdicts) alongside 30+ pre-seeded emergency medicines.',
+      'Canonical Generics Table (generics): {{GENERICS_COUNT}} active pharmaceutical ingredients with structured indication, dosage, contraindications, side effects, off-label context, and deterministic safety_rules JSONB.',
+      'Commercial Brands Table (brands): {{BRANDS_COUNT}} Bangladeshi brand entries linked via generic_id with normalized strengths, dosage forms, manufacturers, and DGDA unit pricing.',
+      'Self-Healing Foil Layer (discovered_brands): Automatically resolves newly launched physical strip packaging via its printed generic molecule and logs unseen brands for catalog enrichment.',
+      'Local-First Family Vault (nirnoydx_offline_db): Multi-member profiles, chronic conditions, allergies, lab biomarkers, and verification history stay on-device in browser IndexedDB, plus a 1-tap Rahim Uddin (Sample Profile) demo fixture.',
     ],
     tags: ['Tech Docs', 'Data Layer', 'PostgreSQL', 'IndexedDB'],
   },
@@ -464,18 +505,18 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     id: 'doc-i-ai',
     code: 'I',
     category: 'TECH_DOCS',
-    title: 'I. AI Layer & Safety Guardrails',
+    title: 'I. AI Layer & Clinical Safety Guardrails',
     subtitle:
-      'Gemini 4 Hydrogen 5-tier cascade, Clinical-Prior CoT prompting, and zero-guess handwriting rules',
+      'Multi-tier Gemini failover, deterministic red-flag short-circuits, irrelevant-photo hard-stops, and visible history attribution',
     summary:
-      'Our AI layer is engineered to never guess illegible handwriting, never fabricate clinical history, and never fail when a single model tier hits rate limits.',
+      'Probabilistic AI reasoning is strictly bounded by deterministic pre-checks, post-checks, and transparent attribution so the system never fabricates clinical history or answers non-medical photos.',
     bullets: [
-      '5-Tier Free Model Cascade: Automatically rotates across gemini-4-hydrogen → gemini-3.8-flash → gemini-3.6-flash → gemini-3.5-flash-lite → gemini-3.1-flash-lite on HTTP 429/503 errors.',
-      'Gemini 4 Hydrogen Compatibility Guard: Strips legacy sampling parameters (temperature, topP, topK), preserves full 65,536 synchronous token headroom, and adapts thinkingLevel ("high" for prescription OCR, "medium" for Round 0 triage, "low" for follow-up rounds).',
-      'Contrastive LASA Disambiguation: Explicitly prompts the vision model to inspect left-margin clinical notes (C/C, Dx, Ix) before resolving look-alike cursive brands (Seclo vs Secrin, Napa vs Napro, Losectil vs Lasix).',
-      'Anti-Hallucination & Cut-Strip Safeguard: Marks half-cut strips or low-confidence handwriting (< 0.78) with a "Needs Confirmation" badge and explicitly discloses unasked history items on the Doctor Case Sheet.',
+      'Fast-Failover Multi-Tier Gemini Cascade: Rotates automatically across free-tier Gemini models ({{PRIMARY_AI_MODEL}} primary) with an 18-second per-attempt failover guard and maxDuration = 120 on /api/clinical-triage.',
+      'Zero-Latency Red-Flag Short-Circuit: Deterministic clinical rules immediately escalate acute chest pain/ACS, stroke symptoms, anaphylaxis/angioedema, hematemesis, and meningococcal rash to RED emergency guidance before calling the LLM.',
+      'Server-Enforced Irrelevant-Photo Hard-Stop: Blocks selfies, landscapes, food, and non-medical uploads with IRRELEVANT status (and redirects symptom-only Verifier text with WRONG_TAB_SYMPTOM) instead of emitting templated medical advice.',
+      'Contrastive LASA & Cut-Strip Safeguards: Inspects left-margin clinical context to separate look-alike brands (Seclo vs Secrin), flags cut/low-confidence strips as "Needs Confirmation", and emits plain-language usedProfileContext attribution tags.',
     ],
-    tags: ['Tech Docs', 'AI Layer', 'Gemini 4 Hydrogen', 'Guardrails'],
+    tags: ['Tech Docs', 'AI Layer', 'Safety Guardrails', 'PersonalMD'],
   },
   {
     id: 'doc-j-roadmap',
@@ -483,13 +524,14 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'TECH_DOCS',
     title: 'J. Product Roadmap',
     subtitle:
-      'Phased execution from live patient & pharmacy verification to nationwide clinic EMR handoff',
+      'From validated working prototype to BMDC clinician review and 1 km² medical-hub pharmacy pilot',
     summary:
-      'Our roadmap focuses on deepening neighborhood pharmacy density and streamlining the doctor chamber handoff across Bangladesh.',
+      'Our roadmap prioritizes clinical validation and dense neighborhood pharmacy liquidity before scaling geographically.',
     bullets: [
-      'Short-Term (Completed & Live): Multimodal Prescription/Strip Verifier, 3-Round Adaptive Check-Up & MBBS Case Sheet Engine, 21,480+ Phonetic Medicine Directory, Nearby Pharmacy Stock Radar, and Live /docs Showcase.',
-      'Mid-Term (Q3–Q4 2026): Expand pre-issued NDX-XXXX Partner Pharmacy clusters across all 8 divisional medical college hubs; ship native Android Capacitor APK with offline voice-to-Bangla symptom entry.',
-      'Long-Term (2027+): Direct QR/Share-Code intake integration with private hospital chamber software and diagnostic lab reporting systems across Bangladesh.',
+      'Completed & Live (v3.0 Prototype): Adaptive Verifier (4 input modes + irrelevant hard-stop + Bangla doctor questions), 3-round Check-Up & MBBS Case Sheet with visible profile attribution, tokenized {{BRANDS_COUNT}}-brand explorer, Realtime 30-min Pharmacy Ops + NDX-DEMO, PDPA 2026 /insights, and 20/20 synthetic benchmark.',
+      'Next Milestone — Clinician Review & Rajshahi Hub Pilot: Formal accuracy review with BMDC-registered physicians paired with a 1 km² Laxmipur (Rajshahi) medical-hub pilot covering 20+ independent pharmacies.',
+      'Mid-Term — Divisional Expansion & Native Android Packaging: Roll out pre-issued Partner Pharmacy clusters across divisional medical college hubs and package offline-resilient Android Capacitor builds.',
+      'Long-Term — Diagnostic & Chamber Ecosystem Integration: Direct QR/Share-Code intake with private diagnostic centers and clinic chamber systems under formal regulatory compliance.',
     ],
     tags: ['Tech Docs', 'Roadmap', 'Milestones'],
   },
@@ -497,66 +539,67 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     id: 'doc-k-performance',
     code: 'K',
     category: 'TECH_DOCS',
-    title: 'K. Performance & Scalability',
+    title: 'K. Performance & Reliability Engineering',
     subtitle:
-      'Sub-10ms client quality filtering, GIN trigram indexing, and Adaptive Anti-Spam TTL caching',
+      '5ms client image gate, tokenized indexed search with AbortController, 18s AI failover, and dosage-form TTL decay',
     summary:
-      'Engineered for low-bandwidth 3G/4G mobile connections and busy retail pharmacy counters.',
+      'Engineered to stay responsive on low-bandwidth mobile networks and busy retail pharmacy counters.',
     bullets: [
-      '5ms Client-Side Image Quality Gate: Rejects blurry (Laplacian variance < 75), dark (mean luminance < 42), or foil-glare images on-device in 5ms before wasting mobile data or AI tokens.',
-      '3.2 MB Combined Payload Ceiling: Compresses photos to 1024px WebP and caps optional 8s silent video checks at 480p low bitrate to prevent HTTP 413 payload errors on serverless functions.',
-      'PostgreSQL GIN Trigram Indexing: Executes fuzzy brand and generic lookups across 21,480+ rows in < 15ms via match_bd_medicine RPC.',
-      'Adaptive Anti-Spam TTL Cache: Caches pharmacy stock responses (6h for Enough/Alternative, 25m for Low Stock, 8h for Out of Stock, 15m for Pending) so 100 patients searching for Napa Extend only trigger 1 pharmacist tap.',
+      '5ms Client-Side Image Quality Gate & 3.2 MB Payload Guard: Rejects blurry, dark, or glared photos on-device before compressing to 1024px WebP to avoid serverless HTTP 413 errors.',
+      'Race-Free Tokenized Medicine Search: Splits multi-word queries ("Seclo 20", "Sergel 20", "Maxpro 20") across searchable columns with unified exact counts, Cache-Control: no-store, AbortController cancellation, and atomic pagination state.',
+      'Serverless Timeout Hardening: /api/clinical-triage enforces maxDuration = 120 with 18s per-model timeout failovers, preventing 504 hangs when an upstream AI tier stalls.',
+      'Dosage-Form TTL Decay & Realtime Holds: Adaptive stock decay presets (e.g., high-turnover tablets/syrups vs. chronic strips) paired with 30-minute Realtime holds reduce repeat pings to busy counters.',
     ],
-    tags: ['Tech Docs', 'Performance', 'Scalability', 'TTL Cache'],
+    tags: ['Tech Docs', 'Performance', 'Reliability', 'TTL Decay'],
   },
   {
     id: 'doc-l-security',
     code: 'L',
     category: 'TECH_DOCS',
-    title: 'L. Security & Privacy Architecture',
+    title: 'L. Security & PDPA 2026 Privacy Architecture',
     subtitle:
-      'Row-Level Security, SECURITY DEFINER PIN redaction, Admin PIN access control, and local-first patient data',
+      'Unexposed private_analytics schema, SECURITY DEFINER RPCs, HMAC-SHA256 HttpOnly sessions, and k >= 20 suppression',
     summary:
-      'Security is enforced at the database RPC level, API gateway level, and client storage boundary.',
+      'Privacy and access control are enforced structurally at the PostgreSQL schema, API cookie, and client storage boundaries.',
     bullets: [
-      'Zero Secret Exposure on Client: All Gemini API keys and Supabase service-role credentials remain strictly server-side; pharmacy secret_pin and docs admin_pin are stripped before any JSON response leaves the server.',
-      'SECURITY DEFINER PostgreSQL RPCs: Mutations to pharmacy stock (ping_pharmacy_stock, respond_pharmacy_stock) and partner onboarding (verify_pharmacy_partner) execute inside hardened PostgreSQL functions that verify partner_code + secret_pin.',
-      'Schedule & Admin PIN Gate on /docs: Public access to /docs is governed by public.docs_portal (is_enabled, bypass_schedule, schedule_start, schedule_end) and protected by server-verified admin_pin.',
-      'On-Device Patient Confidentiality: Personal health profiles, allergies, and medication histories reside in local IndexedDB rather than a centralized cloud user table.',
+      'Unexposed private_analytics Schema & Hardened RPCs: Population telemetry resides in a non-exposed private_analytics schema accessed strictly via SECURITY DEFINER RPCs with SET search_path = "" to prevent search-path hijacking.',
+      'HMAC-SHA256 HttpOnly Cookie Auth (timingSafeEqual): /insights analyst sessions and Partner Mode actions use server-verified cryptographic signatures with constant-time comparison; secret PINs and API keys never leave the server.',
+      'PDPA 2026 De-Identification & Suppression Floor: Under-18 records are excluded from analytics ingestion at the gate, zero PII leaves the device, aggregate cells enforce a k >= 20 suppression floor, and local health notices require EARS C2 statistical gating.',
+      'Versioned /docs Access Gate: Public /docs visibility and Admin PIN controls are backed by public.docs_portal with automatic v3.0 content versioning so stale rows never overwrite live production documentation.',
     ],
-    tags: ['Tech Docs', 'Security', 'RLS', 'Privacy'],
+    tags: ['Tech Docs', 'Security', 'PDPA 2026', 'Privacy'],
   },
   {
     id: 'doc-m-analytics',
     code: 'M',
     category: 'TECH_DOCS',
-    title: 'M. Live System Analytics & Telemetry',
+    title: 'M. Live System Telemetry & Synthetic Evaluation',
     subtitle:
-      'Real-time operational KPIs synced from Supabase PostgreSQL and the AI model router',
+      'Real-time Supabase PostgreSQL row counts paired with automated 20-case PersonalMD benchmark results',
     summary:
-      'Monitors live catalog coverage, partner pharmacy stock activity, specialist directory indexing, and generated clinical case sheets.',
+      'Every counter on /docs is queried directly from live Supabase tables or loaded from eval/results.json—no fabricated production traction claims.',
     bullets: [
-      'Catalog Coverage: 21,480+ indexed Bangladeshi brands and 1,812+ canonical generics.',
-      'Pharmacy Radar Activity: Real-time tracking of active partner pharmacies and live/cached stock verification entries.',
-      'Clinical Routing & Case Sheets: Tracks indexed specialist physicians, hospital chambers across 64 districts, and generated MBBS Doctor Case Sheets.',
+      'Live Pharmaceutical Catalog: {{BRANDS_COUNT}} indexed Bangladeshi commercial brands and {{GENERICS_COUNT}} canonical generics queried directly from Supabase PostgreSQL.',
+      'Live Pharmacy Network Telemetry: Real-time counts of registered partner pharmacies, live/cached stock checks, and self-healed discovered_brands entries.',
+      'Automated Synthetic Evaluation (eval/results.json): Timestamped 20/20 (100%) pass rate across History Recall, Contraindication & ADR Safety, Emergency Escalation, and Catalog Grounding—clearly marked as synthetic prototype evaluation, not clinical validation.',
     ],
-    tags: ['Tech Docs', 'Analytics', 'Live KPIs'],
+    tags: ['Tech Docs', 'Telemetry', 'Synthetic Benchmark'],
   },
   {
     id: 'doc-n-contributors',
     code: 'N',
     category: 'TECH_DOCS',
-    title: 'N. Team & Engineering Contributors',
+    title: 'N. Team & Contributors — The Hustlers',
     subtitle:
-      'Core architecture, clinical engine, and product systems contributors — The Huslers',
+      'Core architecture, clinical QA testing, and presentation team — The Hustlers',
     summary:
-      'NirnoyDx is designed, architected, and maintained by The Huslers.',
+      'NirnoyDx is built, verified, and presented by The Hustlers.',
     bullets: [
-      'Md. Azmayeen Fayekh (Team Lead & Full-Stack AI Architect — fayekh7565@gmail.com): Multimodal Gemini 4 Hydrogen integration, deterministic clinical audit engine, MBBS history state machine, and UI system.',
-      'Ashiqur Rahman (Co-Builder & Product Systems Engineer — ashiqurrahmansamin@gmail.com): Nearby Pharmacy Stock Radar, nationwide specialist & clinic routing engine, offline IndexedDB vault, and QA verification.',
+      'Md. Azmayeen Fayekh (Team Lead & Full-Stack AI Architect — fayekh7565@gmail.com): Full-stack clinical systems architecture, multimodal Gemini pipelines, deterministic PostgreSQL safety engine, PDPA 2026 analytics security, and UI/UX engineering.',
+      'Ali Abrar Moin (App Tester): QA, edge-case testing, clinical flow verification, and multi-device regression testing across prescription verification, Check-Up triage, and pharmacy radar.',
+      'Al Mubin (Presentation): Pitch delivery, demo storytelling, stakeholder communication, and live product presentation.',
     ],
-    tags: ['Tech Docs', 'Contributors', 'The Huslers'],
+    tags: ['Tech Docs', 'Contributors', 'The Hustlers'],
   },
   {
     id: 'doc-o-changelog',
@@ -564,14 +607,14 @@ export const DEFAULT_DOCS_SECTIONS: DocsSectionItem[] = [
     category: 'TECH_DOCS',
     title: 'O. Changelog & Release History',
     subtitle:
-      'Evolution of NirnoyDx from v1.0 Prescription Verifier to v2.5 Gemini 4 Hydrogen & Live /docs Portal',
+      'Evolution of NirnoyDx from v1.0 Prescription Verifier to v3.0 PersonalMD & Real-Time Pharmacy Ops',
     summary:
-      'Chronological engineering release log tracking major clinical, geospatial, and AI upgrades.',
+      'Chronological engineering release log tracking clinical safety, pharmacy operations, privacy hardening, and verification upgrades.',
     bullets: [
-      'v2.5 (Current) — Gemini 4 Hydrogen 5-Tier Cascade, Phonetic Medicine Search (K/C, S/C, G/J/Z), Edge-Case Hardening (<3.2 MB guard, Cut-Strip badge, 3-min Pharmacy Call Fallback), and Standalone /docs Portal.',
-      'v2.0 — Unified Multimodal Check-Up Tab (Symptom + Multi-Photo + Conditional 8s Silent Video), Required vs. Optional MBBS History Rules, and 10-Second Doctor Case Sheet (PDF / PNG / Share Code).',
-      'v1.5 — Nearby Pharmacy Stock Radar (Auto-Expanding 1 km → 3 km → 5 km Radius), Pre-Issued Partner Counter Mode (NDX-XXXX), and Adaptive Anti-Spam TTL Cache.',
-      'v1.0 — Core Prescription vs. Dispensed Medicine Strip Verifier, 21,480+ Bangladesh DGDA Medicine & Price Directory, and Local-First Family Safety Profiles.',
+      'v3.0 (Current — v3.0-aibc2026) — Full PersonalMD Challenge 1.3 alignment (longitudinal IndexedDB family profiles + visible usedProfileContext attribution + 1-tap Rahim Uddin sample), adaptive Verifier modes (FULL_MATCH / RX_ONLY / STRIPS_ONLY / TEXT_ONLY + irrelevant-photo hard-stop + Bangla doctor questions), tokenized multi-word medicine search, Realtime 30-min pharmacy holds + universal NDX-DEMO, PDPA 2026 /insights (k >= 20, EARS C2, HMAC-SHA256), 20/20 synthetic benchmark, and programmatic multi-page jsPDF export.',
+      'v2.5 — Multi-tier Gemini cascade, phonetic medicine search (K/C, S/C, G/J/Z), 3.2 MB media payload guard, cut-strip "Needs Confirmation" badges, and standalone /docs portal.',
+      'v2.0 — Unified Multimodal Check-Up Tab (Symptom + Multi-Photo + Conditional 8s Silent Video), 3-round MBBS history rules, and 10-second printable/PNG Doctor Case Sheet with 8-Division / 64-District specialist routing.',
+      'v1.0 — Core Prescription vs. Dispensed Medicine Strip Verifier, {{BRANDS_COUNT}}-brand Bangladesh medicine directory, and local-first family safety profiles.',
     ],
     tags: ['Tech Docs', 'Changelog', 'Release Notes'],
   },
@@ -583,39 +626,40 @@ export const DOCS_API_ENDPOINT_SPECS: DocsEndpointSpec[] = [
     path: '/api/verify',
     auth: 'Public (Server-side Gemini & Supabase keys)',
     summary:
-      'Cross-checks uploaded prescription photos, dispensed medicine strips, and lab reports against patient profile & 21,480+ BD medicines.',
+      'Adaptive prescription, strip, lab, and text-only verification (FULL_MATCH | RX_ONLY | STRIPS_ONLY | TEXT_ONLY | IRRELEVANT | WRONG_TAB_SYMPTOM) grounded in {{BRANDS_COUNT}} BD brands with Bangla doctor questions and profile attribution.',
     requestParams:
-      '{ images: [{ id, base64Data, mimeType }], voiceAudio?, symptomsText?, patientProfile?, language: "bn" | "en" }',
+      '{ images?: [{ id, base64Data, mimeType }], voiceAudio?, symptomsText?, patientProfile?, language: "bn" | "en" }',
     responseShape:
-      '{ overallStatus, overallSafetyVerdict, auditItems: DispensingAuditItem[], labFindings, clinicalAlerts, meta: { modelUsed } }',
+      '{ verificationMode, inputStatus, overallStatus, auditItems, usedProfileContext, doctorQuestions, clinicalAlerts, meta: { modelUsed } }',
   },
   {
     method: 'POST',
     path: '/api/clinical-triage',
-    auth: 'Public (Server-side Gemini & Supabase keys)',
+    auth: 'Public (Server-side Gemini & Supabase keys; maxDuration=120)',
     summary:
-      'Executes Round 0 entity extraction, up to 3 adaptive MBBS history rounds, red-flag short-circuiting, and generates the Doctor Case Sheet.',
+      'Adaptive 3-round MBBS history interview with 18s per-model failover, deterministic emergency red-flag short-circuits, visible usedProfileContext attribution, and Doctor Case Sheet synthesis.',
     requestParams:
-      '{ sessionState, symptomText, photos, silentVideo?, roundAnswers, memberProfile, respondentRelationship, language }',
+      '{ sessionState, symptomText, photos?, roundAnswers?, memberProfile?, respondentRelationship?, language }',
     responseShape:
-      '{ status: "NEEDS_FOLLOWUP" | "COMPLETED", questions?, result?: { urgencyLevel, caseSheet, specialistRouting }, modelUsed }',
+      '{ status: "NEEDS_FOLLOWUP" | "COMPLETED", questions?, usedProfileContext, result?: { urgencyLevel, caseSheet, specialistRouting }, modelUsed }',
   },
   {
     method: 'GET',
     path: '/api/medicines',
-    auth: 'Public',
+    auth: 'Public (Cache-Control: no-store)',
     summary:
-      'Searches 21,480+ Bangladeshi brands and ~1,800 generics with phonetic/typo tolerance (K/C, S/C, G/J/Z, X/KS) and category filtering.',
-    requestParams: '?q=<query>&category=ALL|GASTRIC|FEVER_PAIN|ANTIBIOTIC|HIGH_BP|DIABETES|ALLERGY_ASTHMA&page=1&limit=36',
+      'Multi-word tokenized & phonetic search across {{BRANDS_COUNT}} Bangladeshi brands and {{GENERICS_COUNT}} generics (e.g., Seclo 20, Sergel 20, Maxpro 20) with unified exact counts and atomic offset pagination.',
+    requestParams:
+      '?q=<query>&category=ALL|GASTRIC|FEVER_PAIN|ANTIBIOTIC|HIGH_BP|DIABETES|ALLERGY_ASTHMA&offset=0&limit=30',
     responseShape:
-      '{ medicines: MedicineExplorerItem[], totalCount: number, page: number, hasMore: boolean }',
+      '{ medicines: MedicineExplorerItem[], totalCount: number, offset: number, limit: number, hasMore: boolean, echoQuery: string }',
   },
   {
     method: 'GET',
     path: '/api/doctor-bangladesh',
     auth: 'Public',
     summary:
-      'Resolves verified specialist doctors and hospital chambers across all 8 Divisions and 64 Districts with multi-step fallback cascade.',
+      'Resolves specialist doctors and hospital chambers across all 8 Divisions and 64 Districts with multi-step specialty/city fallback cascade.',
     requestParams: '?specialty=<slug>&city=<districtSlug>&lat=<number>&lng=<number>',
     responseShape:
       '{ specialists: SpecialistDoctorItem[], clinics: ClinicDirectoryItem[], effectiveCity, usedFallback, fallbackNote }',
@@ -623,88 +667,119 @@ export const DOCS_API_ENDPOINT_SPECS: DocsEndpointSpec[] = [
   {
     method: 'POST',
     path: '/api/pharmacy-radar',
-    auth: 'Public for PING_STOCK / Partner ID + 6-Digit PIN for VERIFY_PARTNER & RESPOND_STOCK',
+    auth: 'Public for PING_STOCK / Partner ID + PIN for VERIFY_PARTNER & RESPOND_STOCK',
     summary:
-      'Pings nearby open pharmacies for medicine stock (with Anti-Spam TTL cache) or updates stock status from Partner Counter Mode.',
+      'Nearby pharmacy stock radar with universal demo bypass (is_universal_demo = true for NDX-DEMO -> "Live Demo · Nationwide"), dosage-form TTL decay, and Realtime stock pings.',
     requestParams:
       '{ action: "PING_STOCK" | "VERIFY_PARTNER" | "RESPOND_STOCK" | "TOGGLE_OPEN", pharmacyId?, partnerCode?, secretPin?, status? }',
     responseShape:
-      '{ ok: true, stockStatus?: PharmacyStockStatusRow, pharmacy?: PublicPharmacy } (secret_pin strictly stripped)',
+      '{ ok: true, pharmacies?: PublicPharmacy[], stockStatus?: PharmacyStockStatusRow } (secret_pin strictly stripped)',
   },
   {
     method: 'POST',
-    path: '/api/docs',
-    auth: 'Admin PIN (verified against public.docs_portal.admin_pin)',
+    path: '/api/pharmacy-ops',
+    auth: 'Partner ID + PIN / Signed Partner Session',
     summary:
-      'Unlocks /docs Admin Control Panel, toggles visibility/schedule overrides, saves drafts, publishes content versions, and updates team members.',
+      'Zero-hardware Pharmacy Partner counter ops: 30-minute Realtime patient holds, Challan OCR intake, expiry quarantine & MPO return buckets, and DGDA antibiotic sales logs.',
     requestParams:
-      '{ action: "VERIFY_PIN" | "UPDATE_ACCESS" | "SAVE_DRAFT" | "PUBLISH_CONTENT" | "RESTORE_VERSION" | "UPDATE_TEAM", adminPin, ...payload }',
+      '{ action: "HOLD_STOCK" | "RESOLVE_HOLD" | "CHALLAN_OCR" | "LOG_ANTIBIOTIC" | "EXPIRY_BUCKETS", partnerCode, ...payload }',
     responseShape:
-      '{ ok: true, portal: RedactedDocsPortalRow, access: DocsAccessEvaluation, liveMetrics: DocsLiveMetrics }',
+      '{ ok: true, holds?, expiryBuckets?, antibioticLog?, challanItems? }',
+  },
+  {
+    method: 'GET',
+    path: '/api/insights',
+    auth: 'HMAC-SHA256 HttpOnly Cookie Session (timingSafeEqual)',
+    summary:
+      'PDPA 2026 public health & supply analytics reading unexposed private_analytics via SECURITY DEFINER RPCs (SET search_path = ""), under-18 exclusion, k >= 20 suppression, and EARS C2 gating.',
+    requestParams: '?division=<slug>&windowDays=14|30&previewMode=live|scale',
+    responseShape:
+      '{ ok: true, suppressedCells, earsNotices, symptomTrends, stockoutSignals, privacyGuarantees }',
+  },
+  {
+    method: 'GET',
+    path: '/api/docs',
+    auth: 'Public (Schedule-gated) / Admin PIN for POST mutations',
+    summary:
+      'Serves versioned v3.0-aibc2026 documentation, live Supabase PostgreSQL table counts, bundled eval/results.json benchmark data, and Admin PIN portal management.',
+    requestParams: 'GET /api/docs | POST { action: "VERIFY_PIN" | "UPDATE_ACCESS" | "SAVE_DRAFT" | "PUBLISH_CONTENT" | "RESTORE_VERSION" | "UPDATE_TEAM", adminPin }',
+    responseShape:
+      '{ ok: true, portal: RedactedDocsPortalRow, access, liveMetrics, featureMatrix, apiEndpoints, changelog, benchmarkResults }',
   },
 ];
 
 export const DOCS_FEATURE_MATRIX_ROWS: DocsFeatureMatrixRow[] = [
   {
-    module: 'Prescription & Strip Verifier',
+    module: 'Adaptive Prescription & Strip Verifier',
     route: '/',
     status: 'Live',
     capabilities:
-      '12-photo upload, left-margin clinical prior OCR, LASA brand swap detection, cut-strip "Needs Confirmation" badge, 1+0+1 schedule table.',
-    verificationLayer: 'Gemini 4 Hydrogen + Supabase pg_trgm + Deterministic Safety Rules',
+      'FULL_MATCH, RX_ONLY, STRIPS_ONLY & TEXT_ONLY modes, irrelevant-photo hard-stop (IRRELEVANT / WRONG_TAB_SYMPTOM), LASA swap detection, visible profile attribution, and Bangla "ডাক্তারকে যা জিজ্ঞেস করবেন".',
+    verificationLayer: '{{PRIMARY_AI_MODEL}} Cascade + Supabase pg_trgm + Deterministic Safety Rules',
   },
   {
     module: 'Check-Up & MBBS Case Sheet Engine',
     route: '/triage',
     status: 'Live',
     capabilities:
-      'Symptom text/voice, up to 5 photos (affected area + reports), conditional 8s silent camera check, 3-round max interview, PDF/PNG/Code export.',
-    verificationLayer: 'Required vs. Optional MBBS History Rules + Red-Flag Short-Circuit',
+      '3-round adaptive history interview, zero-latency emergency red-flag short-circuit, usedProfileContext pills, printable/PNG MBBS Case Sheet, and 8-Division / 64-District specialist routing.',
+    verificationLayer: 'Deterministic Red-Flag Gate + 18s Per-Model Failover + maxDuration=120',
   },
   {
-    module: '21,480+ Medicine & Price Directory',
+    module: '{{BRANDS_COUNT}} Medicine & Price Directory',
     route: '/medicines',
     status: 'Live',
     capabilities:
-      'Phonetic & typo-tolerant search (Seklo→Seclo, Komet→Comet), DGDA unit/strip pricing, contraindications, and same-generic alternatives.',
-    verificationLayer: 'Phonetic Normalizer + Damerau-Levenshtein + IndexedDB Offline Vault',
+      'Multi-word tokenized search (Seclo 20, Sergel 20, Maxpro 20), phonetic & typo tolerance, AbortController race guard, atomic pagination, DGDA unit prices, and same-generic swaps.',
+    verificationLayer: 'Unified Supabase Exact-Count Token Query + IndexedDB Offline Vault',
   },
   {
-    module: 'Nearby Pharmacy Stock Radar',
-    route: '/medicines',
+    module: 'Pharmacy Stock Radar & Counter Ops',
+    route: '/medicines & /profiles?mode=partner',
     status: 'Live',
     capabilities:
-      'Auto-expanding radius (1 km → 3 km → 5 km), 3-minute no-reply direct call button, Partner Counter Mode (NDX-XXXX), Mistake Undo.',
-    verificationLayer: 'Haversine Geolocation + Supabase Realtime + 15s Hybrid Poll + TTL Cache',
+      '30-minute Realtime stock holds, dosage-form TTL decay presets, expiry quarantine & MPO return buckets, DGDA antibiotic logging, and universal live demo NDX-DEMO ("Live Demo · Nationwide").',
+    verificationLayer: 'Supabase Realtime + SECURITY DEFINER RPCs + Haversine & Universal Demo Gate',
   },
   {
-    module: 'Nationwide Doctor & Clinic Routing',
-    route: '/triage',
-    status: 'Active',
-    capabilities:
-      'All 8 Divisions & 64 Districts, specialty+city → parent specialty → Dhaka fallback cascade, OSM Overpass distances, GPS denial fallback.',
-    verificationLayer: 'Live HTML Scraper + Supabase Directory Cache + Curated Roster',
-  },
-  {
-    module: 'Family Safety Profiles & Vault',
+    module: 'Family Safety Profiles & Longitudinal Vault',
     route: '/profiles',
     status: 'Live',
     capabilities:
-      'Multi-member chronic conditions, drug allergies (rash vs. GI upset), regular inhalers/drops/creams, and offline verification history.',
+      'Local-first multi-member family records (conditions, allergies, labs, regular meds), 1-tap Rahim Uddin (Sample Profile) demo loader, and explicit saved-profile attribution across routes.',
     verificationLayer: 'Local-First Browser IndexedDB (nirnoydx_offline_db)',
+  },
+  {
+    module: 'PDPA 2026 Analytics & Health Insights',
+    route: '/insights',
+    status: 'Live',
+    capabilities:
+      'De-identified regional symptom and stock-out analytics, EARS C2 local health notice gating, Scale Preview mode, and analyst session controls.',
+    verificationLayer: 'private_analytics Schema + SECURITY DEFINER (SET search_path="") + HMAC-SHA256 + k>=20',
   },
 ];
 
 export const DOCS_CHANGELOG_ENTRIES: DocsChangelogEntry[] = [
   {
+    version: 'v3.0.0',
+    releaseDate: 'December 2026',
+    title: 'PersonalMD (Challenge 1.3) Alignment, Realtime Pharmacy Ops, PDPA 2026 /insights & Programmatic PDF Export',
+    highlights: [
+      'Added adaptive Verifier modes (FULL_MATCH, RX_ONLY, STRIPS_ONLY, TEXT_ONLY), server-enforced irrelevant-photo hard-stops (IRRELEVANT / WRONG_TAB_SYMPTOM), visible usedProfileContext attribution, and Bangla "ডাক্তারকে যা জিজ্ঞেস করবেন" output.',
+      'Upgraded /api/medicines to multi-word tokenized search (Seclo 20, Sergel 20, Maxpro 20) with AbortController race protection, atomic pagination, and Cache-Control: no-store; hardened /api/clinical-triage with maxDuration=120 and 18s per-model failover.',
+      'Shipped Realtime 30-minute pharmacy stock holds, dosage-form TTL decay, expiry quarantine & MPO return buckets, DGDA antibiotic logs, and universal live demo pharmacy NDX-DEMO ("Live Demo · Nationwide").',
+      'Hardened /insights for PDPA 2026 (private_analytics schema, SECURITY DEFINER RPCs with SET search_path="", HMAC-SHA256 HttpOnly sessions, under-18 exclusion, k >= 20 suppression, EARS C2 gating) and verified 20/20 (100%) on the PersonalMD synthetic benchmark.',
+      'Replaced print-capture export with programmatic multi-page jsPDF generation, synced full PersonalMD sections into Markdown exports, and versioned /docs content (v3.0-aibc2026) under The Hustlers.',
+    ],
+  },
+  {
     version: 'v2.5.0',
     releaseDate: 'November 2026',
-    title: 'Gemini 4 Hydrogen 5-Tier Cascade, Phonetic Search & Live /docs Portal',
+    title: 'Multi-Tier Gemini Cascade, Phonetic Search & Standalone /docs Portal',
     highlights: [
-      'Upgraded primary AI engine to gemini-4-hydrogen with automatic 5-tier free model rotation and adaptive thinkingConfig.',
-      'Added phonetic and typo-tolerant medicine search handling K/C, S/C, G/J/Z, X/KS, and PH/F pronunciation confusions.',
-      'Hardened all workflows with a 3.2 MB payload guard, irrelevant-photo detection, cut-strip "Needs Confirmation" badges, and PNG image case sheet export.',
-      'Launched standalone /docs Y Combinator Pitch Deck, Technical Documentation, and Admin Scheduling Portal backed by public.docs_portal.',
+      'Built resilient multi-tier Gemini free-model rotation with strict JSON responseSchema validation.',
+      'Added phonetic and typo-tolerant medicine search handling K/C, S/C, G/J/Z, X/KS, and PH/F confusions.',
+      'Hardened media uploads with a 5ms Laplacian blur/glare gate, 3.2 MB payload ceiling, and cut-strip "Needs Confirmation" badges.',
     ],
   },
   {
@@ -712,19 +787,8 @@ export const DOCS_CHANGELOG_ENTRIES: DocsChangelogEntry[] = [
     releaseDate: 'October 2026',
     title: 'Unified Multimodal Check-Up & 10-Second MBBS Doctor Case Sheet',
     highlights: [
-      'Combined symptom entry, up to 5 medical/skin photos, and conditional 8-second silent camera checks inside the Check-Up tab.',
-      'Implemented strict Required vs. Optional clinical history rules (Max 3 rounds, top 2–3 chronological focus, vague-word clarification, and permission gate before saving to profile).',
-      'Added 8-Division / 64-District doctorbangladesh.com live specialist and hospital chamber discovery.',
-    ],
-  },
-  {
-    version: 'v1.5.0',
-    releaseDate: 'August 2026',
-    title: 'Nearby Pharmacy Stock Radar & Pre-Issued Partner Counter Mode',
-    highlights: [
-      'Built Haversine nearby pharmacy stock radar with 1-tap patient stock pings and interactive Leaflet + OpenStreetMap drawer.',
-      'Created zero-signup Pharmacy Partner Mode using pre-issued NDX-XXXX Partner IDs and 6-digit PINs.',
-      'Engineered Adaptive Anti-Spam TTL Cache (6h Enough / 25m Low / 8h Out) inside PostgreSQL SECURITY DEFINER RPCs.',
+      'Combined symptom entry, multi-photo uploads, and 3-round adaptive clinical history rules with zero-latency red-flag short-circuits.',
+      'Added 1-page printable/PNG MBBS Doctor Case Sheet and 8-Division / 64-District live specialist & hospital chamber routing.',
     ],
   },
   {
@@ -733,8 +797,8 @@ export const DOCS_CHANGELOG_ENTRIES: DocsChangelogEntry[] = [
     title: 'Core Prescription & Dispensed Medicine Strip Verifier',
     highlights: [
       'Launched multi-image prescription vs. physical medicine strip cross-checking with bilingual Bangla/English verdicts.',
-      'Indexed 21,480+ Bangladeshi commercial brands and ~1,800 generics with deterministic renal, hepatic, asthma, and pregnancy contraindication rules.',
-      'Built local-first IndexedDB offline cache pre-seeded with 30+ emergency Bangladeshi medicines.',
+      'Indexed {{BRANDS_COUNT}} Bangladeshi commercial brands and {{GENERICS_COUNT}} canonical generics with deterministic renal, hepatic, asthma, and pregnancy safety rules.',
+      'Built local-first IndexedDB offline vault for private multi-member family safety profiles.',
     ],
   },
 ];
@@ -918,7 +982,7 @@ export function filterDocsSectionsBySearch(
 }
 
 /**
- * Ensures any `docs_portal` row loaded from Supabase has mandatory team members (`The Huslers`)
+ * Ensures any `docs_portal` row loaded from Supabase has mandatory team members (`The Hustlers`)
  * and complete default sections if the database JSONB columns were initialized as empty arrays.
  */
 export function normalizeDocsPortalRow(
@@ -940,6 +1004,7 @@ export function normalizeDocsPortalRow(
 
   return {
     id: raw?.id || 'main',
+    version: raw?.version || DOCS_CONTENT_VERSION,
     is_enabled: typeof raw?.is_enabled === 'boolean' ? raw.is_enabled : true,
     bypass_schedule:
       typeof raw?.bypass_schedule === 'boolean' ? raw.bypass_schedule : true,
@@ -1190,10 +1255,10 @@ export const PERSONALMD_PROVENANCE_COLUMNS: PersonalMdProvenanceColumn[] = [
     id: 'live',
     title: 'Real & Live Today',
     bullets: [
-      'Live Supabase PostgreSQL catalog with 21,000+ Bangladeshi commercial brands and ~1,800 canonical generics.',
-      'Live Gemini multimodal prescription/strip verification, bilingual Check-Up triage, and deterministic red-flag short-circuits.',
-      'Local-first IndexedDB family profiles with visible saved-profile attribution pills on warnings and Doctor Case Sheets.',
-      'Operational Pharmacy Partner counter mode (Challan OCR, expiry & MPO return sheets, DGDA antibiotic log, 30-min stock holds) and live /insights pipeline.',
+      'Live Supabase PostgreSQL catalog with {{BRANDS_COUNT}} Bangladeshi commercial brands and {{GENERICS_COUNT}} canonical generics.',
+      'Adaptive Verifier (FULL_MATCH, RX_ONLY, STRIPS_ONLY, TEXT_ONLY + irrelevant-photo hard-stop + Bangla "ডাক্তারকে যা জিজ্ঞেস করবেন") and bilingual Check-Up triage with deterministic red-flag short-circuits.',
+      'Local-first IndexedDB family profiles with visible saved-profile attribution pills (usedProfileContext) on Check-Up results, Doctor Case Sheets, and prescription warnings.',
+      'Operational Pharmacy Partner counter mode (Realtime 30-min stock holds, dosage-form TTL decay, Challan OCR, expiry quarantine & MPO return buckets, DGDA antibiotic log) and PDPA 2026 /insights pipeline (private_analytics, HMAC-SHA256, k >= 20, EARS C2).',
     ],
   },
   {
@@ -1201,8 +1266,9 @@ export const PERSONALMD_PROVENANCE_COLUMNS: PersonalMdProvenanceColumn[] = [
     title: 'Seeded / Simulated for Demo',
     bullets: [
       'One-tap Rahim Uddin (Sample Profile) longitudinal record stored locally with an explicit muted "Sample Profile" badge.',
-      'Demo Pharmacy Partner account (NDX-DEMO) seeded for live counter & stock-radar walkthroughs.',
-      '20 synthetic clinical scenarios in eval/personalmd-benchmark.json for deterministic regression testing.',
+      'Universal live demo pharmacy NDX-DEMO (Nirnoy Model Pharmacy, is_universal_demo = true) displaying "Live Demo · Nationwide" for live counter & stock-radar walkthroughs.',
+      '/insights Scale Preview mode illustrating regional syndromic & stock-out dashboards alongside live k-anonymized telemetry.',
+      '20 synthetic clinical scenarios in eval/personalmd-benchmark.json (results in eval/results.json) for automated prototype evaluation.',
     ],
   },
   {
@@ -1210,7 +1276,7 @@ export const PERSONALMD_PROVENANCE_COLUMNS: PersonalMdProvenanceColumn[] = [
     title: 'Current Limitations & Next Milestone',
     bullets: [
       '$0 realized revenue — pre-commercial working prototype built for HealthSphere AI.',
-      'No formal clinical validation or regulatory approval yet — informational safety companion only, never a replacement for an MBBS physician.',
+      'No formal clinical validation or regulatory approval yet — synthetic benchmark cases verify prototype guardrails only, never replacing an MBBS physician.',
       'Heavily smudged cursive handwriting or low-light foil glare still triggers "Confirm with pharmacist" caution states.',
       'Next milestone: Clinician-reviewed accuracy validation (BMDC physicians) paired with a 1 km² medical-hub pilot (Laxmipur, Rajshahi) covering 20+ independent pharmacies.',
     ],
@@ -1273,9 +1339,9 @@ export const PERSONALMD_SCALING_FRICTIONS: string[] = [
 ];
 
 /**
- * Replaces stale hardcoded brand/generic counts (`21,480+`, `21,000+`, `~1,800`, `1,812+`)
- * with live production counts from `DocsLiveMetrics` so rendered `/docs` copy and all exports
- * stay 100% consistent with live Supabase PostgreSQL telemetry.
+ * Interpolates live production counts (`{{BRANDS_COUNT}}`, `{{GENERICS_COUNT}}`, `{{PRIMARY_AI_MODEL}}`)
+ * and replaces any legacy hardcoded brand/generic numbers (`21,480+`, `21,000+`, `~1,800`, `1,812+`)
+ * so rendered `/docs` copy and all exports stay 100% consistent with live Supabase telemetry.
  */
 export function interpolateLiveMetricsCopy(
   text: string,
@@ -1284,8 +1350,12 @@ export function interpolateLiveMetricsCopy(
   if (!text) return text;
   const brandsStr = Number(metrics?.brandsCount || 0).toLocaleString('en-US');
   const genericsStr = Number(metrics?.genericsCount || 0).toLocaleString('en-US');
+  const primaryModel = metrics?.primaryAiModel || 'gemini-3.8-flash';
 
   return text
+    .replace(/\{\{BRANDS_COUNT\}\}/g, brandsStr)
+    .replace(/\{\{GENERICS_COUNT\}\}/g, genericsStr)
+    .replace(/\{\{PRIMARY_AI_MODEL\}\}/g, primaryModel)
     .replace(/\b21,480\b\+?/g, brandsStr)
     .replace(/\b21,000\b\+?/g, brandsStr)
     .replace(/~?\b1,812\b\+?/g, genericsStr)
@@ -1406,9 +1476,10 @@ export function generateDocsMarkdownExport(
   );
   lines.push('');
   lines.push(`- **Team:** ${portal.team_name || DEFAULT_TEAM_NAME}`);
+  lines.push(`- **Content Version:** \`${DOCS_CONTENT_VERSION}\``);
   lines.push(`- **Last Updated:** ${new Date(portal.updated_at).toUTCString()}`);
   lines.push(
-    `- **Primary AI Engine:** \`${metrics.primaryAiModel}\` (5-tier cascade: ${metrics.aiCascadeModels.join(' → ')})`
+    `- **Primary AI Engine:** \`${metrics.primaryAiModel}\` (cascade: ${metrics.aiCascadeModels.join(' → ')})`
   );
   lines.push('');
   lines.push('## Live Production Database Metrics');
@@ -1425,11 +1496,23 @@ export function generateDocsMarkdownExport(
     `- **Live/Cached Stock Checks:** ${metrics.stockChecksCount.toLocaleString('en-US')}`
   );
   lines.push(
-    `- **Verified Specialists & Clinics:** ${metrics.specialistsCount.toLocaleString('en-US')} specialists · ${metrics.clinicsCount.toLocaleString('en-US')} clinics`
+    `- **Self-Healed Discovered Brands:** ${Number(metrics.discoveredBrandsCount || 0).toLocaleString('en-US')}`
   );
-  lines.push(
-    `- **Generated Doctor Case Sheets:** ${metrics.caseSheetsCount.toLocaleString('en-US')}`
-  );
+  if (benchmark) {
+    lines.push(
+      `- **PersonalMD Synthetic Benchmark:** ${benchmark.summary.passed}/${benchmark.summary.total} passed (${benchmark.summary.passRate}%)`
+    );
+  }
+  if (metrics.specialistsCount > 0 || metrics.clinicsCount > 0) {
+    lines.push(
+      `- **Indexed Specialists & Clinics:** ${metrics.specialistsCount.toLocaleString('en-US')} specialists · ${metrics.clinicsCount.toLocaleString('en-US')} clinics`
+    );
+  }
+  if (metrics.caseSheetsCount > 0) {
+    lines.push(
+      `- **Generated Doctor Case Sheets:** ${metrics.caseSheetsCount.toLocaleString('en-US')}`
+    );
+  }
   lines.push('');
   lines.push('---');
   lines.push('');
@@ -1456,9 +1539,8 @@ export function generateDocsMarkdownExport(
   lines.push('## Team — ' + (portal.team_name || DEFAULT_TEAM_NAME));
   lines.push('');
   for (const member of portal.team_members) {
-    lines.push(
-      `- **${member.fullName}** — ${member.role} (\`${member.email}\`)`
-    );
+    const emailPart = member.email ? ` (\`${member.email}\`)` : '';
+    lines.push(`- **${member.fullName}** — ${member.role}${emailPart}`);
     if (member.bio) {
       lines.push(`  - ${interp(member.bio)}`);
     }
@@ -1616,20 +1698,22 @@ export function buildDefaultLiveMetrics(): DocsLiveMetrics {
   return {
     brandsCount: 21662,
     genericsCount: 1715,
-    pharmaciesCount: 18,
-    stockChecksCount: 42,
-    specialistsCount: 128,
-    clinicsCount: 48,
-    caseSheetsCount: 84,
-    primaryAiModel: 'gemini-4-hydrogen',
+    pharmaciesCount: 0,
+    stockChecksCount: 0,
+    discoveredBrandsCount: 0,
+    specialistsCount: 0,
+    clinicsCount: 0,
+    caseSheetsCount: 0,
+    unitTestSuitesCount: 0,
+    unitTestCasesCount: 0,
+    primaryAiModel: 'gemini-3.8-flash',
     aiCascadeModels: [
-      'gemini-4-hydrogen',
       'gemini-3.8-flash',
-      'gemini-3.6-flash',
+      'gemini-3.7-flash',
       'gemini-3.5-flash-lite',
-      'gemini-3.1-flash-lite',
+      'gemini-2.5-flash',
     ],
-    syncedAt: '2026-06-10T00:00:00.000Z',
+    syncedAt: '2026-12-26T00:00:00.000Z',
     source: 'hybrid_catalog',
   };
 }

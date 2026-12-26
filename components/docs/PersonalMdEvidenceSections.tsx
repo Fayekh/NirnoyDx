@@ -464,18 +464,23 @@ export function PersonalMdEvidenceSections({
               <li>
                 • Live Supabase PostgreSQL catalog with{' '}
                 {resolvedMetrics.brandsCount.toLocaleString('en-US')} Bangladeshi
-                commercial brands and{' '}
+                commercial brands,{' '}
                 {resolvedMetrics.genericsCount.toLocaleString('en-US')}{' '}
-                canonical generics.
+                canonical generics, and multi-word tokenized search (e.g.,{' '}
+                <code className="px-1 rounded bg-white/80">Seclo 20</code>,{' '}
+                <code className="px-1 rounded bg-white/80">Maxpro 20</code>).
               </li>
               <li>
-                • Live Gemini multimodal prescription/strip verification, bilingual Check-Up triage, and deterministic red-flag short-circuits.
+                • Live Gemini adaptive Verifier modes (<code className="px-1 rounded bg-white/80">FULL_MATCH</code>,{' '}
+                <code className="px-1 rounded bg-white/80">RX_ONLY</code>,{' '}
+                <code className="px-1 rounded bg-white/80">STRIPS_ONLY</code>,{' '}
+                <code className="px-1 rounded bg-white/80">TEXT_ONLY</code>), server-enforced irrelevant-photo hard-stop, Bangla doctor questions, and 18s-timeout fallback triage.
               </li>
               <li>
-                • Local-first IndexedDB family profiles with visible saved-profile attribution pills on warnings and Doctor Case Sheets.
+                • Local-first IndexedDB family profiles with visible <code className="px-1 rounded bg-white/80">usedProfileContext</code> pills on warnings and Doctor Case Sheets.
               </li>
               <li>
-                • Operational Pharmacy Partner counter mode (Challan OCR, expiry &amp; MPO return sheets, DGDA antibiotic log, 30-min stock holds) and live <code className="px-1 rounded bg-white/80">/insights</code> pipeline.
+                • Operational Pharmacy Partner counter mode (Challan OCR, expiry &amp; MPO return sheets, DGDA antibiotic log, 30-min Supabase Realtime stock holds) and PDPA 2026 <code className="px-1 rounded bg-white/80">/insights</code> (<code className="px-1 rounded bg-white/80">private_analytics</code>, <code className="px-1 rounded bg-white/80">k ≥ 20</code>, EARS C2).
               </li>
             </ul>
           </div>
@@ -491,7 +496,10 @@ export function PersonalMdEvidenceSections({
                 • One-tap <strong>Rahim Uddin (Sample Profile)</strong> longitudinal record stored locally with an explicit muted &ldquo;Sample Profile&rdquo; badge.
               </li>
               <li>
-                • Demo Pharmacy Partner account (<code className="px-1 rounded bg-white/80">NDX-DEMO</code>) seeded for live counter &amp; stock-radar walkthroughs.
+                • Universal Demo Pharmacy Partner (<code className="px-1 rounded bg-white/80">NDX-DEMO</code> · Nirnoy Model Pharmacy, <code className="px-1 rounded bg-white/80">is_universal_demo = true</code>, &ldquo;Live Demo · Nationwide&rdquo;) seeded for cross-country live walkthroughs.
+              </li>
+              <li>
+                • Optional <code className="px-1 rounded bg-white/80">/insights</code> Scale Preview toggle illustrating how cohort charts appear once district volumes pass <code className="px-1 rounded bg-white/80">k ≥ 20</code> (live mode remains suppressed below threshold).
               </li>
               <li>
                 • 20 synthetic clinical scenarios in <code className="px-1 rounded bg-white/80">eval/personalmd-benchmark.json</code> for deterministic regression testing.
